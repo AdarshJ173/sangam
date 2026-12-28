@@ -18,6 +18,19 @@ unsafe impl Sync for Map {}
 /// Files up to this size are copied into memory rather than mapped.
 pub const SMALL: usize = 256 << 10;
 
+/// Zeroed memory that is never given back, from a block of its own for each thread.
+fn room(n: usize) -> &'static mut [u8] {
+    thread_local!(static LEFT: std::cell::RefCell<&'static mut [u8]> = const { std::cell::RefCell::new(&mut []) });
+    LEFT.with_borrow_mut(|l| {
+        if l.len() < n {
+            *l = vec![0u8; 8 << 20].leak();
+        }
+        let (a, b) = std::mem::take(l).split_at_mut(n.next_multiple_of(64));
+        *l = b;
+        a
+    })
+}
+
 impl Map {
     pub fn open(path: &str) -> std::io::Result<(Map, std::fs::Metadata)> {
         let f = std::fs::File::open(path)?;
@@ -38,15 +51,24 @@ impl Map {
         if len <= SMALL {
             // Copying a small file costs less than mapping it. A length of 0 may be a lie, as in /proc.
             use std::io::Read;
-            let mut v = Vec::with_capacity(len + 128);
             if len == 0 {
+                let mut v = vec![];
                 (&f).read_to_end(&mut v)?;
-            } else {
-                (&f).take(len as u64).read_to_end(&mut v)?;
+                let len = v.len();
+                v.resize(len + 128, 0);
+                return Ok((Map { ptr: v.leak().as_ptr(), len }, md));
             }
-            let len = v.len();
-            v.resize(len + 128, 0);
-            return Ok((Map { ptr: v.leak().as_ptr(), len }, md));
+            let b = room(len + 128);
+            let mut n = 0;
+            while n < len {
+                match (&f).read(&mut b[n..len]) {
+                    Ok(0) => break,
+                    Ok(k) => n += k,
+                    Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+                    Err(e) => return Err(e),
+                }
+            }
+            return Ok((Map { ptr: b.as_ptr(), len: n }, md));
         }
         unsafe {
             let total = (len + 4095) / 4096 * 4096 + 4096;
