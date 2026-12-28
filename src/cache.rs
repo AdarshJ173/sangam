@@ -210,6 +210,38 @@ fn words(b: &[u8]) -> Option<Vec<u64>> {
     (digest(&b[16..]) == Hash(w[0], w[1])).then(|| w[2..].to_vec())
 }
 
+/// Where a gzip file's text is or could be kept, and whether it is there. None the first time it is
+/// asked for, and for files that changed a moment ago.
+pub fn unpacked(md: &std::fs::Metadata) -> Option<(PathBuf, bool)> {
+    let st = Stat::from(md).filter(|s| !s.fresh())?;
+    let h = st.w.iter().fold(Hash(3, 5), |h, w| h.word(*w));
+    let p = dir()?.join("unpacked").join(h.hex());
+    match std::fs::metadata(&p) {
+        Ok(m) if m.len() > 0 => Some((p, true)),
+        Ok(_) => Some((p, false)),
+        Err(_) => {
+            write(p, b"");
+            None
+        }
+    }
+}
+pub fn keep_unpacked(p: PathBuf, b: &[u8]) {
+    const MOST: u64 = 2 << 30;
+    if b.len() as u64 > MOST / 2 {
+        return;
+    }
+    let d = p.parent().unwrap();
+    let mut v: Vec<_> = std::fs::read_dir(d).into_iter().flatten().flatten().filter_map(|e| e.metadata().ok().map(|m| (m.modified().ok(), m.len(), e.path()))).collect();
+    v.sort();
+    let mut total = b.len() as u64 + v.iter().map(|x| x.1).sum::<u64>();
+    for (_, n, q) in v {
+        if total > MOST && std::fs::remove_file(q).is_ok() {
+            total -= n;
+        }
+    }
+    write(p, b);
+}
+
 // ---- results ----
 
 pub fn flow_dir(code: u64) -> Option<PathBuf> {

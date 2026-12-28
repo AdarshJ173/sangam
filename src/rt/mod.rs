@@ -5,6 +5,7 @@ pub mod ctx;
 pub mod f;
 pub mod file;
 pub mod flow;
+pub mod gzip;
 pub mod json;
 pub mod regex;
 pub mod scan;

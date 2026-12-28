@@ -32,7 +32,28 @@ fn room(n: usize) -> &'static mut [u8] {
 }
 
 impl Map {
-    pub fn open(path: &str) -> std::io::Result<(Map, std::fs::Metadata)> {
+    /// Reads or maps a file. A gzip file is unpacked.
+    pub fn open(path: &str, cache: bool) -> std::io::Result<(Map, std::fs::Metadata)> {
+        let (m, md) = Self::raw(path)?;
+        if !super::gzip::is(m.bytes()) {
+            return Ok((m, md));
+        }
+        // The second program that asks about a big one leaves the unpacked text for the next.
+        let kept = if cache && m.len > SMALL { crate::cache::unpacked(&md) } else { None };
+        if let Some((p, true)) = &kept {
+            if let Ok((m, _)) = Self::raw(&p.to_string_lossy()) {
+                return Ok((m, md));
+            }
+        }
+        let mut v = super::gzip::unpack(m.bytes()).map_err(std::io::Error::other)?;
+        let len = v.len();
+        if let Some((p, _)) = kept {
+            crate::cache::keep_unpacked(p, &v);
+        }
+        v.resize(len + 128, 0);
+        Ok((Map { ptr: v.leak().as_ptr(), len }, md))
+    }
+    fn raw(path: &str) -> std::io::Result<(Map, std::fs::Metadata)> {
         let f = std::fs::File::open(path)?;
         let md = f.metadata()?;
         if !md.is_file() {

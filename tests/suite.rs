@@ -67,3 +67,17 @@ fn fuzz() {
     let Ok(o) = Command::new("python3").args(["-I", &f, "300"]).env("SANGAM", env!("CARGO_BIN_EXE_sangam")).output() else { return };
     assert!(o.status.success(), "{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
 }
+
+#[test]
+fn gzip() {
+    // `printf 'a 1\nb 2\n' | gzip -n`, twice in one file, as `cat x.gz y.gz` makes.
+    let one: &[u8] = &[31, 139, 8, 0, 0, 0, 0, 0, 2, 255, 75, 84, 48, 228, 74, 82, 48, 226, 2, 0, 126, 78, 143, 151, 8, 0, 0, 0];
+    let p = "/tmp/sangam-gz.log.gz";
+    std::fs::write(p, [one, one].concat()).unwrap();
+    let src = format!("fn main() reads \"{0}\" {{ var n = 0 flow l in scan(\"{0}\", \"{{}} {{x:int}}\") {{ n += l.x }} print(n, read(\"{0}\").len()) }}", p);
+    let (c, o, e) = sangam(&["-e", &src]);
+    assert_eq!((c, o.as_str()), (0, "6 16\n"), "{}", e);
+    std::fs::write(p, &one[..one.len() - 9]).unwrap();
+    let (c, _, e) = sangam(&["-e", &src]);
+    assert!(c == 101 && e.contains("cut short"), "{}", e);
+}

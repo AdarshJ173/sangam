@@ -545,21 +545,22 @@ pub fn open(ctx: &mut Ctx, path: &str) -> Result<Vec<(String, FMap)>, String> {
         if let Some(f) = sh.files.lock().unwrap().get(p) {
             return Ok(f.0);
         }
-        let (m, md) = FMap::open(p).map_err(|e| format!("can't read `{}`: {}", p, super::io_text(&e)))?;
+        let (m, md) = FMap::open(p, sh.cache).map_err(|e| format!("can't read `{}`: {}", p, super::io_text(&e)))?;
         // Another thread may have been first; everyone uses the same copy.
         Ok(sh.files.lock().unwrap().entry(p.clone()).or_insert_with(|| (m, cache::Stat::from(&md))).0)
     };
-    let maps: Vec<Result<FMap, String>> = if names.len() < 32 || ctx.worker {
+    let maps: Vec<Result<FMap, String>> = if ctx.worker || names.len() < 32 && (names.len() < 2 || !names.iter().any(|n| n.ends_with(".gz"))) {
         names.iter().map(one).collect()
     } else {
+        let step = if names.len() < 32 { 1 } else { 8 };
         let next = AtomicUsize::new(0);
         let done: Vec<Mutex<Option<Result<FMap, String>>>> = names.iter().map(|_| Mutex::new(None)).collect();
         everywhere(sh, ctx, &|_| loop {
-            let i = next.fetch_add(8, Ordering::Relaxed);
+            let i = next.fetch_add(step, Ordering::Relaxed);
             if i >= names.len() {
                 break;
             }
-            for k in i..(i + 8).min(names.len()) {
+            for k in i..(i + step).min(names.len()) {
                 *done[k].lock().unwrap() = Some(one(&names[k]));
             }
         });

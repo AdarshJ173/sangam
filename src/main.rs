@@ -88,6 +88,7 @@ fn start() {
                 if a.pop_front().as_deref() == Some("clear") {
                     let _ = std::fs::remove_dir_all(d.join("flows"));
                     let _ = std::fs::remove_dir_all(d.join("files"));
+                    let _ = std::fs::remove_dir_all(d.join("unpacked"));
                     exit(0)
                 }
                 println!("{}", d.display());
