@@ -12,6 +12,9 @@ TITLES = {"crates": "Yanked versions by crate, 936 MB of JSON lines", "covid": "
           "grep": "Lines with a word, 509 MB", "nbody": "Planet simulation", "mandel": "Mandelbrot set", "matmul": "Matrix product, 700 x 700", "sieve": "Prime sieve", "fib": "Recursion", "sort": "Sort 5 million integers", "collatz": "Collatz lengths", "memo": "Dependent map updates"}
 
 
+FLOOR = 35  # MB: what a process inherits from the script that starts it, so smaller ones can't be told apart
+
+
 def ok(v):
     return [x for x in v if "failed" not in x]
 
@@ -32,8 +35,8 @@ def key(r):
 def job_table(job, j):
     rows = sorted(j["rows"].items(), key=lambda x: key(x[1]))
     out = [f"### {TITLES[job]}", ""]
-    if j["disagree"]:
-        out += [f"**The answers differ:** {json.dumps(j['disagree'])}", ""]
+    if wrong := outliers(j):
+        out += [f"**{', '.join(NAMES[n] for n in wrong)} printed a different answer** from all the others here.", ""]
     out += ["| Tool | Answer after an edit | … of the report only | Run | First build | Rebuild | CPU s | Peak MB |", "|---|--:|--:|--:|--:|--:|--:|--:|"]
     for n, r in rows:
         run = ok(r["run"])
@@ -42,13 +45,18 @@ def job_table(job, j):
             out.append(f"| {name} | failed: {r['run'][0]['failed'][:120].replace('|', '/')} | | | | | | |")
             continue
         med = lambda k: statistics.median(x[k] for x in run)
-        out.append(f"| {name} | {ms(r.get('loop', []))} | {ms(r.get('report', []))} | {ms(r['run'], True)} | {ms(r.get('cold', []))} | {ms(r.get('rebuild', []))} | {med('cpu'):.2f} | {med('mb'):,.0f} |")
+        out.append(f"| {name} | {ms(r.get('loop', []))} | {ms(r.get('report', []))} | {ms(r['run'], True)} | {ms(r.get('cold', []))} | {ms(r.get('rebuild', []))} | {med('cpu'):.2f} | {'≤ ' if med('mb') <= FLOOR else ''}{med('mb'):,.0f} |")
     again = j["rows"].get("sangam", {}).get("again")
     if again and ok(again):
         out += ["", f"Sangam, run again unchanged: {ms(again, True)} ms."]
     if load := ok(j["rows"].get("ducktab", {}).get("load", [])):
         out += ["", f"Loading the file into DuckDB first took {ms(load)} ms and {statistics.median(x['cpu'] for x in load):.1f} CPU s, and the database is {load[0]['stored_mb']:,} MB. The row above leaves that out."]
     return out + [""]
+
+
+def outliers(j):
+    """Tools whose answer differs from the one most tools gave."""
+    return sorted({n for by in j["disagree"].values() for names in sorted(by.values(), key=len)[:-1] for n in names})
 
 
 def standing(jobs):
@@ -67,6 +75,8 @@ def standing(jobs):
                 b, who = rest[0]
                 f = max(b / s, s / b)
                 cells.append(f"level with {who}" if f < 1.05 else f"wins, {f:.1f}x faster than {who}" if s < b else f"**loses**, {f:.1f}x slower than {who}")
+        if "sangam" in outliers(j):
+            cells[0] += "; its answer is wrong"
         out.append(f"| {TITLES[job]} | {'real' if j['real'] else 'generated'} | {cells[0]} | {cells[1]} |")
     return out
 
@@ -104,7 +114,9 @@ def main():
     v = d["versions"]
     out = ["# Results", "", f"Compiler at commit `{d['compiler']}`, measured {d['when'][:16].replace('T', ' ')} UTC on {d['cores']} cores of a virtual machine ({d['cpu']}).",
            "All tools ran on that machine, with the same input, and printed the same answer unless it says otherwise. Times are medians in milliseconds, with the fastest and slowest run in brackets.",
-           "`run.py` says what each column means. Losses and failures stay in.", ""]
+           "\"Answer after an edit\" is what someone waits for after changing the program: building it again, where the language needs that, and running it. \"Run\" leaves building out.",
+           "Peak memory counts the parts of a file that a tool maps into memory, so tools that map files (Sangam, Rust, Go, Blood) look larger than tools that read them.",
+           "`run.py` has the details. Losses and failures stay in.", ""]
     if missing := [t for t in list(TITLES) if t not in d["jobs"]]:
         out += [f"**Partial:** not in this round: {', '.join(missing)}.", ""]
     out += ["## Where Sangam stands", "", "Against the fastest other tool that starts from the raw file, on each job.", ""] + standing(d["jobs"]) + [""]
@@ -115,7 +127,7 @@ def main():
         out += ["## Many agents at once", "", f"Compiler at commit `{s['compiler']}`, on the real data. `swarm.py` has the questions and programs.", ""] + swarm_table(s)
     if gen:
         out += ["## Generated data and pure computing", "", "Made by `gen.py`, whose block of 60,000 records repeats, so these say less about real use.", ""] + [l for k, j in gen.items() for l in job_table(k, j)]
-    out += ["## Versions", "", ", ".join(x for x in v.values()) + ".", ""]
+    out += ["## Versions", "", ", ".join(x if " " in x and "," not in k or "-" in x else f"{k} {x}" for k, x in v.items()) + ".", ""]
     open(f"{HERE}/RESULTS.md", "w").write("\n".join(out))
 
 
