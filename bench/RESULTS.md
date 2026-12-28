@@ -153,6 +153,45 @@ Seconds until the last answer, and in brackets the processor seconds of all proc
 | git grep | 0.60 (1.4) | 1.33 (5.0) | 5.46 (21.5) | 25.69 (102.1) |
 | Python | 1.92 (1.9) | 6.43 (15.3) | 14.15 (47.9) | 46.65 (179.1) |
 
+### Each process asks for the ten highest places by a different column of the 98 MB CSV, limited to 2 cores
+
+Seconds until the last answer, and in brackets the processor seconds of all processes together.
+
+| Tool | 1 at once | 4 at once | 16 at once |
+|---|--:|--:|--:|
+| **Sangam** | 0.06 (0.1) | 0.10 (0.3) | 0.44 (1.0) |
+| DuckDB, loaded first | 0.11 (0.1) | 0.16 (0.4) | 0.77 (1.6) |
+| Polars | 0.33 (0.4) | 0.91 (1.8) | 3.85 (7.8) |
+| mawk | 0.45 (0.4) | 1.07 (2.2) | 4.23 (8.5) |
+| DuckDB | 0.36 (0.6) | 1.15 (2.3) | 4.89 (9.9) |
+| Python | 2.99 (3.0) | 6.67 (13.3) | 26.94 (53.9) |
+
+### Each process asks for the ten highest places by a different column of the 98 MB CSV, limited to 1 core
+
+Seconds until the last answer, and in brackets the processor seconds of all processes together.
+
+| Tool | 1 at once | 4 at once | 16 at once |
+|---|--:|--:|--:|
+| **Sangam** | 0.09 (0.1) | 0.24 (0.3) | 0.84 (0.9) |
+| DuckDB, loaded first | 0.11 (0.1) | 0.36 (0.4) | 1.51 (1.6) |
+| Polars | 0.45 (0.4) | 1.83 (1.9) | 7.46 (7.5) |
+| mawk | 0.50 (0.5) | 2.15 (2.2) | 8.21 (8.2) |
+| DuckDB | 0.62 (0.6) | 2.39 (2.5) | 9.51 (9.5) |
+| Python | 3.16 (3.1) | 13.12 (13.2) | 52.63 (52.6) |
+
+### Each process asks for the ten highest places by a different column of the 98 MB CSV, limited to 0.25 of a core
+
+Seconds until the last answer, and in brackets the processor seconds of all processes together.
+
+| Tool | 1 at once | 4 at once | 16 at once |
+|---|--:|--:|--:|
+| **Sangam** | 0.20 (0.1) | 0.90 (0.2) | 3.52 (0.9) |
+| DuckDB, loaded first | 0.32 (0.1) | 1.50 (0.4) | 6.45 (1.7) |
+| Polars | 1.50 (0.4) | 7.86 (2.0) | 29.98 (7.5) |
+| DuckDB | 2.15 (0.6) | 8.88 (2.2) | 30.98 (7.8) |
+| mawk | 1.77 (0.5) | 7.64 (1.9) | 31.37 (7.9) |
+| Python | 11.41 (2.9) | 50.75 (12.7) | 183.13 (45.8) |
+
 ## Generated data and pure computing
 
 Made by `gen.py`, whose block of 60,000 records repeats, so these say less about real use.
