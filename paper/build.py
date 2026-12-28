@@ -50,56 +50,53 @@ def need(pattern, text, what):
 
 
 # ---------------------------------------------------------------- the 35 questions
+WHO = {"sangam": ("sangam", "sangam_each_ms"), "proc": ("duckdb_cli", "duckdb_cli_each_ms"), "py": ("duckdb", "duckdb_process_each_ms"), "open": ("duckdb_kept_open", "duckdb_query_each_ms"),
+       "part": ("duckdb_columns", "duckdb_columns_each_ms"), "partopen": ("duckdb_columns_open", "duckdb_columns_query_each_ms"), "raw": ("duckdb_raw", "duckdb_raw_each_ms")}
+
+
 def followups():
     rows = [json.loads(l) for l in read("experiments/followups/results.jsonl").splitlines() if l.strip()]
-    flags = []
+    rows = [r for r in rows if "repeat" in r]
+    rows = [r for r in rows if r["compiler"] == rows[-1]["compiler"]]
+    put("fu.compiler", rows[-1]["compiler"])
+    page = read("experiments/followups/README.md")
     for f, n in (("crates", "json"), ("covid", "csv")):
-        all_ = [r for r in rows if r["file"] == f]
-        rs = [r for r in all_ if "repeat" in r] or all_[-1:]
-        flags.append(len(rs))
+        rs = [r for r in rows if r["file"] == f]
         put(f"fu.{n}.repeats", len(rs))
         put({"crates": "crates.size", "covid": "covid.size"}[f], num(rs[0]["bytes"] / 1e6, 0))
-        cum = lambda load, v: [load + sum(v[: i + 1]) for i in range(len(v))]
-        S = [cum(0, r["sangam_each_ms"]) for r in rs]
-        P = [cum(r["duckdb_load_ms"], r["duckdb_process_each_ms"]) for r in rs]
-        O = [cum(r["duckdb_load_ms"], r["duckdb_query_each_ms"]) for r in rs]
-        cols = {"sangam": S, "proc": P, "open": O}
-        if all("duckdb_cli_each_ms" in r for r in rs):
-            cols["cli"] = [cum(r["duckdb_load_ms"], r["duckdb_cli_each_ms"]) for r in rs]
-            cols["part"] = [cum(r["duckdb_columns_load_ms"], r["duckdb_columns_each_ms"]) for r in rs]
-            cols["partopen"] = [cum(r["duckdb_columns_load_ms"], r["duckdb_columns_query_each_ms"]) for r in rs]
-            cols["raw"] = [cum(0, r["duckdb_raw_each_ms"]) for r in rs]
+        cols = {}
+        for c, (who, each) in WHO.items():
+            cols[c] = []
+            for r in rs:
+                load = r["total_ms"]["1"][who] - r[each][0]  # each contender's own load
+                cols[c].append([load + sum(r[each][: i + 1]) for i in range(35)])
+                assert abs(cols[c][-1][34] - r["total_ms"]["35"][who]) < 5
         out = "q " + " ".join(f"{c} {c}lo {c}hi" for c in cols) + "\n"
         for i in range(35):
             out += str(i + 1) + "".join(f" {st.median(x[i] for x in c) / 1e3:.4f} {min(x[i] for x in c) / 1e3:.4f} {max(x[i] for x in c) / 1e3:.4f}" for c in cols.values()) + "\n"
         write(f"fu-{n}.dat", out)
+        t = {c: st.median(y[34] for y in x) for c, x in cols.items()}
         for c, x in cols.items():
-            for i in (1, 5, 10, 35):
+            for i in (1, 2, 5, 10, 35):
                 put(f"fu.{n}.{c}.{i}", num(st.median(y[i - 1] for y in x) / 1e3))
-            put(f"fu.{n}.{c}.lo", num(min(y[34] for y in x) / 1e3))
-            put(f"fu.{n}.{c}.hi", num(max(y[34] for y in x) / 1e3))
-        t = lambda c: st.median(y[34] for y in cols[c])
-        put(f"fu.{n}.xproc", num(t("proc") / t("sangam"), 1))
-        put(f"fu.{n}.xopen", num(t("open") / t("sangam"), 1))
-        put(f"fu.{n}.load", num(st.median(r["duckdb_load_ms"] for r in rs) / 1e3))
-        kept = [r["questions_from_kept_fields"] for r in rs]
-        put(f"fu.{n}.kept", kept[0] if len(set(kept)) == 1 else f"{min(kept)} to {max(kept)}")
-        put(f"fu.{n}.disk", num(st.median(r["sangam_disk_mb"] for r in rs), 0))
-        put(f"fu.{n}.duckdisk", num(st.median(r["duckdb_disk_mb"] for r in rs), 0))
+            put(f"fu.{n}.{c}.lo", num(min(y[34] for y in x) / 1e3)), put(f"fu.{n}.{c}.hi", num(max(y[34] for y in x) / 1e3))
+            if c != "sangam":
+                put(f"fu.{n}.x{c}", num(t[c] / t["sangam"], 1))
+            put(f"fu.{n}.med.{c}", num(st.median(x for r in rs for x in r[WHO[c][1]])))
+        best = min((c for c in t if c != "sangam"), key=t.get)
+        assert best == "partopen", "the text calls another one the closest rival"
+        ahead = sum(all(r["total_ms"][q]["sangam"] < v for q in r["total_ms"] for w, v in r["total_ms"][q].items() if w != "sangam") for r in rs)
+        assert ahead == len(rs), "the text says that Sangam was ahead at every point of every repeat"
         assert not any(r["answers_that_differ"] for r in rs), "the text says that no answer differed"
-        put(f"fu.{n}.medS", num(st.median(x for r in rs for x in r["sangam_each_ms"])))
-        put(f"fu.{n}.medO", num(st.median(x for r in rs for x in r["duckdb_query_each_ms"])))
-        # Where an open DuckDB catches up, if both go on at their median pace.
-        a, b = st.median(x for r in rs for x in r["sangam_each_ms"]), st.median(x for r in rs for x in r["duckdb_query_each_ms"])
-        put(f"fu.{n}.even", round((35 + (t("open") - t("sangam")) / (a - b)) / 10) * 10)
-        # One repeat in the order the questions were written, question by question.
-        r = next((r for r in rs if r.get("question_order", list(range(35))) == list(range(35))), rs[0])
+        kept = {r["questions_from_kept_fields"] for r in rs}
+        put(f"fu.{n}.kept", " to ".join(str(k) for k in sorted({min(kept), max(kept)})))
+        for k, c in (("disk", "sangam_disk_mb"), ("duckdisk", "duckdb_disk_mb"), ("partdisk", "duckdb_columns_disk_mb")):
+            put(f"fu.{n}.{k}", num(st.median(r[c] for r in rs), 0))
+        # One repeat in the order in which the questions were written, question by question.
+        r = next(r for r in rs if r["question_order"] == list(range(35)))
         write(f"fu-{n}-each.dat", "q ms open\n" + "".join(f"{i + 1} {a} {b}\n" for i, (a, b) in enumerate(zip(r["sangam_each_ms"], r["duckdb_query_each_ms"]))))
-        e = r["sangam_each_ms"]
-        put(f"fu.{n}.q1", num(e[0], 0)), put(f"fu.{n}.q2", num(e[1], 0)), put(f"fu.{n}.q3", num(e[2], 0)), put(f"fu.{n}.q17", num(e[16], 0))
-    put("fu.flag", "" if min(flags) > 1 else r"\singlerun")
-    put("fu.how", "a single run" if min(flags) == 1 else f"medians of {min(flags)} repeats")
-    write("fu-switch.tex", ("\\repeatedtrue\n" if min(flags) > 1 else "\\repeatedfalse\n") + ("\\morebaselinestrue\n" if "fu.json.raw.35" in V else "\\morebaselinesfalse\n"))
+    a, b, c, d = need(r"catch up after about (\d+) questions on the JSON file and (\d+) on the CSV; with all columns loaded, after about (\d+) and (\d+)", page, "where DuckDB catches up")
+    put("fu.json.evenpart", a), put("fu.csv.evenpart", b), put("fu.json.even", c), put("fu.csv.even", d)
 
 
 # ---------------------------------------------------------------- jobs against other tools

@@ -3,7 +3,6 @@
 \IEEEoverridecommandlockouts
 \input{style}
 \input{gen/numbers}
-\input{gen/fu-switch}
 \title{Sangam: Successive Questions over Raw Files\\Without a Load Step or a Server}
 \hypersetup{pdftitle={Sangam: Successive Questions over Raw Files Without a Load Step or a Server},pdfauthor={A. Adarsh Jagannath},pdfsubject={Raw-file analytics for short-lived programs},pdfkeywords={raw data processing, programming languages, incremental computation, coding agents}}
 \author{\IEEEauthorblockN{A.~Adarsh Jagannath}
@@ -13,7 +12,7 @@
 \maketitle
 
 \begin{abstract}
-People and coding agents often put a series of questions to one large raw file, and each question is a new program that knows nothing of the one before. A database answers fast once the file is loaded; a script starts at once and reads everything again. \sys{} is a small compiled language for this case. Its parallel loop may touch outside state only by merging into it, and that one checked rule gives multi-core execution, vector code, results that don't depend on the number of threads, and a sound name under which a result can be kept. From the second question on, the parsed fields of the file are kept on disk too, where any later process finds them, with no server and no lock. On two real files, \sys{} answered 35 different questions in \val{fu.json.sangam.35}\,s (\val{crates.size}\,MB of JSON) and \val{fu.csv.sangam.35}\,s (\val{covid.size}\,MB of CSV). DuckDB needed \val{fu.json.proc.35}\,s and \val{fu.csv.proc.35}\,s with its load and a new process for each question, or \val{fu.json.open.35}\,s and \val{fu.csv.open.35}\,s in a session kept open\ifrepeated{} (\val{fu.how})\else{} (one run)\fi. In a live test on files of 1.3 and 7.2\,GB, agents with \sys{} finished in a median of \val{ag4.sangam.sec}\,s, against \val{ag4.duckdb.sec}\,s with DuckDB and \val{ag4.python.sec}\,s with Python, all with every answer right, in six runs for each tool. We give as much room to what failed. On small files the same agents were nearly twice as fast in Python; in \val{py.scripts} scripts from \val{py.runs} published agent runs, making every suitable script free would have saved under half a percent of the wait; and single jobs on warm, already compiled programs are still faster elsewhere.
+People and coding agents often put a series of questions to one large raw file, and each question is a new program that knows nothing of the one before. A database answers fast once the file is loaded; a script starts at once and reads everything again. \sys{} is a small compiled language for this case. Its parallel loop may touch outside state only by merging into it, and that one checked rule gives multi-core execution, vector code, results that don't depend on the number of threads, and a sound name under which a result can be kept. From the second question on, the parsed fields of the file are kept on disk too, where any later process finds them, with no server and no lock. On two real files, \sys{} answered 35 different questions in \val{fu.json.sangam.35}\,s (\val{crates.size}\,MB of JSON) and \val{fu.csv.sangam.35}\,s (\val{covid.size}\,MB of CSV), medians of \val{fu.json.repeats} repeats. DuckDB, in one session kept open, needed \val{fu.json.open.35}\,s and \val{fu.csv.open.35}\,s with its load, and \val{fu.json.partopen.35}\,s and \val{fu.csv.partopen.35}\,s if it loaded only the columns that the questions would turn out to need. In a live test on files of 1.3 and 7.2\,GB, agents with \sys{} finished in a median of \val{ag4.sangam.sec}\,s, against \val{ag4.duckdb.sec}\,s with DuckDB and \val{ag4.python.sec}\,s with Python, all with every answer right, in six runs for each tool. We give as much room to what failed. On small files the same agents were nearly twice as fast in Python; in \val{py.scripts} scripts from \val{py.runs} published agent runs, making every suitable script free would have saved under half a percent of the wait; and single jobs on warm, already compiled programs are still faster elsewhere.
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -172,17 +171,17 @@ Its log as text (agents only) & 1.3\,GB & the same \\
 \subsection{Thirty-Five Questions in a Row}
 \begin{figure*}[t]
 \centering\input{figs/followups}
-\caption{Total time until question $n$ is answered, with DuckDB's load counted (left, middle), and the time of each question on the JSON file (right, logarithmic). \ifrepeated Lines are \val{fu.how}, bands run from the fastest to the slowest.\else One run for each file, in the order in which the questions were written.\fi{} Every \sys{} question is a new process.}
+\caption{Total time until question $n$ is answered, with every load counted (left, middle), and the time of each question on the JSON file in one repeat (right, logarithmic). Lines are medians of \val{fu.json.repeats} repeats, and bands run from the fastest to the slowest. \emph{Only needed columns} supposes that all 35 questions are known beforehand. Every \sys{} question is a new process; compiler \texttt{\val{fu.compiler}}.}
 \label{fig:followups}
 \end{figure*}
 
-We wrote 35 different questions for each of two files: counts, sums and maxima by a key, most with a condition. \sys{} starts with an empty store and runs each as a new process. DuckDB first loads the file into a table, then answers either from a new Python process each time, as an agent would call it, or from one session that stays open, where only the query counts. No answer differed.
+We wrote 35 different questions for each of two files: counts, sums and maxima by a key, most with a condition. \sys{} starts with an empty store and runs each question as a new process. DuckDB runs in six ways. It loads the file into a table, which counts, and answers from its command line, from a new Python process, or from one session that stays open, where only the query counts. It loads only the columns that the 35 questions use, with their types given, and answers from its command line or an open session, which supposes that someone knows all questions beforehand. Or it never loads and reads the raw file each time, again with the types given. Each series was repeated \val{fu.json.repeats} times, twice in the order in which the questions were written and then shuffled, with the contenders taking turns. No answer differed.
 
-\fig\ref{fig:followups} shows the running total. On the JSON file \sys{} is ahead from the first question to the last: \val{fu.json.sangam.35}\,s against \val{fu.json.proc.35}\,s, a factor of \val{fu.json.xproc}, and against \val{fu.json.open.35}\,s for the open session, a factor of \val{fu.json.xopen}. Of the 35, \val{fu.json.kept} were answered from kept fields. \ifrepeated\else The first took \val{fu.json.q1}\,ms and the second, which also writes the fields, \val{fu.json.q2}\,ms; the third and the seventeenth read the file again, for a rare field and for a list. \fi The kept fields take \val{fu.json.disk}\,MB, and DuckDB's table with all fields \val{fu.json.duckdisk}\,MB. On the CSV file nothing is kept at this size; reading the raw file takes a median of \val{fu.csv.medS}\,ms a question, and the factors are \val{fu.csv.xproc} and \val{fu.csv.xopen}.
+\sys{} was ahead of every other line in \fig\ref{fig:followups} at all six points we compare, from the first question to the last, in every repeat. On the JSON file it needs \val{fu.json.sangam.35}\,s (\val{fu.json.sangam.lo} to \val{fu.json.sangam.hi}) for all 35. A loaded DuckDB kept open needs \val{fu.json.open.35}\,s, \val{fu.json.xopen} times as long, and one started for each question \val{fu.json.proc.35}\,s from its command line and \val{fu.json.py.35}\,s from Python. The closest rival is an open session with only the needed columns, at \val{fu.json.partopen.35}\,s (\val{fu.json.partopen.lo} to \val{fu.json.partopen.hi}): \val{fu.json.xpartopen} times as long. With no load at all DuckDB comes closest on the first question, \val{fu.json.raw.1}\,s against \val{fu.json.sangam.1}, and takes \val{fu.json.raw.35}\,s for all.
 
-\ifmorebaselines Two fairer rivals narrow the gap. DuckDB that loads only the columns that the 35 questions use, which one has to know beforehand, needs \val{fu.json.part.35}\,s on the JSON file and \val{fu.csv.part.35}\,s on the CSV with its own command line. DuckDB that never loads and reads the raw file each time needs \val{fu.json.raw.35}\,s and \val{fu.csv.raw.35}\,s.\fi
+On the CSV file the order is the same: \val{fu.csv.sangam.35}\,s, against \val{fu.csv.partopen.35}\,s for the closest rival and \val{fu.csv.open.35}\,s for the open session with everything loaded. Nothing is kept at this size, and \sys{} reads the raw file in a median of \val{fu.csv.med.sangam}\,ms a question. On the JSON file \val{fu.json.kept} of the 35 questions were answered from kept fields. Those take \val{fu.json.disk}\,MB, more than DuckDB's table with all fields (\val{fu.json.duckdisk}\,MB) or with the needed ones (\val{fu.json.partdisk}\,MB).
 
-\para{What this doesn't show} One query in an open DuckDB session takes a median of \val{fu.json.medO}\,ms on the JSON file and a new \sys{} process \val{fu.json.medS}\,ms. If both went on at that pace, DuckDB would be ahead after about \val{fu.json.even} questions on the JSON file and \val{fu.csv.even} on the CSV. We wrote the questions, none has a join, and all are of one shape. \ifrepeated\else Each series was run once, so the figures carry no spread. \fi\ifmorebaselines\else DuckDB ran with its default settings. Told the types of the JSON fields it reads them about three times as fast, and loading only the columns that will be needed is shorter still, for someone who knows the questions beforehand. Repeats with both, and with DuckDB on the raw file and no load, were not finished when this was written.\fi
+\para{What this doesn't show} A query alone is faster in an open DuckDB session: a median of \val{fu.json.med.open}\,ms on the JSON file, where a new \sys{} process takes \val{fu.json.med.sangam}\,ms. At that pace DuckDB would catch up, by our estimate after about \val{fu.json.even} questions on the JSON file and \val{fu.csv.even} on the CSV, and after only \val{fu.json.evenpart} and \val{fu.csv.evenpart} with just the needed columns loaded. We wrote the questions, all are of one shape, and none has a join, which is what a database is made for.
 
 \subsection{Single Jobs Against Other Tools}
 \begin{figure*}[t]
@@ -191,7 +190,7 @@ We wrote 35 different questions for each of two files: counts, sums and maxima b
 \label{fig:jobs}
 \end{figure*}
 
-\fig\ref{fig:jobs} compares single jobs in two ways. The first is what someone waits for after changing a program: building it again, where the language needs that, and running it. The second leaves building out. The two rank the tools very differently (Table~\ref{tab:jobs}). \sys{} gives the first answer after an edit soonest on three of four jobs. On run time alone it leads on none: Blood, once compiled, reads the CSV file \val{job.covid.run.x} times and the JSON file \val{job.crates.run.x} times as fast.
+\fig\ref{fig:jobs} compares single jobs in two ways. The first is what someone waits for after changing a program: building it again, where the language needs that, and running it. The second leaves building out. The two rank the tools very differently (Table~\ref{tab:jobs}). \sys{} gives the first answer after an edit soonest on three of four jobs. On run time alone it leads on none: Blood, once compiled, reads the CSV file \val{job.covid.run.x} times and the JSON file \val{job.crates.run.x} times as fast. DuckDB's program for the CSV file has been given a faster form since, 195\,ms instead of 300, which would make it the best rival there; the comparison has not been rerun yet.
 
 \begin{table}[t]
 \caption{\sys{} against the best other tool that starts from the raw file}
@@ -299,9 +298,9 @@ Faults found by agents, by fuzzing and by the benchmarks were first committed as
 
 \textbf{Few files.} The main result rests on one JSON and one CSV file. The package index has short, regular records. Questions with joins, deep nesting or many distinct strings may look different.
 
-\ifrepeated\else\textbf{Single runs.} The series of 35 questions was run once for each file. Repeats, in other orders and with more ways of using DuckDB, are being prepared.
+\textbf{Repeats.} The live agents ran three times for each tool and file, the timings of the speed log mostly once per version.
 
-\fi\textbf{One machine.} A shared virtual machine with \val{bench.cores} cores and AVX-512, and files already in memory. We have not measured a cold disk, a machine with many cores, or another processor maker.
+\textbf{One machine.} A shared virtual machine with \val{bench.cores} cores and AVX-512, and files already in memory. We have not measured a cold disk, a machine with many cores, or another processor maker.
 
 \textbf{A moving target.} Results come from several commits of a compiler that changed by the hour. Each names its commit, but they don't describe one version.
 
@@ -319,14 +318,14 @@ Faults found by agents, by fuzzing and by the benchmarks were first committed as
 \para{Agents as users of data systems} Liu et al.~\cite{liu2026overlords} describe the redundancy in agents' queries and propose systems built for them. AgentTax~\cite{marthen2026agenttax} measures agents on a shared cluster. Our contribution there is narrower: numbers on how little of a coding agent's wait lies in its own scripts, and a test of one tool with live agents.
 
 \section{Conclusion}
-A loop that may only merge is an old idea with one more use: it says exactly what a result depends on, so results and parsed fields can be left in files for programs that have never heard of each other. On two real files that was enough to stay ahead of a loaded database for 35 questions, and in a small live test it was enough for agents to finish sooner on files of a gigabyte and more. On small files it was not, and in ordinary coding work there is almost nothing for it to speed up. The next tests are a harder round with agents on the current compiler, the repeats named above, a cold disk and more than four cores.
+A loop that may only merge is an old idea with one more use: it says exactly what a result depends on, so results and parsed fields can be left in files for programs that have never heard of each other. On two real files that was enough to stay ahead of a database, its load included, for 35 questions, and in a small live test it was enough for agents to finish sooner on files of a gigabyte and more. On small files it was not, and in ordinary coding work there is almost nothing for it to speed up. The next tests are a harder round with agents on the current compiler, a cold disk and more than four cores.
 
 \section*{Repeating the Results}
-The repository, \url{https://github.com/AdarshJ173/sangam}, holds the compiler, all rivals' programs, raw timings, agent transcripts and this paper's source. It is private at the time of writing. It needs Linux on x86-64 and Rust; the comparisons need the rivals at the versions given above.
+The repository, \url{https://github.com/AdarshJ173/sangam}, holds the compiler, all rivals' programs, raw timings, agent transcripts and this paper's source. It needs Linux on x86-64 and Rust; the comparisons need the rivals at the versions given above.
 \begin{lstlisting}[language=bash,keywordstyle={}]
 cargo build --release && cargo test --release
 python3 bench/real/fetch.py          # data, checked
-python3 experiments/followups/run.py # 35 questions
+python3 bench/followups.py           # 35 questions
 python3 bench/run.py --set real --reps 5 --save R.json
 python3 bench/swarm.py --save S.json # many at once
 make -C paper      # every number, figure and this PDF
@@ -334,7 +333,7 @@ make -C paper      # every number, figure and this PDF
 No measured number is typed into the text by hand, apart from a few that a cited page of the repository gives in words. \code{paper/build.py} reads the result files and stops if one no longer says what it expects. Results here are as of commit \texttt{\val{proj.head}}.
 
 \section*{Acknowledgment}
-\noindent\fcolorbox{soft!40}{yellow!20}{\parbox{0.955\columnwidth}{\footnotesize\textsf{\textbf{For the author to complete before any submission.}} IEEE asks authors to disclose here any content generated by AI, naming the system, the sections concerned and the level of use. Proposed wording: \emph{The code, the experiments and the text of this paper were produced largely by AI coding agents working under the author's direction} \textsf{[name the system; list the sections]}.}}
+\noindent\tofill{To be written by the author before any submission.} IEEE asks authors to disclose content generated by AI in this section, with the system named, the sections listed and the level of use described.
 
 \bibliographystyle{IEEEtran}
 \bibliography{refs}
