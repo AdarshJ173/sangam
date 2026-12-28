@@ -38,3 +38,37 @@ For N and P a question is opened only after the one before is answered. For M th
 **Limits known now.** Five runs per cell, one model. The guides are by the makers of Sangam. No DuckDB here: that was round 5.
 
 ---
+# Results: the long guide stays
+
+| all runs, 15 each | Mark for the short guide | Long | Short | |
+|---|---|---:|---:|---|
+| right answers | at least as many | 75 of 75 | 75 of 75 | holds |
+| median time of a run | at most 5% more | 62 s | 65 s | holds, by a hair (4.7%) |
+| mean time of a run | at most 5% more | 67 s | 64 s | holds |
+| failed program runs | no more | **5 of 126** | **28 of 173** | **fails** |
+
+The long guide's mean contains one run of 182 s, in which the agent's own stray `cat` waited 120 s for input. Without that it would be 59 s, and the short
+guide would fail on the mean too. So the short guide saves nothing: 162k tokens against 166k, 13 turns against 11.
+
+| median by set, 5 runs each | Long | Short | Python |
+|---|---:|---:|---:|
+| M, small files, five separate jobs | 57 s | 65 s | **40 s** |
+| N, 198 MB of text | 62 s | **55 s** | |
+| P, 181 MB of JSON | **62 s** | 68 s | |
+
+**Small files: failed.** All three were right 25 times out of 25, but Python is quicker, 40 s against 57 with the better guide. Its programs ran at the first try
+in all 27 runs. For small files use Python. That is what the guide has said since round 2, and it stays.
+
+**Why the short guide fails more.** It says "write the Python you would write", and the agents did. What Sangam then refused:
+- the first entry of a sorted map, `m.top(1)[0][0]` or `sorted(m.items(), ..)[0]`: 7 errors, five of the ten agents on M and P;
+- a typed variable without `var`, `xs: [float] = []`: 5 errors, four agents;
+- `csv(..., header: false)`, an argument that doesn't exist, for files without a header line: 5 errors;
+- an empty map or array that nothing below fills, or fills where the compiler can't see it: 3 errors;
+- `m.pop(k)` as a statement: 2 errors.
+
+The long guide shows complete programs, and agents copied their forms. So the better way forward is to accept these forms, not to describe them. All are in
+`tests/found/`. A later short guide for a language that takes them may do better; this test says nothing about that.
+
+**Slips, all kept in.** N-long-2 is the run with the stray `cat`. In N-short-2, P-short-1 and P-long-3 the next question was printed although the program for the
+current one had just failed. M-short-5 once counted files with `grep -c` to check an answer.
+`program_seconds_alone` is empty; programs took 2 s of a run in the median, so there is nothing to win there.
