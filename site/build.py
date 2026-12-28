@@ -157,13 +157,13 @@ def race():
     rows = ""
     for file, x in f.race.items():
         for i in sorted({1, 2, 5, 10, 20, x["n"]}):
-            rows += f"<tr><th scope=row>{RACE_FILES[file]}</th><td>{i}</td>" + "".join(f"<td>{sec(x['tools'][k][i - 1], 2)}</td>" if k in x["tools"] else "<td></td>" for k in r["tools"]) + "</tr>"
-    head = "".join(f"<th scope=col>{RACE_NAMES[k]}</th>" for k in r["tools"])
+            rows += f'<tr><th scope="row">{RACE_FILES[file]}</th><td>{i}</td>' + "".join(f"<td>{sec(x['tools'][k][i - 1], 2)}</td>" if k in x["tools"] else "<td></td>" for k in r["tools"]) + "</tr>"
+    head = "".join(f'<th scope="col">{RACE_NAMES[k]}</th>' for k in r["tools"])
     return f'''<figure class="race" data-race>
 <script type="application/json">{json.dumps(data, separators=(",", ":")).replace("</", "<" + chr(92) + "/")}</script>
 <div class="controls" hidden>
-<div class="choice" role="group" aria-label="File"><button aria-pressed="true" data-file="crates">936 MB of JSON</button><button aria-pressed="false" data-file="covid">98 MB of CSV</button></div>
-<button class="far" aria-pressed="false" data-far>Go on until DuckDB catches up</button>
+<div class="choice" role="group" aria-label="File"><button type="button" aria-pressed="true" data-file="crates">936 MB of JSON</button><button type="button" aria-pressed="false" data-file="covid">98 MB of CSV</button></div>
+<button type="button" class="far" aria-pressed="false" data-far>Go on until DuckDB catches up</button>
 </div>
 <div class="plot" role="img" aria-label="Total time against the number of questions asked. After {n} questions: {'; '.join(f"{RACE_NAMES[k]} {sec(v[-1])}" for k, v in r['tools'].items())}.">
 <div class="grid">{ticks}</div>
@@ -172,7 +172,7 @@ def race():
 </div>
 <div class="xaxis"><span>loading</span><span class="xname">questions asked</span><span class="xend">{n}</span></div>
 <div class="ask" hidden><label><span>Question <output>{n}</output></span><input type="range" min="1" max="{n}" value="{n}"></label><div class="asked"></div></div>
-<details class="table"><summary>The same as a table</summary><div class="scroll"><table><thead><tr><th scope=col>File</th><th scope=col>Questions</th>{head}</tr></thead><tbody>{rows}</tbody></table></div></details>
+<details class="table"><summary>The same as a table</summary><div class="scroll" tabindex="0" role="group" aria-label="Table"><table><thead><tr><th scope="col">File</th><th scope="col">Questions</th>{head}</tr></thead><tbody>{rows}</tbody></table></div></details>
 </figure>'''
 
 
@@ -200,7 +200,7 @@ def job(k):
     size, question, data = facts.JOBS[k]
     return f'''<figure class="job" id="{k}" data-job>
 <figcaption><h3>{esc(question)}</h3><p>{esc(size)}, {esc(data)}.</p></figcaption>
-<div class="jobhead"><span class="who"></span><span class="track axis">{axis}</span><button class="v" data-sort="loop" aria-pressed="true"><i class="loop"></i>after edit</button><button class="v" data-sort="run" aria-pressed="false"><i class="run"></i>run only</button></div>
+<div class="jobhead"><span class="who"></span><span class="track axis">{axis}</span><button type="button" class="v" data-sort="loop" aria-pressed="true"><i class="loop"></i>after edit</button><button type="button" class="v" data-sort="run" aria-pressed="false"><i class="run"></i>run only</button></div>
 <ol class="rows"><li class="lines" aria-hidden="true"><span class="who"></span><span class="track">{lines}</span></li>{rows}</ol>
 </figure>'''
 
@@ -237,7 +237,7 @@ def strip(groups, top):
             m = facts.statistics.median(v)
             dots = "".join(f'<i style="left:{x / top * 100:.2f}%" title="{x:.0f} s"></i>' for x in v)
             rows += f'<li class="{"me" if t == "sangam" else ""}"><span class="who">{TOOLS[t]}</span><span class="track"><b style="left:{m / top * 100:.2f}%"></b>{dots}</span><span class="v">{m:.0f} s</span></li>'
-        out += f'<div class="set"><h4>{esc(title)}</h4><ol>{rows}</ol></div>'
+        out += f'<div class="set"><h3>{esc(title)}</h3><ol>{rows}</ol></div>'
     step = 60 if top > 120 else 30
     axis = "".join(f'<span style="left:{x / top * 100:.2f}%">{x}{" s" if x == 0 else ""}</span>' for x in range(0, int(top) + 1, step))
     return f'<figure class="strip">{out}<div class="set foot"><ol><li><span class="who"></span><span class="track axis">{axis}</span><span class="v">median</span></li></ol></div></figure>'
@@ -255,7 +255,7 @@ def rounds_table():
             if t in a["tools"]:
                 x = a["tools"][t]
                 rows += f'<tr><th scope="row">{n}</th><td>{esc(a["what"])}</td><td>{TOOLS[t]}</td><td>{x["right"]} of {x["of"]}</td><td>{x["median"]:.0f} s</td><td>{x["failed"]} of {x["programs"]}</td><td>{len(x["seconds"])}</td></tr>'
-    return f'<div class="scroll"><table><thead><tr><th scope="col">Round</th><th scope="col">Data</th><th scope="col">Tool</th><th scope="col">Right answers</th><th scope="col">Median time</th><th scope="col">Failed program runs</th><th scope="col">Agents</th></tr></thead><tbody>{rows}</tbody></table></div>'
+    return f'<div class="scroll" tabindex="0" role="group" aria-label="Table"><table><thead><tr><th scope="col">Round</th><th scope="col">Data</th><th scope="col">Tool</th><th scope="col">Right answers</th><th scope="col">Median time</th><th scope="col">Failed program runs</th><th scope="col">Agents</th></tr></thead><tbody>{rows}</tbody></table></div>'
 
 
 # ---- the rule ----
@@ -283,7 +283,7 @@ def story():
 
 def tries_table():
     rows = "".join(f'<tr class="{"" if t["kept"] else "loss"}"><th scope="row">{esc(t["job"])}</th><td>{markdown(t["try"])[3:-4]}</td><td>{esc(t["before"])}</td><td>{esc(t["after"])}</td><td>{"kept" if t["kept"] else "dropped"}</td></tr>' for t in f.tries)
-    return f'<div class="scroll"><table class="tries"><thead><tr><th scope="col">Job</th><th scope="col">What we tried</th><th scope="col">Before</th><th scope="col">After</th><th scope="col"></th></tr></thead><tbody>{rows}</tbody></table></div>'
+    return f'<div class="scroll" tabindex="0" role="group" aria-label="Table"><table class="tries"><thead><tr><th scope="col">Job</th><th scope="col">What we tried</th><th scope="col">Before</th><th scope="col">After</th><th scope="col">Outcome</th></tr></thead><tbody>{rows}</tbody></table></div>'
 
 
 # ---- the language ----
@@ -383,7 +383,8 @@ def main():
         where = "" if name == "index" else f"{name}/"
         meta = {k: fill(v) for k, v in meta.items()}
         address = C["site"] + where
-        nav = "".join(f'<a href="{url(n + "/")}"{" aria-current=page" if n == name else ""}>{esc(m["nav"])}</a>' for n, (m, _) in metas.items() if m.get("nav") and n != "index")
+        current = ' aria-current="page"'
+        nav = "".join(f'<a href="{url(n + "/")}"{current if n == name else ''}>{esc(m["nav"])}</a>' for n, (m, _) in metas.items() if m.get("nav") and n != "index")
         if paper():
             nav += f'<a href="{url("sangam-paper.pdf")}">Paper</a>'
         inner = fill(body)

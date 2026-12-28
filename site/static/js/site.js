@@ -131,7 +131,7 @@ for (const fig of $$("[data-race]")) {
     const q = s.d.questions?.[n - 1];
     out.textContent = n;
     asked.replaceChildren();
-    if (q) { const pre = document.createElement("pre"); pre.textContent = q; asked.append(pre); }
+    if (q) { const pre = document.createElement("pre"); pre.textContent = q; pre.tabIndex = 0; pre.setAttribute("aria-label", "The program that asked"); asked.append(pre); }
     const p = document.createElement("p");
     p.textContent = `Sangam answered this one in ${short(s.d.each[n - 1])}. So far: ${s.tools.map((k) => `${NAMES[k]} ${seconds(s.d.tools[k][n - 1], 2)}`).join("; ")}.`;
     asked.append(p);

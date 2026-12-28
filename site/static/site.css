@@ -31,7 +31,7 @@ code { font: .86em/1.5 var(--mono); font-variant-ligatures: none }
 small { font-size: .82em; color: var(--soft) }
 ol, ul { padding: 0; list-style: none }
 button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; padding: 0 }
-.skip { position: absolute; left: -999px } .skip:focus { left: 12px; top: 12px; z-index: 20; background: var(--sheet); padding: 8px 14px }
+.skip { position: absolute; left: -999px } .unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) } .skip:focus { left: 12px; top: 12px; z-index: 20; background: var(--sheet); padding: 8px 14px }
 
 /* ---- top ---- */
 .top { position: fixed; inset: 0 0 auto; z-index: 8; display: flex; align-items: baseline; justify-content: space-between; padding: 20px var(--edge) 34px; pointer-events: none }
@@ -64,7 +64,7 @@ pre { overflow-x: auto; font: .9rem/1.72 var(--mono); tab-size: 4; font-variant-
 pre code { font: inherit }
 code i { font-style: normal; color: #6b5a3a } code b { font-weight: 400; color: var(--water) }
 .code .m { color: var(--water); background: var(--pale); border-radius: 2px; padding: .1em .22em; margin: 0 -.22em }
-.code .s { color: #7a4a1d } .code .c { color: #7b827c } .code .n { color: #59643a }
+.code .s { color: #7a4a1d } .code .c { color: #69716c } .code .n { color: #59643a }
 .sheet { background: var(--sheet); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); padding: clamp(20px, 2.6vw, 40px) }
 .sheet .out { margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--line); color: var(--soft) }
 .sheet .note { margin-top: 20px }
@@ -77,7 +77,7 @@ code i { font-style: normal; color: #6b5a3a } code b { font-weight: 400; color: 
 .proof { margin-top: 1.6rem; max-width: 25.5em; padding-top: 1.1rem; border-top: 1px solid var(--line) }
 .proof strong { font-weight: 600; color: var(--deep) }
 .labels i { position: absolute; font: italic 400 1.22rem/1 var(--display); color: var(--deep); letter-spacing: .14em; white-space: nowrap; text-shadow: 0 0 6px var(--paper), 0 0 6px var(--paper), 0 0 10px var(--paper) }
-.js .labels i { opacity: 0; transition: opacity 1.2s } .js .drawn .labels i { opacity: 1 }
+html:not(.js) .labels { display: none } .js .labels i { opacity: 0; transition: opacity 1.2s } .js .drawn .labels i { opacity: 1 }
 
 /* ---- one program ---- */
 .program .text { grid-column: 1 / 6 } .program .sheet { grid-column: 6 / -1; margin-right: calc(var(--edge) * -1); padding-right: var(--edge); align-self: start }
@@ -109,7 +109,7 @@ code i { font-style: normal; color: #6b5a3a } code b { font-weight: 400; color: 
 .xaxis { display: flex; justify-content: space-between; margin: 8px clamp(0px, 19vw, 290px) 0 0; font-size: .9rem; color: var(--soft) }
 .ask { margin: 30px clamp(0px, 19vw, 290px) 0 0; display: grid; grid-template-columns: 5fr 7fr; gap: var(--gap); align-items: start }
 .ask label span { display: block; font-size: 1.05rem } .ask output { font-weight: 600 }
-.asked { min-height: 8.6em; font-size: .95rem; color: var(--soft) } .asked pre { font-size: .82rem; line-height: 1.6; color: var(--ink) } .asked p { margin-top: 8px }
+.asked { min-width: 0; min-height: 8.6em; font-size: .95rem; color: var(--soft) } .asked pre { font-size: .82rem; line-height: 1.6; color: var(--ink) } .asked p { margin-top: 8px }
 input[type=range] { appearance: none; width: 100%; height: 32px; background: none; cursor: grab }
 input[type=range]::-webkit-slider-runnable-track { height: 1.5px; background: var(--soft) } input[type=range]::-moz-range-track { height: 1.5px; background: var(--soft) }
 input[type=range]::-webkit-slider-thumb { appearance: none; width: 24px; height: 24px; margin-top: -11px; border-radius: 50%; background: var(--water); border: 5px solid var(--paper); box-shadow: 0 0 0 1.5px var(--water) }
@@ -142,7 +142,7 @@ thead th { color: var(--soft); font-size: .92rem; vertical-align: bottom }
 .helped .text { grid-column: 1 / 8 } .helped.all .text { grid-column: 1 / 9; margin-bottom: 20px }
 .strip { grid-column: 1 / -1; margin-top: clamp(30px, 4vw, 60px) }
 .set { display: grid; grid-template-columns: 3fr 9fr; gap: var(--gap); padding: 18px 0; border-top: 1px solid var(--line) } .set.foot { padding: 6px 0 0; border-top: 1px solid var(--soft) } .set.foot ol { grid-column: 2 }
-.set h4 { font: 500 1.05rem/1.4 var(--text) }
+.set h3 { font: 500 1.05rem/1.4 var(--text) }
 .set li { display: grid; grid-template-columns: 5.2em 1fr 4.4em; align-items: center; height: 32px } .set .v { text-align: right; font-variant-numeric: tabular-nums } .set.foot .v, .set.foot .track { font-size: .9rem; color: var(--soft) }
 .track { position: relative; height: 100%; display: block }
 .set .track i { position: absolute; top: 50%; width: 11px; height: 11px; margin: -5.5px 0 0 -5.5px; border-radius: 50%; background: color-mix(in srgb, var(--soft) 55%, var(--paper)); box-shadow: 0 0 0 2px var(--paper) }
@@ -178,7 +178,7 @@ main > .page + section { margin-top: clamp(70px, 8vw, 120px) }
 /* ---- how it runs ---- */
 .walk h2 { grid-column: 1 / 7; margin-bottom: 40px } .walk .stage { grid-column: 7 / -1; grid-row: 1 / 3; position: sticky; top: 110px; height: min(620px, calc(100svh - 150px)); align-self: start } html:not(.js) .stage { display: none }
 .steps { grid-column: 1 / 6 } .steps li { padding: 26px 0 34px; border-top: 1px solid var(--line) } .steps h3 { font: 400 1.75rem/1.15 var(--display); letter-spacing: -.012em; margin-bottom: 12px } .figure { margin-top: 1rem !important; color: var(--soft) } .figure b { font-weight: 600; font-size: 1.55rem; color: var(--deep); margin-right: .2em }
-.js .steps li { min-height: 46svh; opacity: .42; transition: opacity .5s } .js .steps li.on { opacity: 1 } .walk > .cond { grid-column: 1 / 6 }
+.js .steps li { min-height: 46svh; color: #68706b; transition: color .5s } .js .steps li .figure b { color: inherit; transition: color .5s } .js .steps li.on { color: var(--ink) } .js .steps li.on .figure b { color: var(--deep) } .walk > .cond { grid-column: 1 / 6 }
 .stage canvas { width: 100%; height: 100% }
 
 /* ---- benchmarks ---- */
@@ -219,7 +219,7 @@ footer { margin-top: var(--air); position: relative; padding: clamp(180px, 24vw,
   .plot, .xaxis, .ask { margin-right: 0 } .plot { margin-bottom: 0 } .ends { position: absolute; inset: 0 } .race { --plot: 320px } .ends .end { left: auto; right: 0; width: auto; text-align: right; transform: translateY(-6px); font-size: .85rem; text-shadow: 0 0 5px var(--paper), 0 0 5px var(--paper) } .ends b { font-size: 1.15rem; margin: 0 } .ends .end::before { display: none } .ends .sangam { transform: translateY(100%) translateY(6px) }
   .far { margin-left: 0 } .ask { display: block } .asked { margin-top: 14px }
   .standing thead { display: none } .standing tr { display: block; padding: 18px 0; border-bottom: 1px solid var(--line) } .standing th, .standing td { display: block; border: 0; padding: 3px 0; width: auto !important } .standing td { padding: 8px 0 } .standing td::before { content: "After an edit: "; color: var(--soft); font-size: .92rem } .standing td:last-child::before { content: "Run only: " } .standing td b { display: inline } .standing .loss { background: none }
-  .tryline { margin-top: 34px } .strip { margin-top: 30px } .set { display: block } .set h4 { margin-bottom: 6px } .set li { grid-template-columns: 4.6em 1fr 3.4em }
+  .tryline { margin-top: 34px } .strip { margin-top: 30px } .set { display: block } .set h3 { margin-bottom: 6px } .set li { grid-template-columns: 4.6em 1fr 3.4em }
   .other dl { margin-top: 30px } .other dl > div { display: block } .other dt { margin-bottom: 6px }
   .bed, .bed:nth-of-type(3), .bed:nth-of-type(4) { margin-top: 40px } .bed:nth-of-type(3) { margin-left: 12% } .bed:nth-of-type(4) { margin-left: 24% }
   .ask-us h2 { margin-bottom: 24px } .ask-us.full .qa { display: block } .prose > h2 { margin-bottom: 20px } .example { display: block !important } .example > div:first-child { margin-bottom: 18px }
