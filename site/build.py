@@ -262,7 +262,7 @@ def job(k):
     size, question, data = facts.JOBS[k]
     return f'''<figure class="job" id="{k}" data-job>
 <figcaption><h3>{esc(question)}</h3><p>{esc(size)}, {esc(data)}.</p></figcaption>
-<div class="jobhead"><span class="who"></span><span class="track axis">{axis}</span><button type="button" class="v" data-sort="loop" aria-pressed="true"><i class="loop"></i>after edit</button><button type="button" class="v" data-sort="run" aria-pressed="false"><i class="run"></i>run only</button></div>
+<div class="jobhead"><span class="who"></span><span class="track axis">{axis}</span><button type="button" class="v" data-sort="loop" aria-pressed="true"><i class="loop"></i>after edit</button><button type="button" class="v" data-sort="run" aria-pressed="false"><i class="run"></i>first run</button></div>
 <ol class="rows"><li class="lines" aria-hidden="true"><span class="who"></span><span class="track">{lines}</span></li>{rows}</ol>
 </figure>'''
 
@@ -274,16 +274,32 @@ def standing():
         for what in ("loop", "run"):
             x = j[what]
             said = f'Level</b> with {esc(x["rival"])}, {dur(x["me"])} against {dur(x["other"])}' if x["how"] == "level" else f'{"Wins" if x["how"] == "win" else "Loses"}</b> {x["times"]:.1f}× {"faster" if x["how"] == "win" else "slower"} than {esc(x["rival"])}'
+            if what == "loop":  # which run this is, and how the same two did when neither had anything kept
+                a, b = x["first"]
+                same = f"{dur(a)} against {dur(b)}"
+                said += (f'.<small>{"" if x["how"] == "level" else dur(x["me"]) + " against " + dur(x["other"]) + ". "}'
+                         f'First run: {same if x["how"] == "level" else f"{max(a, b) / min(a, b):.1f}× {"faster" if a < b else "slower"}, {same}"}.</small>')
             cells += f'<td class="{x["how"]}"><b>{said}</td>'
         rows += f'<tr><th scope="row"><a href="{url("benchmarks/")}#{k}">{esc(facts.JOBS[k][1])}</a> <small>{esc(facts.JOBS[k][0])}</small></th>{cells}</tr>'
-    return f'<table class="standing"><thead><tr><th scope="col">Job</th><th scope="col">Answer after an edit</th><th scope="col">Run time only</th></tr></thead><tbody>{rows}</tbody></table>'
+    return f'<table class="standing"><thead><tr><th scope="col">Job</th><th scope="col">After an edit, with what the first run kept</th><th scope="col">First run, nothing kept, building left out</th></tr></thead><tbody>{rows}</tbody></table>'
+
+
+def first_and_edit():
+    """Against the best other tool after an edit: both runs of each job that has a clear winner."""
+    out = []
+    for k, j in f.bench.items():
+        x = j["loop"]
+        if x["how"] != "level":
+            a, b = x["first"]
+            out.append(f'{facts.JOBS[k][0].split(",")[0].removeprefix("A ")}, Sangam and {x["rival"]}: first run {dur(a)} against {dur(b)}, after an edit {dur(x["me"])} against {dur(x["other"])}')
+    return "; ".join(out) + "."
 
 
 def jobs_table():
     """The numbers of all four charts."""
     rows = "".join(f'<tr><th scope="row">{esc(facts.JOBS[k][1])}</th><td>{esc(r["name"])}</td><td>{dur(r["loop"])}</td><td>{dur(r["run"])}</td><td>{dur(r["build"]) if r["build"] else "none"}</td><td>{dur(r["load"]) if r["load"] else "none"}</td><td>{r["runs"]}</td></tr>'
                    for k, j in f.bench.items() for r in sorted(j["rows"], key=lambda r: r["loop"]))
-    return f'<details class="table wide"><summary>All four as one table</summary><div class="scroll" tabindex="0" role="group" aria-label="Table"><table><thead><tr><th scope="col">Job</th><th scope="col">Tool</th><th scope="col">Answer after an edit</th><th scope="col">Run only</th><th scope="col">Build</th><th scope="col">Load, not counted</th><th scope="col">Runs</th></tr></thead><tbody>{rows}</tbody></table></div></details>'
+    return f'<details class="table wide"><summary>All four as one table</summary><div class="scroll" tabindex="0" role="group" aria-label="Table"><table><thead><tr><th scope="col">Job</th><th scope="col">Tool</th><th scope="col">Answer after an edit</th><th scope="col">First run, build left out</th><th scope="col">Build</th><th scope="col">Load, not counted</th><th scope="col">Runs</th></tr></thead><tbody>{rows}</tbody></table></div></details>'
 
 
 def runs_table(groups):
@@ -468,8 +484,9 @@ def rival(k, file, title, note=""):
 
 
 def job_table(k):
-    rows = "".join(f'<tr class="{"me" if r["id"] == "sangam" else ""}"><th scope="row">{esc(r["name"])}</th><td>{dur(r["run"])}</td><td>{dur(r["loop"])}</td><td>{"a load of " + dur(r["load"]) + " not counted" if r["load"] else "a build of " + dur(r["build"]) + " in the second column" if r["build"] else ""}</td></tr>' for r in sorted(f.bench[k]["rows"], key=lambda r: r["run"]))
-    return f'<div class="scroll" tabindex="0" role="group" aria-label="Table"><table class="times"><thead><tr><th scope="col">Tool</th><th scope="col">Run only</th><th scope="col">Answer after an edit</th><th scope="col">Note</th></tr></thead><tbody>{rows}</tbody></table></div>'
+    says = lambda r: "the second column starts from what the first run kept" if r["id"] == "sangam" else f"a load of {dur(r['load'])} not counted" if r["load"] else f"a build of {dur(r['build'])} in the second column" if r["build"] else ""
+    rows = "".join(f'<tr class="{"me" if r["id"] == "sangam" else ""}"><th scope="row">{esc(r["name"])}</th><td>{dur(r["run"])}</td><td>{dur(r["loop"])}</td><td>{says(r)}</td></tr>' for r in sorted(f.bench[k]["rows"], key=lambda r: r["run"]))
+    return f'<div class="scroll" tabindex="0" role="group" aria-label="Table"><table class="times"><thead><tr><th scope="col">Tool</th><th scope="col">First run</th><th scope="col">Answer after an edit</th><th scope="col">Note</th></tr></thead><tbody>{rows}</tbody></table></div>'
 
 
 def phrasebook():

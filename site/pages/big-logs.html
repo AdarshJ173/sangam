@@ -26,7 +26,7 @@ description: Count status codes, find missing pages, group by hour and pull fiel
 <section class="racing" aria-labelledby="awk-duckdb-and-python"><div class="head"><h2 id="awk-duckdb-and-python">The same question in awk, DuckDB and Python</h2>
 <p>Requests by status, and the ten pages that were missing most often, from the 2.4 MB web log.</p></div>
 {{ job_table("weblog") }}
-<div class="under"><p class="cond">Medians, {{ day(f.bench["weblog"]["when"]) }}, 4 cores of a virtual machine, file already in memory. At this size every tool feels instant. The second column is the wait after changing the program. <a href="{{ url("benchmarks/") }}#weblog">Drawn as a chart</a></p>
+<div class="under"><p class="cond">Medians, {{ day(f.bench["weblog"]["when"]) }}, 4 cores of a virtual machine, file already in memory. At this size every tool feels instant. The first column is a first run with nothing kept, building left out. The second is the wait after changing the program, where Sangam starts from what its first run left on disk. <a href="{{ url("benchmarks/") }}#weblog">Drawn as a chart</a></p>
 <p class="loses"><b>On a big text log agents were no quicker with it.</b> For five questions about 1.9 GB of commit log they took {{ secs(5, "L", "sangam") }} seconds with Sangam, {{ secs(5, "L", "duckdb") }} with DuckDB and {{ secs(5, "L", "python") }} with Python. The programs ran fast, but a new language costs an agent extra turns.</p></div>
 </section>
 <section class="examples" aria-labelledby="the-programs"><h2 class="unseen" id="the-programs">The programs</h2>

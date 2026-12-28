@@ -4,7 +4,7 @@ card: Query a large CSV file
 description: Group, sum and rank the rows of a large CSV file without importing it. Working programs with real output, and times for Sangam, DuckDB, awk, pandas and Polars.
 ---
 <header class="page"><h1>Ask a large CSV file</h1>
-<p class="lead">A CSV file with dozens of columns needs no import, no schema and no guess at its types. Name the few columns that you want. On {{ mb(f.race["covid"]["bytes"]) }} with 67 columns one question took Sangam {{ took("covid", "sangam") }}, DuckDB {{ took("covid", "duckdb") }}, awk {{ took("covid", "awk") }} and pandas {{ took("covid", "pandas") }}.</p></header>
+<p class="lead">A CSV file with dozens of columns needs no import, no schema and no guess at its types. Name the few columns that you want. On {{ mb(f.race["covid"]["bytes"]) }} with 67 columns a first question took Sangam {{ took("covid", "sangam") }}, DuckDB {{ took("covid", "duckdb") }}, awk {{ took("covid", "awk") }} and pandas {{ took("covid", "pandas") }}.</p></header>
 
 <section class="examples" aria-labelledby="three-questions"><div class="head"><h2 id="three-questions">Three questions, three programs</h2><p>The file is Our World in Data's table on COVID-19, one row for each place and day. The output is what the programs print. For a file of your own, <code>sangam look data.csv</code> lists the columns first.</p></div>
 {{ use("csv-places", "A sum and a maximum for each group", "Which countries had the most cases, and how many deaths on their worst day? Rows without a continent are totals for whole regions, so they stay out.") }}
@@ -15,7 +15,7 @@ description: Group, sum and rank the rows of a large CSV file without importing 
 <section class="racing" aria-labelledby="awk-duckdb-and-pandas"><div class="head"><h2 id="awk-duckdb-and-pandas">The same question in awk, DuckDB and pandas</h2>
 <p>Cases and worst day for each place, the ten highest. Every tool starts from the raw file and gives the same answer.</p></div>
 {{ job_table("covid") }}
-<div class="under"><p class="cond">Medians, {{ day(f.bench["covid"]["when"]) }}, 4 cores of a virtual machine, file already in memory. The second column is the wait after changing the program, with the build that some languages need. <a href="{{ url("benchmarks/") }}#covid">Drawn as a chart</a></p>
+<div class="under"><p class="cond">Medians, {{ day(f.bench["covid"]["when"]) }}, 4 cores of a virtual machine, file already in memory. The first column is a first run with nothing kept, building left out. The second is the wait after changing the program, with the build that some languages need. There Sangam starts from what its first run left on disk. <a href="{{ url("benchmarks/") }}#covid">Drawn as a chart</a></p>
 <p class="loses"><b>In a long session DuckDB overtakes.</b> With its table in memory and only the needed columns loaded, it was {{ "ahead" if f.race["covid"]["tools"]["columns"][-1] < f.race["covid"]["tools"]["sangam"][-1] else "still behind" }} after {{ f.race["covid"]["n"] }} questions about this file, {{ sec(f.race["covid"]["tools"]["columns"][-1], 2) }} against {{ sec(f.race["covid"]["tools"]["sangam"][-1], 2) }}.</p></div>
 </section>
 <section class="examples" aria-labelledby="the-programs"><h2 class="unseen" id="the-programs">The programs</h2>

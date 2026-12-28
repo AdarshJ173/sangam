@@ -15,7 +15,7 @@ description: Count matches by folder, licence or author over tens of thousands o
 <section class="racing" aria-labelledby="ripgrep-and-git-grep"><div class="head"><h2 id="ripgrep-and-git-grep">Beside ripgrep, git grep and grep</h2>
 <p>The first of those questions in every tool, with the same files left out.</p></div>
 {{ job_table("tree") }}
-<div class="under"><p class="cond">Medians, {{ day(f.bench["tree"]["when"]) }}, 4 cores of a virtual machine, files already in memory. The second column is the wait after changing the program. <a href="{{ url("benchmarks/") }}#tree">Drawn as a chart</a></p>
+<div class="under"><p class="cond">Medians, {{ day(f.bench["tree"]["when"]) }}, 4 cores of a virtual machine, files already in memory. The first column is a first run with nothing kept, building left out. The second is the wait after changing the program, where Sangam starts from what its first run left on disk. <a href="{{ url("benchmarks/") }}#tree">Drawn as a chart</a></p>
 <p class="loses"><b>This is no win over ripgrep.</b> Opening that many files is most of the work, and both do it about as fast. When agents asked three questions of a tree of 65,549 files, those with Python were quicker, {{ secs(3, "F", "python") }} seconds against {{ secs(3, "F", "sangam") }}.</p></div>
 </section>
 <section class="examples" aria-labelledby="the-programs"><h2 class="unseen" id="the-programs">The programs</h2>

@@ -157,7 +157,7 @@ def bench():
                 ratio = max(b[what] / me[what], me[what] / b[what])
                 # As in bench/RESULTS.md: level if some runs of the two overlap and the medians are within a quarter.
                 level = ratio < 1.25 and me[ends[0]] <= b[ends[1]] and b[ends[0]] <= me[ends[1]]
-                jobs[k][what] = {"rival": b["name"], "how": "level" if level else "win" if me[what] < b[what] else "loss", "times": ratio, "me": me[what], "other": b[what]}
+                jobs[k][what] = {"rival": b["name"], "how": "level" if level else "win" if me[what] < b[what] else "loss", "times": ratio, "me": me[what], "other": b[what], "first": (me["run"], b["run"])}
     return {k: jobs[k] for k in JOBS if k in jobs}
 
 

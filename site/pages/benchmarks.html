@@ -8,10 +8,10 @@ description: Timings of Sangam and {{ rivals() }} other tools on real public fil
 
 <section class="explore" aria-labelledby="four-jobs">
 <div class="head"><h2 id="four-jobs">Four jobs</h2>
-<p>Each line runs from the time to run a finished program <i class="key run"></i> to the time from changing it to seeing the new answer <i class="key loop"></i>. The gap is what building costs. The scale is logarithmic: each mark is ten times the one before.</p></div>
+<p>Each line joins a first run, building left out <i class="key run"></i>, and the wait after changing the program <i class="key loop"></i>. For most tools the gap is what building costs. Sangam starts the second from what its first run left on disk, so there it can be the quicker one. No other tool here keeps anything. The scale is logarithmic: each mark is ten times the one before.</p></div>
 {{ "".join(job(k) for k in f.bench) }}
 {{ jobs_table() }}
-<div class="under"><p class="cond">Medians of {{ min(r["runs"] for j in f.bench.values() for r in j["rows"]) }} to {{ max(r["runs"] for j in f.bench.values() for r in j["rows"]) }} runs, compiler <code>{{ f.bench["crates"]["compiler"] }}</code>, {{ f.bench["crates"]["cpu"] }}, files already in memory. For Sangam the edit comes after one earlier run, whose kept results it may use, so it can be quicker than a first run. "DuckDB, loaded first" works on a copy that it made beforehand; that load is written beside it and not counted. {{ src("bench/RESULTS.md", "The full tables") }} also give processor time, memory and spread. {{ src("bench/run.py", "How it is timed") }}</p>
+<div class="under"><p class="cond">Medians of {{ min(r["runs"] for j in f.bench.values() for r in j["rows"]) }} to {{ max(r["runs"] for j in f.bench.values() for r in j["rows"]) }} runs, compiler <code>{{ f.bench["crates"]["compiler"] }}</code>, {{ f.bench["crates"]["cpu"] }}, files already in memory. Every program had run once before the edit. "DuckDB, loaded first" works on a copy that it made beforehand; that load is written beside it and not counted. {{ src("bench/RESULTS.md", "The full tables") }} also give processor time, memory and spread. {{ src("bench/run.py", "How it is timed") }}</p>
 <p class="cond">These programs are the ones each tool is good at, reviewed for speed, but people who know a rival better may write a faster one. If you do, please open an issue.</p></div>
 </section>
 
