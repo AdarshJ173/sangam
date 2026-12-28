@@ -427,6 +427,16 @@ pub unsafe extern "C" fn rt_allow(c: C, write: i64, p: *const u8, n: usize) {
     if write != 0 { a.writes.push(t) } else { a.reads.push(t) }
 }
 
+/// Changes text, and leaves bytes that aren't valid UTF-8 as they are.
+fn whole(s: &[u8], f: impl Fn(&str) -> String) -> Vec<u8> {
+    let mut v = Vec::with_capacity(s.len());
+    for c in s.utf8_chunks() {
+        v.extend(f(c.valid()).bytes());
+        v.extend_from_slice(c.invalid());
+    }
+    v
+}
+
 // ---- records ----
 
 /// Small files stay in memory up to this many bytes in all, for the next time they are read. After
@@ -457,7 +467,7 @@ fn once(c: &mut Ctx, path: &[u8]) -> Result<Option<(File, Vec<u8>)>, String> {
     }
     if md.len() > SMALL as u64 {
         let Ok(m) = File::map(&f, md.len() as usize) else { return Ok(None) };
-        if super::gzip::is(m.bytes()) {
+        if File::odd(m.bytes()) {
             unsafe { m.unmap() };
             return Ok(None);
         }
@@ -481,7 +491,7 @@ fn once(c: &mut Ctx, path: &[u8]) -> Result<Option<(File, Vec<u8>)>, String> {
             }
         }
     }
-    if n > SMALL || super::gzip::is(&b[..n]) {
+    if n > SMALL || File::odd(&b[..n]) {
         c.bufs.push(b);
         return Ok(None);
     }
@@ -523,7 +533,7 @@ pub unsafe extern "C" fn rt_src_open(c: C, id: usize, p: *const u8, n: usize) ->
             }
         }
     }
-    match super::flow::open(c, &text(p, n)) {
+    match super::flow::open(c, &super::file::name(path)) {
         Ok(f) => {
             let mut sc = Box::new(Scanner::new(plan, c.shared.types.words(*rec), *rec));
             sc.files(f.into_iter().map(|x| x.1).collect());
@@ -620,8 +630,8 @@ pub unsafe extern "C" fn rt_builtin(c: C, b: i64, ty: Ty, a: *const i64, o: *mut
         Bi::StrStarts => *o = str1().starts_with(str2()) as i64,
         Bi::StrEnds => *o = str1().ends_with(str2()) as i64,
         Bi::StrTrim => sub(o, str1().trim_ascii()),
-        Bi::StrLower => out_str!(String::from_utf8_lossy(str1()).to_lowercase()),
-        Bi::StrUpper => out_str!(String::from_utf8_lossy(str1()).to_uppercase()),
+        Bi::StrLower => out_str!(whole(str1(), |s| s.to_lowercase())),
+        Bi::StrUpper => out_str!(whole(str1(), |s| s.to_uppercase())),
         Bi::StrReplace => {
             let (h, x, y) = (str1(), str2(), str_of(a.add(4)));
             if x.is_empty() {
@@ -649,11 +659,16 @@ pub unsafe extern "C" fn rt_builtin(c: C, b: i64, ty: Ty, a: *const i64, o: *mut
             // At most `n` bytes, never half a character.
             let h = str1();
             let n = (*a.add(2)).clamp(0, h.len() as i64) as usize;
-            let part = |i: usize| i < h.len() && h[i] & 0xC0 == 0x80;
+            // Is `i` inside a character? Broken ones are cut anywhere.
+            let start = |i: usize| (i.saturating_sub(3)..i).rev().find(|k| std::str::from_utf8(&h[*k..h.len().min(*k + 4)]).map_or_else(|e| e.valid_up_to(), str::len) > 0).filter(|k| k + [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 3, 4][h[*k] as usize >> 4] > i);
+            let cut = if bi == Bi::StrFirst { n } else { h.len() - n };
+            let part = cut < h.len() && h[cut] & 0xC0 == 0x80;
+            let begin = if part { start(cut) } else { None };
             if bi == Bi::StrFirst {
-                sub(o, &h[..(0..=n).rev().find(|i| !part(*i)).unwrap_or(0)]);
+                sub(o, &h[..begin.unwrap_or(cut)]);
             } else {
-                sub(o, &h[(h.len() - n..=h.len()).find(|i| !part(*i)).unwrap_or(h.len())..]);
+                let end = begin.map_or(cut, |k| k + [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 3, 4][h[k] as usize >> 4]);
+                sub(o, &h[end..]);
             }
         }
         Bi::ReMatches => {
@@ -686,7 +701,7 @@ pub unsafe extern "C" fn rt_builtin(c: C, b: i64, ty: Ty, a: *const i64, o: *mut
         Bi::ReGroups => {
             let Some(r) = c.regex(str2()) else { return };
             let h = str1();
-            let v: Vec<&[u8]> = match r.find(h, 0) {
+            let v: Vec<&[u8]> = match r.first(h) {
                 Some((s, e)) => r.groups(h, s, e).iter().map(|g| g.map_or(&b""[..], |(s, e)| &h[s..e])).collect(),
                 None => vec![],
             };
@@ -915,7 +930,7 @@ pub unsafe extern "C" fn rt_builtin(c: C, b: i64, ty: Ty, a: *const i64, o: *mut
             }
         }
         Bi::Read => {
-            let p = String::from_utf8_lossy(str1()).to_string();
+            let p = super::file::name(str1());
             match super::flow::open(c, &p) {
                 Ok(f) if f.len() == 1 => {
                     sub(o, f[0].1.bytes())
@@ -925,13 +940,13 @@ pub unsafe extern "C" fn rt_builtin(c: C, b: i64, ty: Ty, a: *const i64, o: *mut
             }
         }
         Bi::Files => {
-            let p = String::from_utf8_lossy(str1()).to_string();
+            let p = super::file::name(str1());
             if let Err(e) = c.shared.access.read().unwrap().check(&p, false) {
                 return c.trap(e);
             }
-            let v = if p.contains(['*', '?', '[', '{']) && (p.contains('*') || !std::path::Path::new(&p).exists()) {
+            let v = if p.contains(['*', '?', '[', '{']) && (p.contains('*') || !super::file::os(&p).exists()) {
                 super::walk::find(Some(c), &p)
-            } else if std::path::Path::new(&p).exists() {
+            } else if super::file::os(&p).exists() {
                 super::walk::Paths { ends: vec![p.len()], text: p.into_bytes() }
             } else {
                 Default::default()
@@ -945,7 +960,7 @@ pub unsafe extern "C" fn rt_builtin(c: C, b: i64, ty: Ty, a: *const i64, o: *mut
         }
         Bi::Write | Bi::Append => {
             use std::io::Write;
-            let p = String::from_utf8_lossy(str1()).to_string();
+            let p = super::file::name(str1());
             if let Err(e) = c.shared.access.read().unwrap().check(&p, true) {
                 return c.trap(e);
             }
@@ -955,7 +970,7 @@ pub unsafe extern "C" fn rt_builtin(c: C, b: i64, ty: Ty, a: *const i64, o: *mut
                 if super::flow::forget(c.shared, &p) {
                     c.shared.replaced.store(true, std::sync::atomic::Ordering::Relaxed);
                 }
-                std::fs::OpenOptions::new().append(true).create(true).open(&p).and_then(|mut f| f.write_all(str2())) };
+                std::fs::OpenOptions::new().append(true).create(true).open(super::file::os(&p)).and_then(|mut f| f.write_all(str2())) };
             if let Err(e) = r {
                 c.trap(format!("can't write `{}`: {}", p, super::io_text(&e)));
             }

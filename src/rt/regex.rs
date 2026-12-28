@@ -6,7 +6,8 @@
 //!
 //! Syntax: `. [a-z] [^a-z] \d \w \s \D \W \S \b \B ^ $ (..) (?:..) (?<name>..) | * + ? {m,n}`, a `?`
 //! after a repeat for the shortest, and `(?i) (?m) (?s)` in front. `\d \w \s` mean ASCII, `.` and
-//! `[^..]` take whole characters. Back references and look-around are errors: they can't be linear.
+//! `[^..]` take whole characters. A byte that isn't valid UTF-8 counts as one character, which `.`, `[^..]`,
+//! `\W`, `\D` and `\S` match. Back references and look-around are errors: they can't be linear.
 
 use std::collections::HashMap;
 
@@ -693,6 +694,24 @@ pub struct Regex {
     pub names: Vec<Option<String>>,
     /// Text that every match starts with.
     prefix: Vec<u8>,
+    /// Whether anything but ASCII can match, so that broken characters matter.
+    wide: bool,
+}
+/// Text with a proper character, U+FFFD, in place of each byte that isn't valid UTF-8, and where those are.
+struct Mended(Vec<u8>, Vec<usize>);
+impl Mended {
+    /// Where place `i` is in the text as it was.
+    fn back(&self, i: usize) -> usize {
+        i - 2 * self.1.partition_point(|b| *b < i)
+    }
+}
+fn wide(n: &Node) -> bool {
+    match n {
+        Node::Set(v) => v.iter().any(|r| r.1 > 127),
+        Node::Cat(v) | Node::Alt(v) => v.iter().any(wide),
+        Node::Rep(x, ..) | Node::Group(x, _) => wide(x),
+        _ => false,
+    }
 }
 impl Regex {
     pub fn new(s: &str) -> Result<Regex, Error> {
@@ -709,7 +728,23 @@ impl Regex {
             groups: build(&n, false, true)?,
             names: p.names,
             prefix,
+            wide: wide(&n),
         })
+    }
+    /// None for text that is fine as it is.
+    fn mend(&self, h: &[u8]) -> Option<Mended> {
+        if !self.wide || h.is_ascii() || std::str::from_utf8(h).is_ok() {
+            return None;
+        }
+        let mut m = Mended(Vec::with_capacity(h.len() + 64), vec![]);
+        for c in h.utf8_chunks() {
+            m.0.extend_from_slice(c.valid().as_bytes());
+            for _ in c.invalid() {
+                m.1.push(m.0.len());
+                m.0.extend_from_slice("\u{FFFD}".as_bytes());
+            }
+        }
+        Some(m)
     }
     fn skip(&self, h: &[u8], at: usize) -> Option<usize> {
         if self.prefix.len() < 2 {
@@ -718,18 +753,39 @@ impl Regex {
         let k = super::f::find(&h[at..], &self.prefix);
         (k >= 0).then_some(at + k as usize)
     }
+    /// The leftmost match.
+    pub fn first(&mut self, h: &[u8]) -> Option<(usize, usize)> {
+        match self.mend(h) {
+            Some(m) => self.find(&m.0, 0).map(|(s, e)| (m.back(s), m.back(e))),
+            None => self.find(h, 0),
+        }
+    }
     /// The leftmost match at or after `at`.
-    pub fn find(&mut self, h: &[u8], at: usize) -> Option<(usize, usize)> {
+    fn find(&mut self, h: &[u8], at: usize) -> Option<(usize, usize)> {
         let at = self.skip(h, at)?;
         let e = self.ahead.run(h, at, h.len())?;
         let s = self.back.run(h, e, at).unwrap_or(e);
         Some((s, e))
     }
     pub fn matches(&mut self, h: &[u8]) -> bool {
+        let m = self.mend(h);
+        let h = m.as_ref().map_or(h, |m| &m.0);
         self.skip(h, 0).is_some_and(|at| self.ahead.run(h, at, h.len()).is_some())
     }
     /// Start and end of each group of the match `s..e`, in pairs. The whole match comes first.
     pub fn groups(&self, h: &[u8], s: usize, e: usize) -> Vec<Option<(usize, usize)>> {
+        let Some(mut m) = self.mend(&h[s..e]) else { return self.groups_in(h, s, e) };
+        // With the bytes on both sides, which `\b` and `^` look at.
+        let k = (s > 0) as usize;
+        if k > 0 {
+            m.0.insert(0, h[s - 1]);
+            m.1.iter_mut().for_each(|i| *i += 1);
+        }
+        let end = m.0.len();
+        m.0.extend(h.get(e));
+        self.groups_in(&m.0, k, end).into_iter().map(|g| g.map(|(a, b)| (m.back(a) + s - k, m.back(b) + s - k))).collect()
+    }
+    fn groups_in(&self, h: &[u8], s: usize, e: usize) -> Vec<Option<(usize, usize)>> {
         let n = self.names.len() + 1;
         let mut out = vec![None; n];
         out[0] = Some((s, e));
@@ -801,6 +857,12 @@ impl Regex {
     }
     /// Calls `f` with every match from left to right. They never overlap.
     pub fn each(&mut self, h: &[u8], mut f: impl FnMut(&Regex, usize, usize)) {
+        match self.mend(h) {
+            Some(m) => self.each_in(&m.0, |r, s, e| f(r, m.back(s), m.back(e))),
+            None => self.each_in(h, f),
+        }
+    }
+    fn each_in(&mut self, h: &[u8], mut f: impl FnMut(&Regex, usize, usize)) {
         let mut at = 0;
         // An empty match right after another match isn't one.
         let mut last = usize::MAX;
@@ -875,10 +937,20 @@ mod tests {
         assert_eq!(all("a{,2}b{x}", "aab{x}"), ["aab{x}"]);
     }
     #[test]
+    fn broken_characters() {
+        let h = b"\xF6a \xC3\xB6b\x80\x80 <x\xE2\x82> 9";
+        let mut v = vec![];
+        Regex::new(".").ok().unwrap().each(h, |_, s, e| v.push(e - s));
+        assert_eq!(v, [1, 1, 1, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]);
+        let mut r = Regex::new(r"(\w)(\W+)<(.*)>").ok().unwrap();
+        let (s, e) = r.first(h).unwrap();
+        assert_eq!(r.groups(h, s, e), [Some((5, 14)), Some((5, 6)), Some((6, 9)), Some((10, 13))]);
+    }
+    #[test]
     fn groups() {
         let mut r = Regex::new(r"(\d+)-(?<b>x)?(z|(y))").ok().unwrap();
         let h = b"a 12-y";
-        let (s, e) = r.find(h, 0).unwrap();
+        let (s, e) = r.first(h).unwrap();
         assert_eq!(r.groups(h, s, e), [Some((2, 6)), Some((2, 4)), None, Some((5, 6)), Some((5, 6))]);
     }
 }

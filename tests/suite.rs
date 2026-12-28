@@ -271,3 +271,39 @@ fn main(d: str) reads d {
     assert_eq!(one, sangam(&["--no-cache", "--threads", "4", "run", p, d]));
     std::fs::remove_dir_all(d).unwrap();
 }
+
+/// Bytes that aren't valid UTF-8, other encodings and stray white space lose nothing on the way.
+#[test]
+fn odd_bytes() {
+    let d = format!("{}/sangam-odd-{}", std::env::temp_dir().display(), std::process::id());
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    let ask = |file: &str, text: &[u8], p: &str| {
+        std::fs::write(format!("{}/{}", d, file), text).unwrap();
+        let o = std::process::Command::new(env!("CARGO_BIN_EXE_sangam")).args(["--no-cache", "-e", &p.replace("@", &d)]).output().unwrap();
+        assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+        o.stdout
+    };
+    let log = b"Author: J\xC3\xB6rg <j@x>\nAuthor: J\xF6rg <k@x>\nAuthor: \x80\x80 <l@\xE2\x82>\n";
+    for word in ["for", "flow"] {
+        let p = format!("var a = {{}}\n{} l in lines(\"@/a.log\") {{ let m = l.captures(r\"^Author: (.*) <(.*)>$\")\nif m {{ a[m[2]] = m[1] }} }}\nfor k, v in a {{ print(k, v) }}", word);
+        assert_eq!(ask("a.log", log, &p), b"j@x J\xC3\xB6rg\nk@x J\xF6rg\nl@\xE2\x82 \x80\x80\n");
+    }
+    assert_eq!(ask("b.log", b"\xFFa\xC3\xB6 z\n", "for l in lines(\"@/b.log\") { print(l.upper(), l.replace_all(\"[^ ]\", \".\"), l.first(3).len()) }"), b"\xFFA\xC3\x96 Z ... . 2\n");
+    // An empty or indented first cell belongs to its row.
+    let tsv = b"a\tb\tc\n\t1\t2\n x\t\t3\n   \n\t\t\n";
+    assert_eq!(ask("c.tsv", tsv, "for r in csv(\"@/c.tsv\", {a, b, c}) { print(\"{r.a}|{r.b}|{r.c}\") }"), b"|1|2\n x||3\n||\n");
+    let t = "Name,n\nJ\u{f6}rg,1\n";
+    let wide = |b: fn(u16) -> [u8; 2]| [b(0xFEFF).to_vec(), t.encode_utf16().flat_map(b).collect()].concat();
+    for (i, b) in [wide(u16::to_le_bytes), wide(u16::to_be_bytes), [b"\xEF\xBB\xBF", t.as_bytes()].concat()].iter().enumerate() {
+        let f = format!("e{}.csv", i);
+        let p = "for r in csv(\"@/F\", {Name, n: int}) { print(r.Name, r.n) }\nfor l in lines(\"@/F\") { if l.starts_with(\"Name\") { print(l) } }".replace('F', &f);
+        assert_eq!(ask(&f, b, &p), "J\u{f6}rg 1\nName,n\n".as_bytes());
+    }
+    // A file name can hold any bytes too.
+    use std::os::unix::ffi::OsStrExt;
+    std::fs::create_dir(format!("{}/n", d)).unwrap();
+    std::fs::write(std::path::Path::new(&format!("{}/n", d)).join(std::ffi::OsStr::from_bytes(b"\xF6.txt")), "one\n").unwrap();
+    assert_eq!(ask("x", b"", "var n = {}\nflow p in files(\"@/n/*\") { for l in lines(p) { n[l] += p.len() - \"@\".len() } }\nprint(n)\nfor l in lines(\"@/n/*\") { print(l) }"), b"{\"one\":8}\none\n");
+    let _ = std::fs::remove_dir_all(&d);
+}

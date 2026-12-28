@@ -192,11 +192,7 @@ impl Walk {
             return;
         }
         let a = out.names.len() as u32;
-        // The path has to be text.
-        match std::str::from_utf8(name) {
-            Ok(_) => out.names.extend(name),
-            Err(_) => out.names.extend(String::from_utf8_lossy(name).as_bytes()),
-        }
+        out.names.extend(name);
         let mut id = 0;
         if !below.is_empty() {
             // Sorted as they stand in the full path.

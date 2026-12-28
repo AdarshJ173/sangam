@@ -82,6 +82,28 @@ fn hold(mut v: Vec<u8>) -> Map {
     Map { ptr, len }
 }
 
+/// A path as text. Linux allows any bytes in a name; one that isn't valid UTF-8 is written as a private
+/// character, which `os` turns back.
+pub fn name(b: &[u8]) -> String {
+    let mut s = String::with_capacity(b.len());
+    for c in b.utf8_chunks() {
+        s.push_str(c.valid());
+        s.extend(c.invalid().iter().map(|b| char::from_u32(0x10FF00 + *b as u32).unwrap()));
+    }
+    s
+}
+pub fn os(p: &str) -> std::path::PathBuf {
+    use std::os::unix::ffi::OsStringExt;
+    let mut v = Vec::with_capacity(p.len());
+    for c in p.chars() {
+        match c as u32 {
+            n @ 0x10FF00..=0x10FFFF => v.push(n as u8),
+            _ => v.extend_from_slice(c.encode_utf8(&mut [0; 4]).as_bytes()),
+        }
+    }
+    std::ffi::OsString::from_vec(v).into()
+}
+
 /// Files up to this size are copied into memory rather than mapped.
 pub const SMALL: usize = 256 << 10;
 
@@ -99,8 +121,31 @@ pub fn room(n: usize) -> &'static mut [u8] {
 }
 
 impl Map {
-    /// Reads or maps a file. A gzip file is unpacked.
+    /// Does the text need work before it can be read as it is?
+    pub fn odd(b: &[u8]) -> bool {
+        super::gzip::is(b) || matches!(b, [0xFF, 0xFE, ..] | [0xFE, 0xFF, ..] | [0xEF, 0xBB, 0xBF, ..])
+    }
+    /// Reads or maps a file. A gzip file is unpacked, UTF-16 becomes UTF-8, and a mark in front that says
+    /// how the text is written isn't part of it.
     pub fn open(path: &str, cache: bool) -> std::io::Result<(Map, std::fs::Metadata)> {
+        let (m, md) = Self::plain(path, cache)?;
+        let wide = |two: fn([u8; 2]) -> u16| {
+            let b = &m.bytes()[2..];
+            let u = b.chunks_exact(2).map(|c| two([c[0], c[1]]));
+            let mut s: String = char::decode_utf16(u).map(|c| c.unwrap_or('\u{FFFD}')).collect();
+            if b.len() % 2 > 0 {
+                s.push('\u{FFFD}');
+            }
+            hold(s.into_bytes())
+        };
+        Ok((match m.bytes() {
+            [0xEF, 0xBB, 0xBF, ..] => Map { ptr: unsafe { m.ptr.add(3) }, len: m.len - 3 },
+            [0xFF, 0xFE, ..] => wide(u16::from_le_bytes),
+            [0xFE, 0xFF, ..] => wide(u16::from_be_bytes),
+            _ => m,
+        }, md))
+    }
+    fn plain(path: &str, cache: bool) -> std::io::Result<(Map, std::fs::Metadata)> {
         let (m, md) = Self::raw(path)?;
         if !super::gzip::is(m.bytes()) {
             return Ok((m, md));
@@ -128,7 +173,7 @@ impl Map {
         Ok(Map { ptr: v.leak().as_ptr(), len })
     }
     pub fn raw(path: &str) -> std::io::Result<(Map, std::fs::Metadata)> {
-        let f = std::fs::File::open(path)?;
+        let f = std::fs::File::open(os(path))?;
         let md = f.metadata()?;
         if !md.is_file() {
             if md.is_dir() {

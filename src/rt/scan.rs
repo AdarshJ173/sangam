@@ -240,6 +240,10 @@ impl Scanner {
         Ok(unsafe { m.ptr.add((e + 1).min(b.len())) })
     }
 
+    #[inline(always)]
+    fn scans(&self) -> bool {
+        matches!(self.plan, Plan::Scan(_))
+    }
     /// The next record's words into `out`. `Ok(false)` at the end.
     #[inline(always)]
     pub unsafe fn next<const L: u8>(&mut self, a: &mut Arena) -> Result<bool, (String, *const u8)> {
@@ -252,8 +256,20 @@ impl Scanner {
             return Ok(true);
         }
         loop {
-            // Blank lines are skipped everywhere but in `lines`.
-            if !matches!(self.plan, Plan::Lines(_)) {
+            // Blank lines are skipped everywhere but in `lines`. White space at the start of a row or line
+            // belongs to it; it may even be an empty first column.
+            if let Plan::Csv { .. } | Plan::Scan(_) = self.plan {
+                while self.p < self.end && *self.p <= b' ' {
+                    let mut q = self.p;
+                    while q < self.end && *q <= b' ' && *q != b'\n' && (*q != self.sep || self.scans()) {
+                        q = q.add(1);
+                    }
+                    if q < self.end && *q != b'\n' || q > self.p && *self.p != b'\r' && !self.scans() && self.cols.len() == 1 {
+                        break;
+                    }
+                    self.p = q.add((q < self.end) as usize);
+                }
+            } else if !matches!(self.plan, Plan::Lines(_)) {
                 while self.p < self.end && (*self.p <= b' ' || self.doc && *self.p == b',') {
                     self.p = self.p.add(1);
                 }

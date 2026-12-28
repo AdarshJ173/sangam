@@ -593,10 +593,10 @@ pub fn expand(ctx: Option<&mut Ctx>, path: &str) -> std::io::Result<Vec<String>>
     if path == "-" {
         return Ok(vec!["/dev/stdin".into()]);
     }
-    if !path.contains(['*', '?', '[', '{']) || !path.contains('*') && std::path::Path::new(path).exists() {
+    if !path.contains(['*', '?', '[', '{']) || !path.contains('*') && super::file::os(path).exists() {
         return Ok(vec![path.to_string()]);
     }
-    let v: Vec<String> = super::walk::find(ctx, path).iter().map(|p| String::from_utf8_lossy(p).into_owned()).collect();
+    let v: Vec<String> = super::walk::find(ctx, path).iter().map(|p| super::file::name(p)).collect();
     if v.is_empty() {
         return Err(std::io::Error::new(std::io::ErrorKind::NotFound, "no file matches"));
     }
@@ -609,7 +609,7 @@ pub fn forget(sh: &Shared, path: &str) -> bool {
     let n = fs.len();
     if n > 0 {
         // It may have been read under another name.
-        let real = std::fs::metadata(path).map(|m| [m.dev(), m.ino()]).ok();
+        let real = std::fs::metadata(super::file::os(path)).map(|m| [m.dev(), m.ino()]).ok();
         fs.retain(|f, x| f != path && (real.is_none() || x.1.as_ref().map(|s| [s.w[0], s.w[1]]) != real));
     }
     n > fs.len()
@@ -618,6 +618,7 @@ pub fn forget(sh: &Shared, path: &str) -> bool {
 /// old file, so that one is left whole and a new one takes its name.
 pub fn write(sh: &Shared, path: &str, b: &[u8]) -> std::io::Result<()> {
     let read = forget(sh, path) || sh.replaced.load(Ordering::Relaxed);
+    let path = &super::file::os(path);
     match std::fs::canonicalize(path) {
         Ok(real) if read && real.is_file() => {
             let mut tmp = real.clone().into_os_string();
@@ -749,7 +750,7 @@ pub unsafe extern "C" fn rt_flow_src(ctx: *mut Ctx, id: usize, p: *const u8, len
 /// it inside one. It holds the key that the first try would have stored its result under.
 unsafe fn flow_src(ctx: *mut Ctx, id: usize, p: *const u8, len: usize, env: i64, acc: *mut i64, careful: Option<Option<Hash>>) {
     let ctx = &mut *ctx;
-    let path = String::from_utf8_lossy(std::slice::from_raw_parts(p, len)).to_string();
+    let path = super::file::name(std::slice::from_raw_parts(p, len));
     let files = match open(ctx, &path) {
         Ok(f) => f,
         Err(e) => return ctx.trap(e),
