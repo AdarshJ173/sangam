@@ -107,3 +107,20 @@ test "formats" {
     assert "{x:,.2f}|{x:>15,.1f}|{1234567:,}|{-1234:,}|{-123:,}" == "1,234,567.89|    1,234,567.9|1,234,567|-1,234|-123"
     assert "{0.1234:.1%}|{0.5:8.0%}|{'abcdef':.3}|{12:5d}|{'q':>4s}|{x:f}|{5:.2f}" == "12.3%|     50%|abc|   12|   q|1234567.891000|5.00"
 }
+test "truth and pairs" {
+    var by = {}
+    for w in ["b", "a", "b"] {
+        by[w].yes += w == "b"
+        by[w].any |= w == "a"
+        by[w].last = w
+    }
+    assert by["b"].yes == 2 and by["a"].yes == 0 and by["a"].any and !by["b"].any
+    var c = {}
+    for w in ["b", "a", "b"] { c[w] += 1 }
+    assert c.items()[0] == ("b", 2) and c.most_common(1)[0][1] == 2 and sorted(c.items(), key=lambda kv: kv[0])[0][0] == "a"
+    assert [kv[0] for kv in c.items()] == ["b", "a"] and list(c.items()) == [("b", 2), ("a", 1)] and list(c) == ["b", "a"]
+    let name = "" or "none"
+    assert name == "none" and ("x" or "y") == "x" and sum(w == "b" for w in ["a", "b", "b"]) == 2 and true + 1 == 2
+    let k, n = c.items()[1]
+    assert k == "a" and n == 1
+}

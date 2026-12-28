@@ -127,6 +127,15 @@ fn block(s: Vec<HS>, e: HExpr) -> HExpr {
     let (ty, span) = (e.ty, e.span);
     HExpr { k: HK::Block(s, Box::new(e)), ty, span }
 }
+/// Is this what Python makes a list of pairs, and we keep as a map: `m.items()`, `c.most_common(3)`?
+fn pairs(e: &Expr) -> bool {
+    match &e.k {
+        ExprKind::Method(_, n, a) => n.s == "items" && a.is_empty() || n.s == "most_common",
+        ExprKind::Call(f, a) => matches!(&f.k, ExprKind::Name(n) if n == "sorted" || n == "list") && a.first().is_some_and(|x| pairs(&x.e)),
+        ExprKind::Slice(a, ..) => pairs(a),
+        _ => false,
+    }
+}
 fn from_the_end(e: &Expr) -> bool {
     matches!(&e.k, ExprKind::Neg(_)) || matches!(e.k, ExprKind::Int(n) if n < 0)
 }
@@ -163,6 +172,10 @@ fn same_method(n: &str, args: usize) -> Option<&'static str> {
         ("most_common", 1) => "top",
         _ => return None,
     })
+}
+fn as_int(e: HExpr) -> HExpr {
+    let span = e.span;
+    HExpr { k: HK::B(Bi::ToInt, vec![e]), ty: INT, span }
 }
 /// An int as a float. (Exact up to 2^53.)
 fn to_float(e: HExpr) -> HExpr {
@@ -764,7 +777,12 @@ impl<'a> Checker<'a> {
             _ => {}
         }
         let h = self.expr(e, Some(BOOL))?;
-        let num = |k, ty| Box::new(HExpr { k, ty, span: e.span });
+        self.truth(h)
+    }
+    fn truth(&mut self, h: HExpr) -> R<HExpr> {
+        let sp = h.span;
+        let mk = |k| Ok(HExpr { k, ty: BOOL, span: sp });
+        let num = |k, ty| Box::new(HExpr { k, ty, span: sp });
         match self.types.get(h.ty) {
             T::Str | T::Array(_) | T::Map(..) => mk(HK::Bin(BinOp::Gt, num(HK::B(Bi::Len, vec![h]), INT), num(HK::Int(0), INT))),
             T::Int => mk(HK::Bin(BinOp::Ne, Box::new(h), num(HK::Int(0), INT))),
@@ -1118,7 +1136,18 @@ impl<'a> Checker<'a> {
                     _ => None,
                 };
                 let one = Expr { k: ExprKind::Float(1.0), span: r.span };
-                self.learn(l, if *op == AssignOp::Div { &one } else { r }, start, false);
+                let count = Expr { k: ExprKind::Int(1), span: r.span };
+                let truth = matches!(op, AssignOp::Add | AssignOp::Sub) && matches!(&r.k, ExprKind::Bin(..) | ExprKind::Not(_) | ExprKind::Field(..) | ExprKind::Name(_) | ExprKind::Bool(_) | ExprKind::Method(..) | ExprKind::Call(..)) && {
+                    // Only a look at its type: the statement is checked below.
+                    let (calls, effects, errs, vars) = (self.calls.len(), self.effects.len(), self.errs.len(), self.vars.len());
+                    let b = self.expr(r, None).is_ok_and(|h| h.ty == BOOL);
+                    self.calls.truncate(calls);
+                    self.effects.truncate(effects);
+                    self.errs.truncate(errs);
+                    self.vars.truncate(vars);
+                    b
+                };
+                self.learn(l, if *op == AssignOp::Div { &one } else if truth { &count } else { r }, start, false);
                 let p = match self.mut_place(l) {
                     Err(d) if d.code.is_empty() => {
                         // The variable's type isn't known; perhaps because of a mistake in this value.
@@ -1157,7 +1186,14 @@ impl<'a> Checker<'a> {
                 }
                 let t = p.ty;
                 let tn = self.types.name(t);
-                let h = self.expr_as(r, t)?;
+                let h = if matches!(op, AssignOp::Add | AssignOp::Sub) && matches!(t, INT | FLOAT) {
+                    // `yanked += r.yanked`: true counts as 1.
+                    let h = self.expr(r, Some(t))?;
+                    let h = if h.ty == BOOL { as_int(h) } else { h };
+                    self.want(h, t)?
+                } else {
+                    self.expr_as(r, t)?
+                };
                 let num = matches!(t, INT | FLOAT);
                 let (ok, m) = match op {
                     AssignOp::Set => (true, Merge::Last),
@@ -1316,6 +1352,7 @@ impl<'a> Checker<'a> {
                     let h = self.expr(it, None)?;
                     match self.types.get(h.ty) {
                         T::Array(e) => H::Arr(h, e),
+                        T::Map(k, v) if names.len() == 1 && pairs(it) => H::Map(h, k, v),
                         // One name goes over the keys.
                         T::Map(k, _) if names.len() == 1 => {
                             let ks = self.types.array(k);
@@ -1334,9 +1371,11 @@ impl<'a> Checker<'a> {
             H::Arr(_, e) if names.len() > 1 && !counted => self.is_tuple(*e).filter(|t| t.len() == names.len()),
             _ => None,
         };
+        let pair = matches!(head, H::Map(..)) && names.len() == 1;
+        let two_names = [names[0].clone(), Name { s: "the value".into(), span: names[0].span }];
         let whole = [Name { s: "the tuple".into(), span: names[0].span }];
         let parts = names;
-        let names = if apart.is_some() { &whole[..] } else { names };
+        let names = if apart.is_some() { &whole[..] } else if pair { &two_names[..] } else { names };
         let want = match head {
             H::Range(..) => 1..=1,
             H::Map(..) => 2..=2,
@@ -1392,7 +1431,17 @@ impl<'a> Checker<'a> {
                     pushed = true;
                 }
                 let k = self.declare(&names[0], k, false);
+                let vt = v;
                 let v = self.declare(&names[1], v, false);
+                if pair {
+                    // `for kv in m.items()`: both in one.
+                    let sp = names[0].span;
+                    let kt = self.vars[k as usize].ty;
+                    let t = self.anon(None, &[kt, vt], sp);
+                    let x = self.declare(&names[0], t, false);
+                    let part = |v, ty| HExpr { k: HK::Var(v), ty, span: sp };
+                    lets.push(HS { k: SK::Let(x, HExpr { k: HK::Struct(vec![part(k, kt), part(v, vt)]), ty: t, span: sp }), span: sp });
+                }
                 It::Map(k, v, h)
             }
             H::Src(s) => {
@@ -1883,6 +1932,11 @@ impl<'a> Checker<'a> {
                 let (i, t) = self.field(h.ty, f)?;
                 mk(HK::Field(Box::new(h), i), t)
             }
+            ExprKind::Index(a, i) if pairs(a) => {
+                let name = |s: &str| Name { s: s.into(), span: a.span };
+                let list = ExprKind::Comp(Box::new(Expr { k: ExprKind::Name("x".into()), span: a.span }), vec![name("x")], a.clone(), None);
+                self.expr(&Expr { k: ExprKind::Index(Box::new(Expr { k: list, span: a.span }), i.clone()), span: sp }, want)
+            }
             ExprKind::Index(a, i) => {
                 let h = self.expr(a, None)?;
                 match self.types.get(h.ty) {
@@ -2190,8 +2244,18 @@ impl<'a> Checker<'a> {
         use BinOp::*;
         let mk = |k, ty| Ok(HExpr { k, ty, span: sp });
         if matches!(op, And | Or) {
-            let x = self.expr_as(a, BOOL)?;
-            let y = self.expr_as(b, BOOL)?;
+            let x = self.expr(a, Some(BOOL))?;
+            let y = self.expr(b, Some(x.ty))?;
+            if op == Or && x.ty == y.ty && x.ty != BOOL {
+                // `d.package or d.name`: the first unless it is empty or zero.
+                let mut s = vec![];
+                let ty = x.ty;
+                let x = self.twice(x, &mut s);
+                let c = self.truth(x.clone())?;
+                return Ok(block(s, HExpr { k: HK::If(Box::new(c), Box::new(x), Box::new(y)), ty, span: sp }));
+            }
+            let x = if y.ty == BOOL { self.truth(x)? } else { self.want(x, BOOL)? };
+            let y = self.want(y, BOOL)?;
             return mk(HK::Bin(op, Box::new(x), Box::new(y)), BOOL);
         }
         if op == In {
@@ -2231,6 +2295,15 @@ impl<'a> Checker<'a> {
             let y = self.expr(b, Some(x.ty))?;
             (x, y)
         };
+        if matches!(op, Add | Sub | Mul) {
+            // True counts as 1.
+            match (x.ty, y.ty) {
+                (BOOL, INT | FLOAT) => x = as_int(x),
+                (INT | FLOAT, BOOL) => y = as_int(y),
+                (BOOL, BOOL) => (x, y) = (as_int(x), as_int(y)),
+                _ => {}
+            }
+        }
         // An int becomes a float beside one, and `/` gives a float unless only an int makes sense.
         if matches!((x.ty, y.ty), (INT, FLOAT) | (FLOAT, INT)) || op == Div && cut == 0 && (x.ty, y.ty) == (INT, INT) {
             if let (Div, HK::Int(0)) = (op, &y.k) {
@@ -2677,6 +2750,16 @@ impl<'a> Checker<'a> {
             "println" => Err(Diag::new("E020", ns, "there is no `println`; `print` ends the line").fix("use `print`", ns, "print")),
             "sorted" | "sum" if !a.is_empty() => {
                 let rest: Vec<Arg> = a[1..].to_vec();
+                if n == "sum" {
+                    if let ExprKind::Comp(x, names, it, c) = &a[0].e.k {
+                        // `sum(r.ok for r in rows)` counts.
+                        if self.expr(&a[0].e, None).is_ok_and(|h| self.types.get(h.ty) == T::Array(BOOL)) {
+                            let one = Expr { k: ExprKind::Call(Box::new(Expr { k: ExprKind::Name("int".into()), span: x.span }), vec![Arg { name: None, mutable: None, e: (**x).clone() }]), span: x.span };
+                            let e = Expr { k: ExprKind::Comp(Box::new(one), names.clone(), it.clone(), c.clone()), span: sp };
+                            return self.method(&e, &Name { s: n.into(), span: ns }, &rest, sp);
+                        }
+                    }
+                }
                 let r = self.method(&a[0].e, &Name { s: n.into(), span: ns }, &rest, sp)?;
                 if let T::Map(k, BOOL) = self.types.get(r.ty) {
                     // A sorted set is an array.
