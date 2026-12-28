@@ -31,6 +31,7 @@ the ones `bench/run.py` uses. Rivals, where given, are optimised builds without 
 | 20 | Real JSON lines, 936 MB, two fields of thirteen | 74% of the time went into stepping over nested values byte by byte. Now quotes, backslashes and brackets are found 64 bytes at a time, text is masked out by a carry-less multiplication (a method made known by simdjson; the code is ours), and brackets are only counted: a block is looked at closely when the count could reach zero in it | 186 ms | 96 ms (AVX2 98, SSE 122) | yes |
 | 21 | Starting up (`hello`) | A third of the time went into loading shared libraries. The compiler is now one static file | 2.4 ms | 1.8 ms (C 1.3, Rust 1.6) | yes |
 | 22 | Dates: `time(ts)` and `format_time(t, "%Y-%m-%d %H")` on 5.7 million rows | Found by trying ten everyday log questions. Each call went through a general format and Rust's text formatting. The two commonest ways of writing a time are now read directly, and digits are written directly; anything unusual still takes the general way, and 200,000 random texts agree | 1,125 ms | 360 ms | yes |
+| 23 | A regular expression with two groups on each of 5 million lines | Each search looked up its first state in a hash table; now it is remembered. `\w` was four or more instructions tried one after another; now one with a bit table. Finding the groups cleared a table to never try a place twice; now it first tries without, for a limited number of steps | 1,014 ms | 458 ms | yes |
 
 Vector and scalar code must agree on every bit and every error message. `tests/fuzz_flows.py` checks
 that with random programs; 11,000 ran without a difference before 2 to 4 went in, and the vector version
@@ -46,3 +47,5 @@ by text that could belong to it (`{a:float}e{b}`) was read past its end; the tex
 `tests/fuzz_json.py`: 1,000 files of random records with nested values, text full of brackets, quotes and
 rows of backslashes, and damaged lines. All agree with the byte-by-byte reader and, where every line is
 sound, with Python. With one planted mistake in the handling of backslashes, 4 of 200 files differ.
+
+`tests/fuzz_regex.py`: random patterns against Python's `re`: 30,000 searches, every match and group the same.

@@ -35,6 +35,8 @@ enum Look {
 #[derive(Clone, Debug)]
 enum Inst {
     Byte(u8, u8, u32),
+    /// An ASCII character of this set, or else on to the third.
+    Plain([u64; 2], u32, u32),
     /// Try the first, then the second.
     Split(u32, u32),
     Jump(u32),
@@ -424,7 +426,16 @@ impl Make {
             Node::Look(l) => self.add(Inst::Look(*l, next)),
             Node::Set(v) => {
                 let mut seqs = vec![];
-                v.iter().for_each(|(a, b)| utf8(*a, *b, &mut seqs));
+                // Several ranges of ASCII, as in `\w`, are one instruction.
+                let mut plain = [0u64; 2];
+                if v.iter().filter(|r| r.0 < 128).count() > 1 {
+                    for (a, b) in v {
+                        (*a..=(*b).min(127)).for_each(|c| plain[c as usize / 64] |= 1 << (c % 64));
+                    }
+                    v.iter().filter(|r| r.1 > 127).for_each(|(a, b)| utf8((*a).max(128), *b, &mut seqs));
+                } else {
+                    v.iter().for_each(|(a, b)| utf8(*a, *b, &mut seqs));
+                }
                 let mut ends = vec![];
                 for mut s in seqs {
                     if !self.back {
@@ -436,7 +447,7 @@ impl Make {
                     }
                     ends.push(at);
                 }
-                match ends.pop() {
+                let rest = match ends.pop() {
                     // Matches nothing at all.
                     None => self.add(Inst::Byte(1, 0, next)),
                     Some(mut at) => {
@@ -445,7 +456,8 @@ impl Make {
                         }
                         at
                     }
-                }
+                };
+                if plain == [0; 2] { rest } else { self.add(Inst::Plain(plain, next, rest)) }
             }
             Node::Cat(v) => {
                 let mut at = next;
@@ -554,6 +566,8 @@ struct Dfa {
     next: Vec<u32>,
     mark: Vec<u32>,
     round: u32,
+    /// The first state for each kind of byte behind it.
+    starts: [u32; 4],
 }
 impl Dfa {
     fn new(p: Prog, back: bool, float: bool, longest: bool) -> Dfa {
@@ -562,6 +576,10 @@ impl Dfa {
             if let Inst::Byte(a, b, _) = i {
                 cut[*a as usize] = true;
                 cut[*b as usize + 1] = true;
+            }
+            if let Inst::Plain(v, ..) = i {
+                let has = |c: usize| c < 128 && v[c / 64] >> (c % 64) & 1 != 0;
+                (1..129).filter(|c| has(*c) != has(c - 1)).for_each(|c| cut[c] = true);
             }
         }
         for (a, b) in [(10, 10), (48, 57), (65, 90), (95, 95), (97, 122)] {
@@ -577,7 +595,7 @@ impl Dfa {
             class[i] = n as u8;
         }
         let mark = vec![0; p.v.len()];
-        let mut d = Dfa { p, back, float, longest, class, width: n + 2, states: vec![], ids: HashMap::new(), next: vec![], mark, round: 0 };
+        let mut d = Dfa { p, back, float, longest, class, width: n + 2, states: vec![], ids: HashMap::new(), next: vec![], mark, round: 0, starts: [NEW; 4] };
         d.clear();
         d
     }
@@ -585,6 +603,7 @@ impl Dfa {
         self.states.clear();
         self.ids.clear();
         self.next.clear();
+        self.starts = [NEW; 4];
         self.state((vec![], Side::Edge, false));
         self.next.fill(DEAD);
     }
@@ -627,6 +646,14 @@ impl Dfa {
                         stack.push(n)
                     }
                 }
+                Inst::Plain(v, n, other) => match b {
+                    Some(c) if c < 128 && v[c as usize / 64] >> (c % 64) & 1 != 0 => {
+                        if !out.contains(&n) {
+                            out.push(n)
+                        }
+                    }
+                    _ => stack.push(other),
+                },
                 Inst::Byte(x, y, n) => {
                     if b.is_some_and(|b| x <= b && b <= y) && !out.contains(&n) {
                         out.push(n)
@@ -652,7 +679,12 @@ impl Dfa {
             self.clear();
         }
         let behind = if self.back { h.get(at).copied() } else { at.checked_sub(1).map(|i| h[i]) };
-        let mut s = self.state((if self.float { vec![] } else { vec![self.p.start] }, side(behind), self.float));
+        let behind = side(behind);
+        let mut s = self.starts[behind as usize];
+        if s == NEW {
+            s = self.state((if self.float { vec![] } else { vec![self.p.start] }, behind, self.float));
+            self.starts[behind as usize] = s;
+        }
         let mut found = None;
         let mut i = at;
         loop {
@@ -686,6 +718,16 @@ impl Dfa {
     }
 }
 
+enum Do {
+    Go(u32, usize),
+    Undo(usize, usize),
+}
+#[derive(Default)]
+struct Room {
+    seen: Vec<u64>,
+    caps: Vec<usize>,
+    stack: Vec<Do>,
+}
 pub struct Regex {
     ahead: Dfa,
     back: Dfa,
@@ -694,6 +736,8 @@ pub struct Regex {
     pub names: Vec<Option<String>>,
     /// Text that every match starts with.
     prefix: Vec<u8>,
+    /// Memory for `groups_in`.
+    room: std::cell::RefCell<Room>,
     /// Whether anything but ASCII can match, so that broken characters matter.
     wide: bool,
 }
@@ -728,6 +772,7 @@ impl Regex {
             groups: build(&n, false, true)?,
             names: p.names,
             prefix,
+            room: Default::default(),
             wide: wide(&n),
         })
     }
@@ -792,15 +837,28 @@ impl Regex {
         if n == 1 {
             return out;
         }
-        // Try choices in order and never the same place twice.
-        let w = e - s + 1;
-        let mut seen = vec![0u64; (self.groups.v.len() * w).div_ceil(64)];
-        let mut caps = vec![usize::MAX; 2 * n];
-        enum Do {
-            Go(u32, usize),
-            Undo(usize, usize),
+        // Try choices in order. Nearly always that ends after a few steps; if not, once more, and then
+        // never the same place twice.
+        let mut room = self.room.borrow_mut();
+        if !self.tries(h, s, e, &mut out, &mut room, 200 + 16 * (e - s)) {
+            self.tries(h, s, e, &mut out, &mut room, usize::MAX);
         }
-        let mut stack = vec![Do::Go(self.groups.start, s)];
+        out
+    }
+    /// False if `left` steps weren't enough.
+    fn tries(&self, h: &[u8], s: usize, e: usize, out: &mut [Option<(usize, usize)>], room: &mut Room, mut left: usize) -> bool {
+        let n = out.len();
+        let w = e - s + 1;
+        let careful = left == usize::MAX;
+        let Room { seen, caps, stack } = room;
+        if careful {
+            seen.clear();
+            seen.resize((self.groups.v.len() * w).div_ceil(64), 0);
+        }
+        caps.clear();
+        caps.resize(2 * n, usize::MAX);
+        stack.clear();
+        stack.push(Do::Go(self.groups.start, s));
         while let Some(d) = stack.pop() {
             let (mut pc, mut i) = match d {
                 Do::Undo(k, v) => {
@@ -810,11 +868,18 @@ impl Regex {
                 Do::Go(pc, i) => (pc, i),
             };
             loop {
-                let k = pc as usize * w + (i - s);
-                if seen[k / 64] >> (k % 64) & 1 != 0 {
-                    break;
+                if careful {
+                    let k = pc as usize * w + (i - s);
+                    if seen[k / 64] >> (k % 64) & 1 != 0 {
+                        break;
+                    }
+                    seen[k / 64] |= 1 << (k % 64);
+                } else {
+                    left -= 1;
+                    if left == 0 {
+                        return false;
+                    }
                 }
-                seen[k / 64] |= 1 << (k % 64);
                 match self.groups.v[pc as usize] {
                     Inst::Jump(n) => pc = n,
                     Inst::Split(a, b) => {
@@ -832,6 +897,14 @@ impl Regex {
                         }
                         pc = n;
                     }
+                    Inst::Plain(v, n, other) => {
+                        if i < e && h[i] < 128 && v[h[i] as usize / 64] >> (h[i] % 64) & 1 != 0 {
+                            i += 1;
+                            pc = n;
+                        } else {
+                            pc = other;
+                        }
+                    }
                     Inst::Byte(a, b, n) => {
                         if i >= e || h[i] < a || h[i] > b {
                             break;
@@ -848,12 +921,12 @@ impl Regex {
                                 out[g] = Some((caps[2 * g], caps[2 * g + 1]));
                             }
                         }
-                        return out;
+                        return true;
                     }
                 }
             }
         }
-        out
+        true
     }
     /// Calls `f` with every match from left to right. They never overlap.
     pub fn each(&mut self, h: &[u8], mut f: impl FnMut(&Regex, usize, usize)) {
