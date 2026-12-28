@@ -37,13 +37,13 @@ Full transcripts: [runs/](runs/).
 | Turns per run, mean | 3.9 | 3.8 |
 | Program runs that failed | 0 of 45 | 0 of 37 |
 | Tokens per run, mean, as the harness reports them | 154,000 | 148,000 |
-| The final programs alone, seconds per run, median | 1.2 | 9.3 |
+| The final programs alone, seconds per run, median | 1.9 | 9.3 |
 
 | Median seconds per run | Sangam | Python | Programs alone, Sangam | Programs alone, Python |
 |---|---|---|---|---|
-| E, 936 MB of JSON | 38 | 65 | 1.2 | 33.0 |
-| F, 65,549 source files | 45 | 31 | 2.2 | 2.1 |
-| G, 98 MB CSV | 26 | 37 | 0.5 | 10.8 |
+| E, 936 MB of JSON | 38 | 65 | 1.9 | 33.0 |
+| F, 65,549 source files | 45 | 31 | 2.3 | 2.1 |
+| G, 98 MB CSV | 26 | 37 | 0.7 | 10.8 |
 
 **What it says.** Overall the two are level: 38 seconds against 37. Sangam's programs ran several times faster,
 and most of that never reached the total, because an agent spends its time thinking and writing. Sangam was
@@ -54,6 +54,10 @@ answered all three tasks with one program and one pass, on all cores.
 the same moment could take the same number. E-python-3 ran its four programs side by side, met this, and ran
 them again one by one: its 104 seconds are too high. The run is kept; without it, Python's median is 36. The
 recorder is fixed.
+
+**A correction.** The first version of this page said 1.2 seconds for Sangam's programs alone. Sangam stores
+results between runs, and that store answered part of the repeats. The figures above are without it. The
+store was also shared between the agents' own runs; that can have saved a repeat at most about a second.
 
 **What broke or was missing**
 - `files("dir/**/*.[ch]")` matches nothing and says nothing (F-sangam-3).
