@@ -1,0 +1,8 @@
+// From round 6: five of ten agents took the first entry of a sorted map the Python way. The result is still a map,
+// so [0] looks for a key, and the suggested fix, str(0), is wrong.
+// Expected: a 3, then b 2 (or an error that says how to get the first entry). Got: expected str, found int
+c = {}
+for w in ["a", "b", "a", "a", "b"]: c[w] += 1
+print(c.top(1)[0][0], c.top(1)[0][1])
+best = sorted(c.items(), key=lambda kv: -kv[1])[1]
+print(best[0], best[1])
