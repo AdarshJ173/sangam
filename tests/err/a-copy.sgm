@@ -1,0 +1,6 @@
+//! E034 5
+var groups: {str: [int]} = {}
+groups["a"] = [1]
+g = groups["a"]
+g.append(2)
+print(groups)

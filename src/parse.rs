@@ -1057,7 +1057,13 @@ impl<'a> Parser<'a> {
                     continue;
                 }
                 // `xs[a:b]` as in Python is `xs[a..b]`.
-                if self.eat("..") || self.eat(":") {
+                if self.at(":") && matches!(self.t.get(self.p + 1).map(|t| &t.tok), Some(Tok::P("]"))) {
+                    // `xs[:]`
+                    self.bump();
+                    self.bump();
+                    let sp = s.to(self.prev());
+                    e = Expr { k: ExprKind::Method(Box::new(e), Name { s: "copy".into(), span: sp }, vec![]), span: sp };
+                } else if self.eat("..") || self.eat(":") {
                     let b = self.expr()?;
                     self.expect("]", "after an index")?;
                     e = Expr { k: ExprKind::Slice(Box::new(e), None, Some(Box::new(b))), span: s.to(self.prev()) };

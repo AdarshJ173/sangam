@@ -61,6 +61,9 @@ pub struct Checker<'a> {
     /// Variables that a nested block was the first to assign: declared at the start of the function's body, or of
     /// the `flow`'s, which the number names.
     hoisted: Vec<(usize, HS)>,
+    /// Variables that were set to what another place holds, where, and variables whose contents change, where.
+    copied: HashMap<VarId, (Span, String)>,
+    changed: HashMap<VarId, Vec<Span>>,
     /// Whole numbers are wanted from the next expression, so `/` between ints drops the fraction there: 1 if
     /// that is only so when it is a division itself, 2 if also in the parts of a sum or product.
     cut: u8,
@@ -244,7 +247,7 @@ pub fn check(src: &str, p: Program) -> (Hir, Vec<Diag>) {
         let mut c = Checker {
             src, types: Types::default(), struct_ids: HashMap::new(), sigs: vec![], fn_ids: HashMap::new(), consts: HashMap::new(), errs: vec![],
             vars: vec![], scopes: vec![], flows: vec![], looping: vec![], loops: 0, ret: VOID, cur: 0, calls: vec![], effects: vec![], outs: vec![], texts: HashMap::new(),
-            written: HashMap::new(), loose: HashMap::new(), shapes, scans, new: false, hoisted: vec![], cut: 0, stable: false,
+            written: HashMap::new(), loose: HashMap::new(), shapes, scans, new: false, hoisted: vec![], copied: HashMap::new(), changed: HashMap::new(), cut: 0, stable: false,
         };
         for (i, (at, name, s)) in c.shapes.iter().enumerate().filter(|s| s.1 .2.known()) {
             let same = c.shapes[..i].iter().filter(|s| s.1 == *name).count();
@@ -395,12 +398,14 @@ impl<'a> Checker<'a> {
                     }
                 }
             }
+            self.shared_changes();
             h.fns.push(HFn { name: f.name.s.clone(), vars: std::mem::take(&mut self.vars), params, ret: self.ret, body, reads, writes, span: f.name.span, whole: f.whole, test: None, defaults });
         }
         for t in &p.tests {
             let id = h.fns.len() as u32;
             self.start_fn(id, VOID);
             let body = self.body(&t.body);
+            self.shared_changes();
             h.fns.push(HFn { name: format!("test {}", t.name), vars: std::mem::take(&mut self.vars), params: vec![], ret: VOID, body, reads: vec![], writes: vec![], span: t.span, whole: t.span, test: Some(t.name.clone()), defaults: vec![] });
         }
         let reads = self.check_effects(&p);
@@ -559,6 +564,64 @@ impl<'a> Checker<'a> {
     fn temp(&mut self, ty: Ty, span: Span) -> VarId {
         self.vars.push(Var { name: "(temporary)".into(), ty, mutable: true, span, depth: self.flows.len() });
         self.vars.len() as VarId - 1
+    }
+    /// `b = a` gives `b` its own copy. In Python both would be the same list, so a change to one of them shows
+    /// in the other: remember it, and say so if there is a change.
+    fn copies(&mut self, v: VarId, e: &Expr) {
+        fn from(e: &Expr) -> Option<&Expr> {
+            match &e.k {
+                _ if is_place(e) => Some(e),
+                ExprKind::Method(o, n, _) if n.s == "get" && is_place(o) => Some(e),
+                ExprKind::If(_, a, b) => from(a).or_else(|| from(b)),
+                _ => None,
+            }
+        }
+        let t = self.vars[v as usize].ty;
+        if !matches!(self.types.get(t), T::Array(_) | T::Map(..) | T::Struct(_)) || self.is_tuple(t).is_some() {
+            return;
+        }
+        if let Some(p) = from(e) {
+            let place = match &p.k {
+                ExprKind::Method(o, _, a) => format!("{}[{}]", self.text(o.span), a.first().map_or("", |a| self.text(a.e.span))),
+                _ => self.text(p.span).to_string(),
+            };
+            self.copied.entry(v).or_insert((e.span, place));
+        }
+    }
+    /// Of the variables of the function that was just checked: copies that change, though nothing is written back,
+    /// and what was copied and then changes, while the copy is still used.
+    fn shared_changes(&mut self) {
+        let (copied, changed) = (std::mem::take(&mut self.copied), std::mem::take(&mut self.changed));
+        let word = |c: char| c.is_alphanumeric() || c == '_';
+        let squeezed = std::cell::OnceCell::new();
+        let mut found = vec![];
+        for (v, (at, place)) in copied {
+            let name = self.vars[v as usize].name.clone();
+            let note = "the copy is made here; in Python both would be the same one and change together";
+            if let Some(ch) = changed.get(&v).map(|c| c[0]) {
+                // `groups[k] = g` afterwards makes both the same again.
+                let all = squeezed.get_or_init(|| self.src.split(['\n', ';', '{', '}']).map(|l| l.split('#').next().unwrap().split_whitespace().collect::<String>()).collect::<Vec<_>>());
+                let back = format!("{}={}", place.split_whitespace().collect::<String>(), name);
+                if !all.iter().any(|l| *l == back || l.ends_with(&format!(":{}", back))) {
+                    found.push(Diag::new("E034", ch, format!("`{}` is a copy of `{}`, so this changes only the copy", name, place)).note(Some(at), note)
+                        .note(None, format!("to change `{0}`, write `{0}` here; for a copy on purpose, `{1} = {0}.copy()`", place, name)));
+                    continue;
+                }
+            }
+            let from = (0..v).rev().find(|x| self.vars[*x as usize].name == place);
+            let later = from.and_then(|x| changed.get(&x)).and_then(|c| c.iter().find(|c| c.lo > at.hi));
+            if let Some(ch) = later {
+                let text = |s: &str, w: &str| s.match_indices(w).filter(|(i, _)| !s[..*i].ends_with(word) && !s[i + w.len()..].starts_with(word)).map(|(i, _)| i + w.len()).collect::<Vec<_>>();
+                let between = &self.src[at.hi as usize..ch.lo as usize];
+                let new = text(between, &place).into_iter().any(|i| between[i..].trim_start().strip_prefix('=').is_some_and(|r| !r.starts_with('=')));
+                if !new && !text(&self.src[ch.hi as usize..], &name).is_empty() {
+                    found.push(Diag::new("E034", *ch, format!("`{}` is a copy of `{}`, so this doesn't change `{}`", name, place, name)).note(Some(at), note)
+                        .note(None, format!("if that is meant, say so with `{} = {}.copy()`", name, place)));
+                }
+            }
+        }
+        found.sort_by_key(|d| d.span.lo);
+        self.errs.append(&mut found);
     }
     /// A text with `\0` for what isn't known before the program runs.
     fn target(&self, h: &HExpr) -> Option<String> {
@@ -1249,6 +1312,36 @@ impl<'a> Checker<'a> {
                 };
                 self.loose.insert(v, i);
             }
+            // `g = groups.get(k, [])` before anything says what `groups` holds: what goes into `g` does.
+            StmtKind::Let { mutable: true, name, ty: None, e } if matches!(&e.k, ExprKind::Method(_, n, a) if n.s == "get" && a.len() == 2 && matches!(&a[1].e.k, ExprKind::Map(v) if v.is_empty()) | matches!(&a[1].e.k, ExprKind::Array(v) if v.is_empty())) => {
+                let at = e.span.lo;
+                let i = self.shapes.iter().position(|s| s.0 == at);
+                let want = match self.written.get(&at).cloned() {
+                    Some(t) => Some(self.ty(&t)?),
+                    None => None,
+                };
+                match self.expr(e, want) {
+                    Ok(h) => {
+                        if let (Some(i), Some(s)) = (i, self.shape(h.ty)) {
+                            self.shapes[i].2 = s;
+                        }
+                        let v = self.declare(name, h.ty, true);
+                        self.copies(v, e);
+                        put!(SK::Let(v, h));
+                    }
+                    Err(d) => {
+                        let ExprKind::Method(_, _, a) = &e.k else { unreachable!() };
+                        let i = i.unwrap_or_else(|| {
+                            let u = Box::new(Shape::Unknown);
+                            self.shapes.push((at, name.s.clone(), if matches!(a[1].e.k, ExprKind::Map(_)) { Shape::Map(None, u) } else { Shape::List(u) }));
+                            self.shapes.len() - 1
+                        });
+                        let v = self.declare(name, want.unwrap_or(ERR), true);
+                        self.loose.insert(v, i);
+                        return Err(d);
+                    }
+                }
+            }
             StmtKind::Let { mutable: true, name, ty: None, e } if matches!(&e.k, ExprKind::Int(_)) => {
                 // `var total = 0` turns out to be a float when one is added to it.
                 let at = e.span.lo;
@@ -1276,6 +1369,7 @@ impl<'a> Checker<'a> {
                     return Err(Diag::new("E022", e.span, "this has no value"));
                 }
                 let v = self.declare(name, h.ty, *mutable);
+                self.copies(v, e);
                 if h.ty == STR && !*mutable {
                     let p = self.target(&h);
                     self.texts.insert(v, p);
@@ -1315,6 +1409,11 @@ impl<'a> Checker<'a> {
                     }
                     p => p?,
                 };
+                if *op != AssignOp::Set || !p.proj.is_empty() {
+                    self.changed.entry(p.root).or_default().push(l.span);
+                } else {
+                    self.copies(p.root, r);
+                }
                 if *op == AssignOp::Div && p.ty == INT {
                     return Err(Diag::new("E022", sp, "`/=` gives a float, and this is int").fix("drop the fraction", sp, format!("{0} = int({0} / {1})", self.text(l.span), self.text(r.span))));
                 }
@@ -1902,6 +2001,10 @@ impl<'a> Checker<'a> {
             }
             p => p?,
         };
+        // Sorting a copy is a common step on the way to a median, and the order of the first one seldom matters.
+        if name != "sort" {
+            self.changed.entry(p.root).or_default().push(o.span);
+        }
         let t = self.types.get(p.ty);
         if name != "push" && self.vars[p.root as usize].depth < self.flows.len() {
             return Err(Diag::new("E030", sp, format!("a `flow` can't `{}` an outside variable", name)).note(None, "do it after the loop"));
@@ -2761,6 +2864,7 @@ impl<'a> Checker<'a> {
                         return Err(Diag::new("E026", x.e.span, format!("`{}` changes this argument, so the call says `mut`", name)).fix("add `mut`", Span { lo: x.e.span.lo, hi: x.e.span.lo }, "mut "));
                     };
                     let p = self.mut_place(&x.e)?;
+                    self.changed.entry(p.root).or_default().push(x.e.span);
                     if p.ty != *pt {
                         return Err(self.mismatch(x.e.span, *pt, p.ty));
                     }
@@ -2925,6 +3029,13 @@ impl<'a> Checker<'a> {
                 let r = self.expr(&e(all), None);
                 self.scopes.pop();
                 Ok(block(s, r?))
+            }
+            "dict" if a.len() == 1 => {
+                let h = self.expr(&a[0].e, want)?;
+                if !matches!(self.types.get(h.ty), T::Map(..)) {
+                    return Err(Diag::new("E022", a[0].e.span, format!("`dict` copies a map, and this is {}", self.types.name(h.ty))).note(None, "to build one: `{k: v for k, v in pairs}`"));
+                }
+                Ok(h)
             }
             "list" if a.len() == 1 => {
                 let e = |k| Expr { k, span: sp };
@@ -3286,8 +3397,13 @@ impl<'a> Checker<'a> {
                 }
             }
         }
+        if n.s == "copy" && a.is_empty() {
+            // Every value is its own already.
+            return self.expr(o, None);
+        }
         if n.s == "pop" && is_place(o) {
             let p = self.mut_place(o)?;
+            self.changed.entry(p.root).or_default().push(o.span);
             if let T::Array(e) = self.types.get(p.ty) {
                 if self.vars[p.root as usize].depth < self.flows.len() {
                     return Err(Diag::new("E030", sp, "a `flow` can't `pop` an outside variable"));

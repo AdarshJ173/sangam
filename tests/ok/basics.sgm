@@ -90,13 +90,13 @@ test "calls" {
 }
 test "values don't alias" {
     var a = [1, 2, 3]
-    var b = a
+    var b = a.copy()
     b[0] = 9
     b.push(4)
     assert a == [1, 2, 3]
     assert b == [9, 2, 3, 4]
     var q = mk(1)
-    var r = q
+    var r = q.copy()
     r.tags.push("c")
     r.m["z"] = 1
     r.p.x = 7
