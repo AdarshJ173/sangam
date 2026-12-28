@@ -205,3 +205,32 @@ fn pieces_cut_in_two_ways() {
     }
     let _ = std::fs::remove_dir_all(&t.dir);
 }
+
+/// `csv` leaves the header out of what it reads and `lines` doesn't, so what is known about the file from
+/// one of them says nothing about the first chunk of the other.
+#[test]
+fn another_header() {
+    let t = T::new("header");
+    let f = format!("{}/h.csv", t.dir);
+    let rows: String = (0..2_000_000).map(|i| format!("n{},{}\n", i % 5, i)).collect();
+    let ask = |q: &str, cached: bool| {
+        let mut c = Command::new(env!("CARGO_BIN_EXE_sangam"));
+        c.env("SANGAM_CACHE", format!("{}/cache", t.dir)).args(["--threads", "2"]);
+        if !cached {
+            c.arg("--no-cache");
+        }
+        let o = c.args(["-e", &q.replace('$', &f)]).output().unwrap();
+        assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+        String::from_utf8_lossy(&o.stdout).to_string()
+    };
+    // Slow enough to be worth storing.
+    let lines = "var n = 0\nflow l in lines(\"$\") { if l.matches(r\"^[A-Z]+,\") { n += 1 } }\nprint(n)";
+    for (name, want) in [("amount", "0\n"), ("VOLUME", "1\n")] {
+        std::fs::write(&f, format!("{},n\n{}", name, rows)).unwrap();
+        // Files that changed a moment ago aren't trusted.
+        std::thread::sleep(std::time::Duration::from_millis(2500));
+        ask(&format!("var n = 0\nflow r in csv(\"$\", {{{}, n: int}}) {{ n += r.n }}\nprint(n)", name), true);
+        assert_eq!(ask(lines, false), want);
+        assert_eq!(ask(lines, true), want, "with stored results");
+    }
+}
