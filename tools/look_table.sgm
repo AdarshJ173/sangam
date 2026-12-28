@@ -7,6 +7,7 @@ fn main(path: str) reads path {
     var by: {int: C} = {}
     var seen: {int: {str: int}} = {}
     let names: [str] = NAMES
+    let fields: [str] = FIELDS
     var n = 0
     #LOOPS
     print("{path}: {n} rows, {names.len()} columns\n")
@@ -24,8 +25,8 @@ fn main(path: str) reads path {
             if c.first != c.last and len(some) > 0 and sum(some.values()) >= 5 * len(some) { notes.push("often " + ", ".join(["\"{v}\"" for v, k in some.top(5)])) }
         }
         print("  {name:<36} {kind:<6} {", ".join(notes)}")
-        let field = name.trim().replace_all(r"[ .-]", "_")
-        if !field.matches(r"^[A-Za-z_]\w*$") { continue }
+        let field = fields[i]
+        if field == "" { continue }
         if kind == "str" or kind == "empty" { out.push(field) }
         else if c.empty == 0 { out.push("{field}: {kind}") }
         else { out.push("{field} = " + ("0" if kind == "int" else "0.0")) }

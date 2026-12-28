@@ -1,7 +1,0 @@
-// From round 5: two of two agents gave up on `csv` for Uber's 2014 files, whose header is "Date/Time","Lat","Lon","Base".
-// First: printf '"Date/Time","Lat"\n"4/1/2014 0:11:00",40.769\n' > /tmp/sangam-dt.csv
-// Expected: 4/1/2014 0:11:00 40.769, since `_` stands for a space or sign in a column's name.
-// Got: the CSV header has no column `Date_Time`; its columns are Date/Time, Lat. `sangam look` shows the column as empty, too.
-fn main() reads "/tmp/sangam-dt.csv" {
-    for r in csv("/tmp/sangam-dt.csv", {Date_Time, Lat: float}) { print(r.Date_Time, r.Lat) }
-}

@@ -613,7 +613,7 @@ fn look() {
     let files = [
         ("a.jsonl", rows.join("\n") + "\n", "{id: int, user: {name, in: bool} = {}, tags: [str] = [], x_y: float, mix = \"\", k: {str: int}}"),
         ("a.json", format!("[\n{}\n]\n", rows.join(",\n")), "{id: int, "),
-        ("a.csv", "Order ID;who;n;1st\n".to_string() + &"7;\"x;y\";;1\n8;z;2.5;2\n".repeat(20), "{Order_ID: int, who, n = 0.0}"),
+        ("a.csv", "Order ID;who;n;1st\n".to_string() + &"7;\"x;y\";;1\n8;z;2.5;2\n".repeat(20), "{Order_ID: int, who, n = 0.0, _1st: int}"),
     ];
     for (name, text, want) in files {
         let f = format!("{}/{}", d, name);
@@ -704,5 +704,42 @@ fn links_and_hidden() {
     assert!(said("print(files(\"@/else/**\"))").contains("leaves out 1 hidden file and 1 hidden folder"));
     assert!(said("for l in lines(\"@/else/*\") { print(l) }").contains("leaves out 1 hidden file;"));
     assert_eq!(said("print(files(\"@/else/**\", hidden: true), files(\"@/else/k*\"))"), "");
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// Names that can't stand in a program as they are, the very name beside one that is written alike, two of
+/// the same, and headers that hold more than one kind of separator.
+#[test]
+fn names_of_columns_and_keys() {
+    let d = format!("{}/sangam-names-{}", std::env::temp_dir().display(), std::process::id());
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    let ask = |text: &str, ending: &str, p: &str| {
+        std::fs::write(format!("{}/f.{}", d, ending), text).unwrap();
+        let o = std::process::Command::new(env!("CARGO_BIN_EXE_sangam")).args(["--no-cache", "-e", &p.replace('@', &format!("{}/f.{}", d, ending))]).output().unwrap();
+        (o.status.success(), String::from_utf8_lossy(&o.stdout).to_string(), String::from_utf8_lossy(&o.stderr).to_string())
+    };
+    for word in ["for", "flow"] {
+        let csv = |text: &str, fields: &str, show: &str| ask(text, "csv", &if word == "for" { format!("for r in csv(\"@\", {{{}}}) {{ print({}) }}", fields, show) } else { format!("xs = []\nflow r in csv(\"@\", {{{}}}) {{ xs.append(r) }}\nfor r in xs {{ print({}) }}", fields, show) });
+        assert_eq!(csv("\"Date/Time\",\"Growth (%)\",2nd,Ort/Straße\n4/1/2014 0:11:00,3.5,x,B\n", "Date_Time, Growth: float, _2nd, Ort_Stra_e", "r.Date_Time, r.Growth, r._2nd, r.Ort_Stra_e").1, "4/1/2014 0:11:00 3.5 x B\n");
+        assert_eq!(csv("a b,a_b,a-b\n1,2,3\n", "a_b", "r.a_b").1, "2\n");
+        let two = csv("id,v,v\n1,2,3\n", "v", "r.v");
+        assert!(!two.0 && two.2.contains("2 columns that fit `v`: `v` (number 2), `v` (number 3)"), "{}", two.2);
+        assert!(csv("a b,a-b\n1,2\n", "a_b", "r.a_b").2.contains("`a b` (number 1), `a-b` (number 2)"));
+        assert_eq!(csv("id;last, first, middle;v\n1;A, B, C;7\n2;D;8\n", "id, v: int, last_first_middle", "r.id, r.v, r.last_first_middle").1, "1 7 A, B, C\n2 8 D\n");
+        assert_eq!(csv("id,\"long\nname\",v\n1,x,7\n", "long_name, v: int", "r.long_name, r.v").1, "x 7\n");
+        let js = |text: &str, fields: &str, show: &str| ask(text, "json", &if word == "for" { format!("for r in json(\"@\", {{{}}}) {{ print({}) }}", fields, show) } else { format!("xs = []\nflow r in json(\"@\", {{{}}}) {{ xs.append(r) }}\nfor r in xs {{ print({}) }}", fields, show) });
+        let both = "{\"http_method\":\"GET\",\"http.method\":\"POST\"}\n{\"http.method\":\"POST\",\"http_method\":\"GET\"}\n{\"http.method\":\"PUT\"}\n{\"http.method\":\"PUT\",\"http_method\":null}\n";
+        let r = js(both, "http_method = \"-\"", "r.http_method");
+        assert_eq!((r.1.as_str(), r.2.as_str()), ("GET\nGET\nPUT\n-\n", ""));
+        let r = js("{\"a-b\":1,\"a.b\":2}\n", "a_b: int", "r.a_b");
+        assert_eq!(r.1, "1\n");
+        assert!(r.2.contains("two keys of a record can be read as `a_b`"));
+        assert_eq!(js("{\"Growth (%)\":1.5,\"_id\":7}\n", "Growth: float, id = 0", "r.Growth, r.id").1, "1.5 0\n");
+    }
+    std::fs::write(format!("{}/f.csv", d), "\"Date/Time\",\"Lat\",Price,Price ($)\n\"4/1/2014 0:11:00\",40.769,1,2\n").unwrap();
+    let o = std::process::Command::new(env!("CARGO_BIN_EXE_sangam")).args(["look", &format!("{}/f.csv", d)]).output().unwrap();
+    let o = String::from_utf8_lossy(&o.stdout).to_string() + &String::from_utf8_lossy(&o.stderr);
+    assert!(o.contains("\"4/1/2014 0:11:00\"") && o.contains("{Date_Time, Lat: float, Price: int}"), "{}", o);
     let _ = std::fs::remove_dir_all(&d);
 }

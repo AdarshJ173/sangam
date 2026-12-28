@@ -228,13 +228,23 @@ impl Scanner {
             return Ok(unsafe { if self.starts(s, p, end) { p } else { self.block_end(s, p, end) } });
         }
         let Plan::Csv { cols, .. } = self.plan else { return Ok(unsafe { m.ptr.add(b0) }) };
-        let e = b.iter().position(|c| *c == b'\n').unwrap_or(b.len());
-        let line = String::from_utf8_lossy(&b[b0..e]);
-        let line = line.trim_end_matches('\r');
-        // Commas, unless the header has none and another separator is there.
-        self.sep = [',', '\t', ';', '|'].into_iter().find(|s| split_csv(line, *s).len() > 1).unwrap_or(',') as u8;
-        let names: Vec<String> = split_csv(line, self.sep as char);
-        self.cols = names.iter().map(|n| cols.iter().position(|c| c.0 == *n || c.0 == n.trim().replace([' ', '-', '.'], "_")).map(|i| i as i32).unwrap_or(-1)).collect();
+        let (names, sep, e) = csv_head(&b[b0..]);
+        let e = b0 + e;
+        self.sep = sep as u8;
+        self.cols = vec![-1; names.len()];
+        for (i, c) in cols.iter().enumerate() {
+            // The very name comes before those that are only written alike.
+            let all = |f: &dyn Fn(&str) -> bool| (0..names.len()).filter(|k| f(names[*k].trim())).collect::<Vec<_>>();
+            let mut at = all(&|n| n == c.0);
+            if at.is_empty() {
+                at = all(&|n| alike(n, &c.0));
+            }
+            match at[..] {
+                [] => {}
+                [k] => self.cols[k] = i as i32,
+                _ => return Err(format!("the CSV header has {} columns that fit `{}`: {}", at.len(), c.0, at.iter().map(|k| format!("`{}` (number {})", names[*k].trim(), k + 1)).collect::<Vec<_>>().join(", "))),
+            }
+        }
         self.want.clear();
         self.want_id.clear();
         self.absent = 0;
@@ -262,7 +272,7 @@ impl Scanner {
                 return Err(format!("the CSV header has no column `{}`; its columns are {}", c.0, names.join(", ")));
             }
         }
-        Ok(unsafe { m.ptr.add((e + 1).min(b.len())) })
+        Ok(unsafe { m.ptr.add(e) })
     }
 
     /// Whether the line at `p` starts a block.
@@ -1008,6 +1018,59 @@ pub fn number(t: &[u8], ty: Ty) -> Option<i64> {
         },
     }
 }
+/// How a name with signs in it is written in a program: `Date/Time` is `Date_Time`, `Growth (%)` is `Growth`,
+/// `2nd` is `_2nd`.
+pub fn spell(n: &str) -> String {
+    let sign = |c: char| !c.is_ascii_alphanumeric() && c != '_';
+    let mut o = String::new();
+    let mut last = false;
+    for c in n.trim_matches(sign).chars() {
+        if !sign(c) {
+            o.push(c);
+        } else if !last {
+            o.push('_');
+        }
+        last = sign(c);
+    }
+    if o.starts_with(|c: char| c.is_ascii_digit()) {
+        o.insert(0, '_');
+    }
+    o
+}
+/// Whether the field `f` can stand for the name `n`: by `spell`, or with a `_` for every sign.
+pub fn alike(n: &str, f: &str) -> bool {
+    spell(n) == f || n.len() == f.len() && n.bytes().zip(f.bytes()).all(|(x, y)| if x.is_ascii_alphanumeric() { x == y } else { y == b'_' })
+}
+/// The columns' names, what separates them, and where the first row starts. The separator is the one that cuts
+/// the first rows into as many pieces as the header, or else the first of these that the header holds.
+pub fn csv_head(b: &[u8]) -> (Vec<String>, char, usize) {
+    let row = |at: usize| unsafe { row_end(b.as_ptr().add(at), b.as_ptr().add(at), b.as_ptr().add(b.len())).offset_from(b.as_ptr()) as usize };
+    let mut e = row(0);
+    if e - b.iter().position(|c| *c == b'\n').map_or(b.len(), |i| i + 1) > 4096 {
+        // A quote that is never closed.
+        e = b.iter().position(|c| *c == b'\n').map_or(b.len(), |i| i + 1);
+    }
+    let text = |r: &[u8]| String::from_utf8_lossy(r).trim_end_matches(['\n', '\r']).to_string();
+    let head = text(&b[..e]);
+    let can: Vec<(char, usize)> = [',', '\t', ';', '|'].into_iter().map(|s| (s, split_csv(&head, s).len())).filter(|x| x.1 > 1).collect();
+    let mut best = can.first().copied().unwrap_or((',', 1));
+    if can.len() > 1 {
+        let mut rows = vec![];
+        let mut at = e;
+        while at < b.len() && rows.len() < 20 && at < e + (1 << 16) {
+            let n = row(at);
+            rows.push(text(&b[at..n.min(at + (1 << 16))]));
+            at = n;
+        }
+        let fit = |c: &(char, usize)| rows.iter().filter(|r| split_csv(r, c.0).len() == c.1).count();
+        for c in &can[1..] {
+            if fit(c) > fit(&best) {
+                best = *c;
+            }
+        }
+    }
+    (split_csv(&head, best.0), best.0, e)
+}
 pub fn split_csv(s: &str, sep: char) -> Vec<String> {
     let mut v = vec![];
     let mut cur = String::new();
@@ -1050,7 +1113,7 @@ pub fn unseen(ctx: &Ctx, plan: &'static Plan, path: &str, m: &Map) {
                     }
                 }
             };
-            let gone: Vec<&str> = s[0].fields.iter().enumerate().filter(|(i, _)| s[0].required >> i & 1 == 0).map(|f| f.1.name.as_str()).filter(|f| !is(f)).collect();
+            let mut gone: Vec<&str> = s[0].fields.iter().enumerate().filter(|(i, _)| s[0].required >> i & 1 == 0).map(|f| f.1.name.as_str()).filter(|f| !is(f)).collect();
             let mut have = vec![];
             if !gone.is_empty() {
                 let from = b.iter().position(|c| *c == b'{').unwrap_or(b.len());
@@ -1060,15 +1123,13 @@ pub fn unseen(ctx: &Ctx, plan: &'static Plan, path: &str, m: &Map) {
                         have.push(k);
                     }
                 });
+                gone.retain(|f| !have.iter().any(|h: &String| alike(h, f)));
             }
             (gone, have)
         }
         Plan::Csv { cols, .. } => {
-            let line = String::from_utf8_lossy(&b[..b.iter().position(|c| *c == b'\n').unwrap_or(b.len())]).into_owned();
-            let line = line.trim_end();
-            let sep = [',', '\t', ';', '|'].into_iter().find(|s| split_csv(line, *s).len() > 1).unwrap_or(',');
-            let have = split_csv(line, sep);
-            (cols.iter().filter(|c| !c.3 && !have.iter().any(|h| same(h.trim(), &c.0))).map(|c| c.0.as_str()).collect(), have)
+            let have = csv_head(b).0;
+            (cols.iter().filter(|c| !c.3 && !have.iter().any(|h| h.trim() == c.0 || alike(h.trim(), &c.0))).map(|c| c.0.as_str()).collect(), have)
         }
         _ => return,
     };

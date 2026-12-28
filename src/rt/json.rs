@@ -56,6 +56,8 @@ pub struct Parser<'a> {
     pred: Vec<Vec<Pred>>,
     /// Which fields the last whole record had.
     pub seen: u64,
+    /// The record that last had a key that is only written like a field's name, and those fields.
+    alike: (*const u8, u64),
 }
 
 #[derive(Debug)]
@@ -349,7 +351,7 @@ pub unsafe fn layout(s: &[u8], split: Option<&dyn Fn(usize) -> usize>) -> R<Layo
 
 impl<'a> Parser<'a> {
     pub fn new(schemas: &'a [Schema]) -> Parser<'a> {
-        Parser { schemas, pred: vec![vec![]; schemas.len()], seen: 0 }
+        Parser { schemas, pred: vec![vec![]; schemas.len()], seen: 0, alike: (std::ptr::null(), 0) }
     }
 
     /// Reads one value of kind `k` at `p` into `out`.
@@ -569,6 +571,7 @@ impl<'a> Parser<'a> {
                 if *q <= b' ' {
                     q = ws(q);
                 }
+                let field = if field < -1 { self.like(schema, (-2 - field) as usize, p, seen) } else { field };
                 if field >= 0 {
                     let f = &*schema.fields.as_ptr().add(field as usize);
                     let null = *q == b'n' && same(q, NULL.as_ptr(), 4);
@@ -577,6 +580,12 @@ impl<'a> Parser<'a> {
                             return bad(q, format!("`{}` is null, and `{}.{}` has no default; {}", f.name, schema.name, f.name, give(f)));
                         }
                         q = q.add(4);
+                        if seen >> field & 1 != 0 {
+                            // It takes the place of an earlier value.
+                            let n = schema.fields.get(field as usize + 1).map_or(schema.words, |f| f.slot) - f.slot;
+                            std::ptr::copy_nonoverlapping(schema.defaults.as_ptr().add(f.slot), out.add(f.slot), n);
+                            seen &= !(1 << field);
+                        }
                     } else {
                         q = match self.value(&f.kind, q, end, out.add(f.slot), a) {
                             Ok(q) => q,
@@ -624,6 +633,25 @@ impl<'a> Parser<'a> {
         Ok(q)
     }
 
+    /// A key that is only written like the field's name, as `http.method` is like `http_method`: the very name
+    /// comes first, wherever it stands in the record, and then the first of these.
+    #[cold]
+    #[inline(never)]
+    unsafe fn like(&mut self, s: &Schema, i: usize, p: *const u8, seen: u64) -> i32 {
+        if self.alike.0 != p {
+            self.alike = (p, 0);
+        }
+        if seen >> i & 1 == 0 {
+            self.alike.1 |= 1 << i;
+            return i as i32;
+        }
+        static TOLD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+        if self.alike.1 >> i & 1 != 0 && !TOLD.swap(true, std::sync::atomic::Ordering::Relaxed) {
+            eprintln!("note: two keys of a record can be read as `{}`; the first is used", s.fields[i].name);
+        }
+        -1
+    }
+
     /// The guess was wrong: read the key at `q` the slow way and remember it for position `n`.
     #[cold]
     #[inline(never)]
@@ -641,8 +669,11 @@ impl<'a> Parser<'a> {
         // `dev_dependencies` also takes `dev-dependencies`: not every key can be a field's name.
         let idx = |k: &[u8]| {
             let f = &self.schemas[id].fields;
-            let plain = || k.iter().map(|c| if c.is_ascii_alphanumeric() { *c } else { b'_' });
-            f.iter().position(|f| f.name.as_bytes() == k).or_else(|| f.iter().position(|f| f.name.bytes().eq(plain()))).map(|i| i as i32).unwrap_or(-1)
+            if let Some(i) = f.iter().position(|f| f.name.as_bytes() == k) {
+                return i as i32;
+            }
+            let k = String::from_utf8_lossy(k);
+            f.iter().position(|f| super::scan::alike(&k, &f.name)).map_or(-1, |i| -2 - i as i32)
         };
         let field = if esc {
             let mut tmp = Arena::new_small(raw.len() + 16);

@@ -23,7 +23,8 @@ pub fn program(path: &str) -> Result<String, String> {
         let items = "fn items(path: str) -> [str] {\n    let s = read(path).trim()\n    return [v for k, v in json_parts(s)] if s.starts_with(\"[\") else [s]\n}\n";
         return Ok(items.to_string() + &json.replace("in lines(path)", "in items(path)"));
     }
-    let sep = [',', '\t', ';', '|'].into_iter().find(|s| scan::split_csv(&first, *s).len() > 1);
+    let (names, sep, _) = scan::csv_head(&b[start..]);
+    let sep = Some(sep).filter(|_| names.len() > 1);
     let ending = path.trim_end_matches(".gz").rsplit('.').next().unwrap_or("").to_ascii_lowercase();
     let same = |s: char| {
         // Text with commas in it isn't a table unless its lines agree on how many there are.
@@ -33,17 +34,17 @@ pub fn program(path: &str) -> Result<String, String> {
         v.len() > 1 && v[..v.len() - 1].iter().all(|l| l.is_empty() || scan::split_csv(l.trim_end_matches('\r'), s).len() == n)
     };
     match sep {
-        Some(s) if matches!(ending.as_str(), "csv" | "tsv") || same(s) => Ok(table(&scan::split_csv(&first, s))),
+        Some(s) if matches!(ending.as_str(), "csv" | "tsv") || same(s) => Ok(table(&names)),
         None if ending == "csv" => Ok(table(&[first])),
         _ => Ok(include_str!("../tools/look_text.sgm").into()),
     }
 }
 
 fn table(names: &[String]) -> String {
-    let field = |n: &str| n.trim().replace([' ', '-', '.'], "_");
+    let field = scan::spell;
     let ok = |i: usize| {
         let f = field(&names[i]);
-        f.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_') && f.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_') && names[..i].iter().all(|n| field(n) != f)
+        f.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_') && f.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_') && names.iter().enumerate().all(|(k, n)| k == i || n.trim() != f && (names[i].trim() == f || field(n) != f))
     };
     let mut loops = String::new();
     let can: Vec<usize> = (0..names.len()).filter(|i| ok(*i)).collect();
@@ -73,5 +74,6 @@ fn table(names: &[String]) -> String {
         loops = "    flow l in lines(path) { n += 1 }\n    n -= 1\n".into();
     }
     let quoted: Vec<String> = names.iter().map(|n| format!("r#\"{}\"#", n.replace("\"#", "\""))).collect();
-    include_str!("../tools/look_table.sgm").replace("NAMES", &format!("[{}]", quoted.join(", "))).replace("    #LOOPS\n", &loops)
+    let fields: Vec<String> = (0..names.len()).map(|i| format!("\"{}\"", if ok(i) { field(&names[i]) } else { String::new() })).collect();
+    include_str!("../tools/look_table.sgm").replace("FIELDS", &format!("[{}]", fields.join(", "))).replace("NAMES", &format!("[{}]", quoted.join(", "))).replace("    #LOOPS\n", &loops)
 }

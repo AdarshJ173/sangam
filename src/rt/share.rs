@@ -609,7 +609,7 @@ fn guess(plan: &Plan, b: &[u8]) -> Vec<Want> {
     // Name, type if it is known, and bytes.
     let mut f: Vec<(String, Option<Ty>, usize)> = vec![];
     let mut see = |n: &str, ty: Option<Ty>, len: usize| {
-        let n: String = n.trim().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect();
+        let n = super::scan::spell(n.trim());
         match f.iter_mut().find(|x| x.0 == n) {
             Some(x) => {
                 x.2 += len;
@@ -643,8 +643,8 @@ fn guess(plan: &Plan, b: &[u8]) -> Vec<Want> {
         }
         Plan::Csv { .. } if !lines.is_empty() => {
             let head = lines[0].trim_end().trim_start_matches('\u{feff}');
-            let sep = [',', '\t', ';', '|'].into_iter().find(|s| super::scan::split_csv(head, *s).len() > 1).unwrap_or(',');
-            let names = super::scan::split_csv(head, sep);
+            let (names, sep, _) = super::scan::csv_head(b);
+            let _ = head;
             for l in &lines[1..] {
                 let v = super::scan::split_csv(l.trim_end(), sep);
                 if v.len() == names.len() {

@@ -44,9 +44,10 @@ fn record(by: {str: F}, at: str, n: int, depth: int) -> str {
     var out: [str] = []
     for k, f in by {
         let name = k[at.len():]
-        if !k.starts_with(at) or name.matches(r"[.\[]") or !name.matches(r"^[A-Za-z_][\w -]*$") { continue }
+        if !k.starts_with(at) or name.matches(r"[.\[]") or !name.matches(r"\w") { continue }
         let t = type_of(by, k, depth)
-        let name = name.replace_all(r"\W", "_")
+        let name = name.replace_all(r"^\W+|\W+$", "").replace_all(r"\W+", "_")
+        let name = "_" + name if name[0].isdigit() else name
         let sure = f.n - f.nulls == n
         let empty = {"int": "0", "float": "0.0", "bool": "false", "str": "\"\""}.get(t, "[]" if t.starts_with("[") else "\{}")
         if sure { out.push(name if t == "str" else "{name}: {t}") }

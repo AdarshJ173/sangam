@@ -306,7 +306,7 @@ use `for`. Every `flow` above works with `for` too.
 - `json` reads objects one after another, or an array of them, indented or not. A field may be a struct, an
   array or a map. A key that may be absent or null needs a default, and takes it: `user: {name, city = "?"} = {}` for a record, whose own fields may have defaults too. `from_json(text, T)` reads a string.
 - A field has the key's or column's exact name, capitals too, with `_` for spaces and signs:
-  `dev-dependencies` is `dev_dependencies`, `userId` is `userId`, `order id` is `order_id`.
+  `dev-dependencies` is `dev_dependencies`, `userId` is `userId`, `order id` is `order_id`, `Date/Time` is `Date_Time`, `Growth (%)` is `Growth`, `2nd` is `_2nd`. The very name comes first when both are there.
 - When no record has a field that has a default, a note on standard error says so: check its spelling.
 - `csv`: an empty cell needs a default, as in `age: float = -1.0`. The separator may be `,`, `;` or a tab.
 - `json(path, {a, b}, skip: true)` and `csv` with the same pass over records that don't fit.
