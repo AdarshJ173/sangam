@@ -17,6 +17,7 @@ It needs Python 3 and TeX Live. On Debian or Ubuntu:
 | `style.tex` | fonts, colours and plot settings; one colour for each tool everywhere |
 | `figs/` | the eight figures, drawn from `gen/` as vectors |
 | `build.py` | reads the results, writes `gen/`; stops when a results page no longer says what it expects |
+| `check_store.py` | tries the five ways in which a stored answer was once wrong, into `data/store.json` |
 | `measure_compile.py` | times the compiler on the example programs, into `data/compile.json` |
 | `refs.bib` | the references |
 

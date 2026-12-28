@@ -1,0 +1,31 @@
+{
+ "when": "2026-12-28T14:35:54Z",
+ "compiler": "9b117fa",
+ "cases": {
+  "gzip": {
+   "right": true,
+   "wrong": 0,
+   "asked": 6
+  },
+  "header": {
+   "right": true,
+   "kept": "1",
+   "fresh": "1"
+  },
+  "types": {
+   "right": true,
+   "kept": 33000000,
+   "fresh": 33000000
+  },
+  "build": {
+   "right": true,
+   "chunks": 43,
+   "taken": 14
+  },
+  "pattern": {
+   "right": true,
+   "wrong": 0,
+   "asked": 3
+  }
+ }
+}
