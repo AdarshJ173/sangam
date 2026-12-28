@@ -1,27 +1,34 @@
-# `sangam look` for other text: its lines, and the shapes they come in.
+# `sangam look` for other text: its lines, and the shapes they come in. Everything is counted from every line but
+# the shapes, which come from about 100,000 lines spread over the file.
 fn main(path: str) reads path {
     var n = 0
     var blank = 0
     var long = 0
-    var shapes = {}
     flow l in lines(path) {
         n += 1
-        long max= l.len()
-        if l.trim() == "" { blank += 1 } else {
-            # Digits and long words differ from line to line; the rest is the shape.
-            let s = l[:200].replace_all(r"[0-9]+", "0").replace_all(r"[A-Za-z_]{2,}", "w")[:40]
-            if hash(l) % 16 == 0 or l.len() < 60 { shapes[s].n += 1 }
-            shapes[s].like min= l[:160]
-        }
+        long max= l.byte_len()
+        if l.trim() == "" { blank += 1 }
+    }
+    var shapes = {}
+    var taken = 0
+    let step = max(1, n // 100_000)
+    for i, l in lines(path) {
+        # Not each `step`th line: records of a fixed number of lines would show the same one every time.
+        if step > 1 and hash(i) % step != 0 { continue }
+        taken += 1
+        if l.trim() == "" { continue }
+        # Numbers, hashes, words and what they are joined to differ from line to line; the rest is the shape.
+        let s = l[:200].replace_all(r"\b[0-9a-f]{7,}\b|[0-9]+", "0").replace_all(r"[A-Za-z_]{2,}", "w").replace_all(r"[+-]?0([.:/-]0)*", "0").replace_all(r"/*w([.@/?=&%+-]+[w0]*)*", "w")[:40]
+        shapes[s].n += 1
+        shapes[s].like min= l[:160]
     }
     print("{path}: {n} lines, {blank} blank, the longest has {long} bytes\n")
-    var i = 0
-    for line in lines(path) {
+    for i, line in lines(path) {
         if i == 5 { break }
         print("  {line[:200]}")
-        i += 1
     }
-    print("\nThe most common shapes of lines, by an example of each:")
+    let part = f", in {taken:,} lines taken from all over the file" if step > 1 else ""
+    print("\nThe most common shapes of lines{part}, by an example of each:")
     for s, v in shapes.sorted(by: -it.n, key).first(8) { print("  {v.like}") }
     print("\nflow l in lines(\"{path}\") \{ .. }   or   flow r in scan(\"{path}\", \"\{name} \{n:int} ..\") \{ .. }")
 }

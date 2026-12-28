@@ -628,6 +628,11 @@ fn look() {
     std::fs::write(format!("{}/b.log", d), "10:01 start, a\n10:02 stop\n").unwrap();
     let (_, o, _) = sangam(&["look", &format!("{}/b.log", d)]);
     assert!(o.contains("2 lines") && o.contains("10:02 stop"), "{}", o);
+    // Long text: every line is counted, the shapes come from some of them, and it says so.
+    std::fs::write(format!("{}/c.log", d), (0..600_000).map(|i| match i % 3 { 0 => format!("commit {:040x}\n", i * 7919 + 99), 1 => format!("Date: 2026-01-{:02}\n", i % 28 + 1), _ => "\n".into() }).collect::<String>()).unwrap();
+    let (_, o, _) = sangam(&["look", &format!("{}/c.log", d)]);
+    let end = o.split("The most common shapes of lines, in ").nth(1).unwrap_or_default();
+    assert!(o.contains("600000 lines, 200000 blank") && end.contains(" lines taken from all over the file") && end.matches("commit 0").count() == 1 && end.matches("Date: ").count() == 1, "{}", o);
     let _ = std::fs::remove_dir_all(&d);
 }
 

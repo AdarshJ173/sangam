@@ -13,8 +13,7 @@ pub fn program(path: &str) -> Result<String, String> {
     let start = b.iter().position(|c| *c > b' ').unwrap_or(b.len());
     let first = String::from_utf8_lossy(&b[start..][..b[start..].iter().position(|c| *c == b'\n').unwrap_or(b.len() - start)]).trim_end().to_string();
     let json = include_str!("../tools/look_json.sgm");
-    if matches!(first.as_bytes().first(), Some(b'{' | b'[')) {
-        let one = crate::rt::json::parts(first.as_bytes(), &mut |_, _| {}).is_ok();
+    if let Some(one) = json_line(&first) {
         let more = b.len() > start + first.len() + 2;
         if one && first.starts_with('{') || one && more && b[start + first.len()..].iter().any(|c| *c > b' ') {
             return Ok(json.into());
@@ -34,9 +33,39 @@ pub fn program(path: &str) -> Result<String, String> {
         v.len() > 1 && v[..v.len() - 1].iter().all(|l| l.is_empty() || scan::split_csv(l.trim_end_matches('\r'), s).len() == n)
     };
     match sep {
-        Some(s) if matches!(ending.as_str(), "csv" | "tsv") || same(s) => Ok(table(&names)),
+        Some(s) if matches!(ending.as_str(), "csv" | "tsv") || !first.starts_with('[') && same(s) => Ok(table(&names)),
         None if ending == "csv" => Ok(table(&[first])),
         _ => Ok(include_str!("../tools/look_text.sgm").into()),
+    }
+}
+
+/// Is this line a whole JSON value (true), the beginning of one (false), or something else, as in a log
+/// whose lines start with `[INFO]` or `[2026-12-01 10:00:00]`?
+fn json_line(l: &str) -> Option<bool> {
+    let b = l.as_bytes();
+    if !matches!(b.first(), Some(b'{' | b'[')) {
+        return None;
+    }
+    let mut known = true;
+    let r = crate::rt::json::parts(b, &mut |_, v| {
+        let plain = !matches!(v.first(), Some(b'"' | b'{' | b'['));
+        known &= !plain || matches!(v, b"true" | b"false" | b"null") || matches!(v[0], b'-' | b'0'..=b'9') && std::str::from_utf8(v).is_ok_and(|v| v.parse::<f64>().is_ok());
+    });
+    match r {
+        _ if !known => None,
+        Ok(()) => Some(true),
+        // It goes on behind this line, perhaps in the middle of a value.
+        Err(at) if at >= b.len() || matches!(b[at], b'"' | b'{' | b'[') => Some(false),
+        Err(_) => None,
+    }
+}
+#[test]
+fn json_or_not() {
+    for (l, want) in [
+        ("{\"a\": 1}", Some(true)), ("[1, 2.5, null]", Some(true)), ("[", Some(false)), ("{\"a\": 1,", Some(false)), ("[{\"a\": [1, {", Some(false)), ("[{\"a\": 1}, ", Some(false)),
+        ("[INFO] started", None), ("[INFO]", None), ("[    0.000000] Linux version 6", None), ("[2026-12-01 10:00:00] [main] up", None), ("[12:00:01] {\"a\": 1}", None), ("{name} is here", None), ("plain", None), ("", None),
+    ] {
+        assert_eq!(json_line(l), want, "{}", l);
     }
 }
 
