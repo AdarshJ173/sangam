@@ -1,16 +1,16 @@
 #!/bin/bash
-# Stands in for `sangam` or `python3` in an agent's folder: runs the real one and records the call.
-# Named by what it is linked as. Needs AGENT_LOG and AGENT_REAL, which setup.sh writes into the link's folder.
+# Stands in for `sangam`, `python3` or `duckdb` in an agent's folder: runs the real one and records the call.
+# Named by what it is linked as. Reads AGENT_LOG and AGENT_REAL from the file `env` beside it.
+# Calls may overlap: each gets its own name from the clock.
 here=$(cd "$(dirname "$0")" && pwd); . "$here/env"
-n=$(printf %03d $(($(ls "$AGENT_LOG" | grep -c '\.call$') + 1)))
-L="$AGENT_LOG/$n"; : > "$L.call"
-printf '%q ' "$(basename "$0")" "$@" > "$L.call"; echo >> "$L.call"
-prog=
-for a in "$@"; do case "$a" in -) prog=1;; *.sgm|*.py) [ -f "$a" ] && cat "$a" >> "$L.src";; esac; done
-[ "$(basename "$0")" = python3 ] && [ $# = 0 ] && prog=1
-if [ "$prog" ] && [ ! -t 0 ]; then cat > "$L.src"; exec < "$L.src"; fi
-s=$(date +%s%N)
-"$AGENT_REAL" "$@" <&0 > "$L.out" 2> "$L.err"; c=$?
-echo "exit $c, $((($(date +%s%N) - s) / 1000000)) ms" >> "$L.call"
-cat "$L.out"; cat "$L.err" >&2
+s=$(date +%s%N); L="$AGENT_LOG/$s-$$"; me=$(basename "$0")
+printf '%q ' "$me" "$@" > "$L.cmd"; echo >> "$L.cmd"
+stdin=; for a in "$@"; do case "$a" in -|/dev/stdin) stdin=1;; *.sgm|*.py|*.sql) [ -f "$a" ] && cat "$a" >> "$L.src";; esac; done
+[ "$me" = python3 ] && [ $# = 0 ] && stdin=1
+[ "$me" = duckdb ] && ! printf '%s\n' "$@" | grep -qE '^-+(c|f|s|command|file)$' && stdin=1
+if [ "$stdin" ] && [ ! -t 0 ]; then cat > "$L.src"; exec < "$L.src"; fi
+b=$(date +%s%N)
+"$AGENT_REAL" "$@" > >(tee "$L.out") 2> >(tee "$L.err" >&2); c=$?
+{ cat "$L.cmd"; echo "exit $c, $((($(date +%s%N) - b) / 1000000)) ms"; } > "$L.call"; rm "$L.cmd"
+wait
 exit $c
