@@ -1,20 +1,16 @@
 // Hand-written parsing: remember where you are in `var`s and use an ordinary `for`.
-struct Def { name: str, line: int, args: int }
-
-fn main(path: str) reads path {
-    var class = "(module)"
-    var defs: {str: [Def]} = {}
-    for i, line in lines(path) {
-        let t = line.trim()
-        if t.starts_with("class ") { class = t.replace("class ", "").replace(":", "") }
-        if t.starts_with("def ") {
-            if line.starts_with("def ") { class = "(module)" }
-            let open = t.find("(")                // -1 when it isn't there
-            let args = t[open + 1..t.find(")")].split(",")
-            defs[class].push(Def { name: t[4..open], line: i + 1, args: args.len() })
-        }
+var class = "(module)"
+var defs = {}
+for i, line in lines("data/shop.py") {
+    let t = line.trim()
+    if t.starts_with("class ") { class = t.replace("class ", "").replace(":", "") }
+    if t.starts_with("def ") {
+        if line.starts_with("def ") { class = "(module)" }
+        let open = t.find("(")                    // -1 when it isn't there
+        let args = t[open + 1..t.find(")")].split(",")
+        defs[class].push({name: t[4..open], line: i + 1, args: args.len()})
     }
-    for c, ds in defs {                           // maps keep insertion order
-        for d in ds { print("{c}.{d.name} line {d.line}, {d.args} args") }
-    }
+}
+for c, ds in defs {                               // maps keep insertion order
+    for d in ds { print("{c}.{d.name} line {d.line}, {d.args} args") }
 }

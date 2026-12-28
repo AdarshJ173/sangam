@@ -1,28 +1,20 @@
 // JSON lines: several questions in one pass, which costs one read of the file.
-struct User { id: int }
-struct Event { ts: str, level: str, service: str, user: User, ms: float, error: str = "" }   // other keys are ignored
-struct Stat { n: int, errors: int, worst: float, ms: [float], users: {int: bool} }
-
-fn main(log: str) reads log {
-    var by: {str: Stat} = {}
-    var causes: {str: int} = {}
-    var hours: {str: int} = {}
-    flow e in json(log, Event) {
-        by[e.service].n += 1                      // a missing key starts at zero, empty or its default
-        by[e.service].worst max= e.ms
-        by[e.service].ms.push(e.ms)
-        by[e.service].users[e.user.id] |= true    // {K: bool} is the set
-        hours[e.ts[..13]] += 1
-        if e.level == "error" {
-            by[e.service].errors += 1
-            causes[e.error] += 1
-        }
+var by = {}                                       // types come from what goes in, records included
+var causes = {}
+var hours = {}
+flow e in json("data/app.jsonl", {ts, level, service, user: {id: int}, ms: float, error = ""}) {
+    by[e.service].n += 1                          // a missing key or field starts at zero or empty
+    by[e.service].worst max= e.ms
+    by[e.service].ms.push(e.ms)
+    by[e.service].users.add(e.user.id)            // a set
+    hours[e.ts.first(13)] += 1
+    if e.level == "error" {
+        by[e.service].errors += 1
+        causes[e.error] += 1
     }
-    for name in by.keys().sorted() {
-        let s = by[name]
-        let ms = s.ms.sorted()
-        print("{name}: {s.n} events, {100.0 * float(s.errors) / float(s.n):.1}% errors, median {ms[ms.len() / 2]:.1} ms, worst {s.worst:.1}, {s.users.len()} users")
-    }
-    for c in causes.keys().sorted(by: -causes[it], it).first(10) { print("{causes[c]} {c}") }
-    for h in hours.keys().sorted() { print("{h} {hours[h]}") }
 }
+for name, s in by.sorted() {                      // by key
+    print("{name}: {s.n} events, {100.0 * float(s.errors) / float(s.n):.1}% errors, median {s.ms.sorted()[s.ms.len() / 2]:.1} ms, worst {s.worst:.1}, {s.users.len()} users")
+}
+for c, n in causes.top(10) { print(n, c) }        // biggest first, ties by key
+for h, n in hours.sorted() { print(h, n) }

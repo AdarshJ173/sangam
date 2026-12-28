@@ -1,13 +1,9 @@
 // Search a whole tree. `files(pattern)` lists files in name order; `**` goes into directories, `*` stays in one.
-fn main(dir: str, word: str) reads dir {
-    var hits: {str: int} = {}
-    for path in files(dir + "/**/*.py") {
-        for i, line in lines(path) {              // `i` starts at 0 in each file
-            if line.contains(word) {
-                hits[path] += 1
-                print("{path}:{i + 1}: {line.trim().first(60)}")
-            }
-        }
+var hits = {}
+flow path in files("data/**/*.{py,rs}") {
+    for i, line in lines(path) {                  // `i` starts at 0 in each file
+        if line.contains("TODO") { hits[path].push("{i + 1}: {line.trim().first(60)}") }
     }
-    for p, n in hits { print("{n:>5}  {p}") }     // width 5, to the right; `{p:<30}` pads on the right
 }
+for p, found in hits { for f in found { print("{p}:{f}") } }
+for p, found in hits { print("{found.len():>5}  {p}") }                  // width 5, to the right; `{p:<30}` pads on the right

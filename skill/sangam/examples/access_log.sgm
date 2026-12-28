@@ -1,14 +1,12 @@
 // Plain text with a fixed shape: `scan` cuts fields out of each line. `{}` skips a piece. Lines that don't match are skipped and counted on standard error.
-fn main(log: str) reads log {
-    var status: {int: int} = {}
-    var bytes: {str: int} = {}
-    var failed: [str] = []
-    flow r in scan(log, "{ip} - - [{time}] \"{method} {path} {}\" {status:int} {bytes:int}") {
-        status[r.status] += 1
-        bytes[r.path] += r.bytes
-        if r.status >= 500 { failed.push("{r.time[12..17]} {r.ip} {r.method} {r.path}") }
-    }
-    for s in status.keys().sorted() { print("{s}: {status[s]}") }
-    for p in bytes.keys().sorted(by: -bytes[it]).first(2) { print("{bytes[p]} bytes {p}") }
-    for f in failed { print(f) }                  // `push` keeps the order of the file
+var status = {}
+var bytes = {}
+var failed = []
+flow r in scan("data/access.log", "{ip} - - [{time}] \"{method} {path} {}\" {status:int} {bytes:int}") {
+    status[r.status] += 1
+    bytes[r.path] += r.bytes
+    if r.status >= 500 { failed.push(r) }
 }
+for s, n in status.sorted() { print("{s}: {n}") }
+for p, n in bytes.top(2) { print("{n} bytes {p}") }
+for r in failed { print(r.time[12..17], r.ip, r.method, r.path) }        // `push` keeps the order of the file

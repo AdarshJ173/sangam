@@ -61,3 +61,11 @@ assert runs["a"].n == 3 and runs["b"] == {n: 4, first: "f", last: "b"} and log[2
 fn pair(x: int) -> Pair { return {a: x, b: "y"} }
 struct Pair { a: int, b: str = "" }
 assert pair(2).a == 2
+write("/tmp/sangam-u.log", "a 1\nb 2\nzzz\na 3\n")
+var rows = []
+var newest = {}
+flow r in scan("/tmp/sangam-u.log", "{k} {n:int}") {
+    rows.push(r)
+    newest[r.k] = r
+}
+assert rows.len() == 3 and rows[2].n == 3 and newest["a"].n == 3

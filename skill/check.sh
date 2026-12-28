@@ -12,15 +12,16 @@ one() {
     else echo "FAIL $name"; printf '%s\n' "$got" | diff "examples/$name.out" -; bad=1; fi
 }
 [ "$1" = --save ] && SAVE=1
-one json_logs data/app.jsonl
-one package_json data/package.json
-one log_dates data/access.log
+one json_logs
+one package_json
+one log_dates
 one csv_report data/orders.csv
-one access_log data/access.log
-one search_source data TODO
-one parse_text data/shop.py
-one convert data/app.jsonl /tmp/sangam-skill.csv
-one join_files data/names.txt data/app.jsonl
+one access_log
+one last_state
+one search_source
+one parse_text
+one convert
+one join_files
 "$S" test examples/tests.sgm || bad=1
 python3 ../build.py --check || bad=1
 exit $bad

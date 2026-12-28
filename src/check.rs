@@ -51,6 +51,7 @@ pub struct Checker<'a> {
     written: HashMap<u32, TyX>,
     loose: HashMap<VarId, usize>,
     shapes: Vec<(u32, String, Shape)>,
+    scans: Vec<Struct>,
     new: bool,
 }
 
@@ -141,12 +142,14 @@ fn field_name(e: &Expr) -> Option<Name> {
 }
 pub fn check(src: &str, p: Program) -> (Hir, Vec<Diag>) {
     let mut shapes: Vec<(u32, String, Shape)> = vec![];
+    let mut scans: Vec<Struct> = vec![];
     loop {
         let mut q = p.clone();
+        q.structs.extend(scans.iter().cloned());
         let mut c = Checker {
             src, types: Types::default(), struct_ids: HashMap::new(), sigs: vec![], fn_ids: HashMap::new(), consts: HashMap::new(), errs: vec![],
             vars: vec![], scopes: vec![], flows: vec![], looping: vec![], loops: 0, ret: VOID, cur: 0, calls: vec![], effects: vec![],
-            written: HashMap::new(), loose: HashMap::new(), shapes, new: false,
+            written: HashMap::new(), loose: HashMap::new(), shapes, scans, new: false,
         };
         for (i, (at, name, s)) in c.shapes.iter().enumerate().filter(|s| s.1 .2.known()) {
             let same = c.shapes[..i].iter().filter(|s| s.1 == *name).count();
@@ -166,6 +169,7 @@ pub fn check(src: &str, p: Program) -> (Hir, Vec<Diag>) {
             return (h, errs);
         }
         shapes = c.shapes;
+        scans = c.scans;
     }
 }
 
@@ -510,12 +514,23 @@ impl<'a> Checker<'a> {
         }
         Some(Shape::Rec(f))
     }
-    fn shape(&self, t: Ty) -> Option<Shape> {
+    fn shape(&mut self, t: Ty) -> Option<Shape> {
         Some(match self.types.get(t) {
             T::Void | T::Err => return None,
             T::Array(e) => Shape::List(Box::new(self.shape(e)?)),
             T::Map(k, v) => Shape::Map(Some(TyKind::Named(self.types.name(k))), Box::new(self.shape(v)?)),
-            _ => Shape::Is(TyKind::Named(self.types.name(t))),
+            k => {
+                let name = self.types.name(t);
+                if let (T::Struct(s), true) = (k, name.starts_with("scan(")) {
+                    // This struct comes up only where the pattern is; the variable needs it before that.
+                    if !self.scans.iter().any(|s| s.name.s == name) {
+                        let d = &self.types.structs[s as usize];
+                        let fields = d.fields.iter().map(|f| Param { name: Name { s: f.name.clone(), span: f.span }, mutable: false, ty: TyX { k: TyKind::Named(self.types.name(f.ty)), span: f.span }, default: None }).collect();
+                        self.scans.push(Struct { name: Name { s: name.clone(), span: d.span }, fields });
+                    }
+                }
+                Shape::Is(TyKind::Named(name))
+            }
         })
     }
 
@@ -1105,8 +1120,12 @@ impl<'a> Checker<'a> {
                     return Err(Diag::new("E023", a[1].e.span, "the pattern must be written out as a string").note(None, format!("usage: `{}`", usage)));
                 };
                 let (parts, fields) = self.pattern(raw, a[1].e.span)?;
-                let id = self.types.structs.len() as u32;
-                self.types.structs.push(StructDef { name: format!("scan#{}", id), fields, span: a[1].e.span });
+                let name = format!("scan({})", self.text(a[1].e.span));
+                let id = self.struct_ids.get(&name).copied().unwrap_or(self.types.structs.len() as u32);
+                if id as usize == self.types.structs.len() {
+                    self.types.structs.push(StructDef { name: name.clone(), fields, span: a[1].e.span });
+                    self.struct_ids.insert(name, id);
+                }
                 let rec = self.types.intern(T::Struct(id));
                 Ok(Some(Source { kind: SrcKind::Scan(parts), path, rec, skip: true }))
             }

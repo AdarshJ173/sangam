@@ -1,19 +1,15 @@
 // Patterns and times. `r"..."` keeps backslashes, and `r#"..."#` may hold quotes too. `captures` gives [whole, group 1, ...], or [] without a match.
-struct Seen { n: int, first: int = int_max, last: int = 0 }
-
-fn main(log: str) reads log {
-    var by: {str: Seen} = {}
-    var kinds: {str: int} = {}
-    flow line in lines(log) {
-        let m = line.captures(r#"^(\S+) .*\[([^\]]+)\] "(\w+) (\S+)"#)
-        if m.len() == 0 { continue }
-        let t = time(m[2])                        // seconds since 1970; knows ISO, log and mail formats
-        let key = "{format_time(t, "%Y-%m-%d")} {m[1]}"
-        by[key].n += 1
-        by[key].first min= t
-        by[key].last max= t
-        kinds["{m[3]} {m[4].replace_all(r"\d+", "N")}"] += 1
-    }
-    for k in by.keys().sorted() { print("{k}: {by[k].n} requests in {by[k].last - by[k].first} s") }
-    for k in kinds.keys().sorted(by: -kinds[it], it) { print("{kinds[k]:>4}  {k}") }
+var by = {}
+var kinds = {}
+flow line in lines("data/access.log") {
+    let m = line.captures(r#"^(\S+) .*\[([^\]]+)\] "(\w+) (\S+)"#)
+    if m.len() == 0 { continue }
+    let t = time(m[2])                            // seconds since 1970; knows ISO, log and mail formats
+    let key = "{format_time(t, "%Y-%m-%d")} {m[1]}"
+    by[key].n += 1
+    by[key].first min= t
+    by[key].last max= t
+    kinds["{m[3]} {m[4].replace_all(r"\d+", "N")}"] += 1
 }
+for k, v in by.sorted() { print("{k}: {v.n} requests in {v.last - v.first} s") }
+for k, n in kinds.top(20) { print("{n:>4}  {k}") }
