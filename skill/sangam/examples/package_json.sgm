@@ -1,6 +1,6 @@
 // A whole JSON document: one object or an array, indented or not. `{str: str}` holds keys you can't name.
-for p in json("data/package.json", {name, dependencies: {str: str} = {}, dev_dependencies: {str: str} = {}}) {
-    print("{p.name}: {p.dependencies.len()} dependencies")
+for p in json("data/package.json", {name, dependencies: {str: str} = {}, devDependencies: {str: str} = {}}) {
+    print("{p.name}: {p.dependencies.len()} dependencies and {p.devDependencies.len()} for development")
     for name, v in p.dependencies.sorted() {
         if !v.starts_with("^") and !v.starts_with("~") { print("pinned", name, v) }
     }

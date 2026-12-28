@@ -1,4 +1,4 @@
-shop: 3 dependencies
+shop: 3 dependencies and 1 for development
 pinned debug 2.6.9
 pinned qs 6.13.0
 inline a,b
