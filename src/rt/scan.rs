@@ -135,6 +135,8 @@ pub struct Scanner {
     rec: Ty,
 }
 
+const CUT: &str = "this record isn't finished on its line";
+
 /// A chunk ended inside a quoted CSV field, so what follows was read from the wrong place.
 pub const RECUT: &str = "\0recut";
 
@@ -203,33 +205,37 @@ impl Scanner {
                 match self.plan {
                     Plan::Json(_, skip) => {
                         let start = self.p;
-                        match self.json.object(0, self.p, self.end, self.out, a) {
-                            Ok(q) => {
+                        let r = match self.json.object(0, start, self.end, self.out, a) {
+                            Ok(q) if self.doc => {
                                 self.p = q;
-                                if q < self.end && *q != b'\n' && !self.doc {
-                                    let r = q;
-                                    let mut q = q;
-                                    while q < self.end && *q <= b' ' && *q != b'\n' {
-                                        q = q.add(1);
-                                    }
-                                    if q < self.end && *q != b'\n' {
-                                        if *skip {
-                                            self.step_over(start);
-                                            continue;
-                                        }
-                                        return Err(("each line should hold one JSON object, and something follows this one".into(), r));
-                                    }
-                                }
                                 return Ok(true);
                             }
-                            Err(b) => {
-                                if *skip && !self.doc {
-                                    self.step_over(start);
-                                    continue;
+                            Ok(q) => {
+                                // A line that was cut short must not take the next one with it.
+                                let nl = find1(start, q, b'\n');
+                                let mut e = q;
+                                while e < self.end && *e <= b' ' && *e != b'\n' {
+                                    e = e.add(1);
                                 }
-                                return Err((b.what, b.at));
+                                if nl < q {
+                                    (CUT.to_string(), nl)
+                                } else if e < self.end && *e != b'\n' {
+                                    ("each line should hold one JSON object, and something follows this one".into(), e)
+                                } else {
+                                    self.p = e;
+                                    return Ok(true);
+                                }
                             }
+                            Err(b) => {
+                                let nl = find1(start, self.end, b'\n');
+                                if !self.doc && b.at > nl { (CUT.to_string(), nl) } else { (b.what, b.at) }
+                            }
+                        };
+                        if !*skip || self.doc {
+                            return Err(r);
                         }
+                        self.step_over(start);
+                        continue;
                     }
                     Plan::Lines(need) => {
                         let mut from = self.p;

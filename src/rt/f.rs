@@ -448,7 +448,7 @@ pub unsafe extern "C" fn rt_src_next(c: C, sc: *mut Scanner) -> i64 {
     match (*sc).next(&mut (*c).arena) {
         Ok(b) => {
             (*sc).at += 1;
-            if !b && !(*c).worker && (*sc).skipped > 0 && !(*c).scanners.is_empty() {
+            if !b && !(*c).worker && (*sc).skipped > 0 && (*c).scanners.iter().any(|s| std::ptr::eq(&**s, sc)) {
                 let (n, f) = (std::mem::take(&mut (*sc).skipped), (*sc).first_skipped as usize);
                 super::flow::report_skipped(&mut *c, n, f);
             }

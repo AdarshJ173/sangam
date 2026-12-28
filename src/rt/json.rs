@@ -258,14 +258,19 @@ pub unsafe fn layout(s: &[u8], split: Option<&dyn Fn(usize) -> usize>) -> R<Layo
     if *p != b'{' {
         return Ok(l);
     }
-    let Some(split) = split else { return Ok(l) };
     let line = find1(p, end, b'\n');
+    // A first line that was cut short, in a file with one record on each line.
+    let second = skip(line);
+    if second < end && s[off(second)..].starts_with(b"{\"") {
+        return Ok(l);
+    }
     // Most logs: the first line ends the first value.
     match skip_nested(p, end) {
         Ok(q) if q > line => {}
         _ => return Ok(l),
     }
     l.doc = true;
+    let Some(split) = split else { return Ok(l) };
     let mut next = split(l.lo);
     while p < end && *p == b'{' {
         if off(p) >= next {

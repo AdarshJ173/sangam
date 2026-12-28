@@ -78,3 +78,16 @@ test "a str field takes any value as it is written" {
     assert v[0].id == "12.50" and v[0].tags == "[1, \"a\"]" and v[1].id == "x" and v[1].tags == "none"
     assert v[2].id == "true" and from_json(v[2].tags, {str: int})["k"] == 1
 }
+test "a broken line doesn't take the next one with it" {
+    for bad in ["\{\"a\": 1, \"tags\": [\"", "\{\"a\": 1, \"by\": \{", "\{\"a\": 1,", "\{\"a\": \"", "\{"] {
+        let good = "\{\"a\": 1, \"tags\": [\"x\"], \"by\": \{\"y\": 1\}\}\n"
+        for text in [good + bad + "\n" + good, bad + "\n" + good + good, good + good + bad] {
+            write("/tmp/sangam-j6.json", text)
+            var n = 0
+            flow r in json("/tmp/sangam-j6.json", R, skip: true) { n += r.a }
+            var m = 0
+            for r in json("/tmp/sangam-j6.json", R, skip: true) { m += r.a }
+            assert n == 2 and m == 2
+        }
+    }
+}
