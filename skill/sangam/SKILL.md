@@ -315,5 +315,6 @@ use `for`. Every `flow` above works with `for` too.
   where its text says: `write("out/{region}.csv", text)` allows any `out/*.csv`.
 - Functions: `print eprint len abs min max sqrt floor ceil round exp ln log2 log10 sin cos tan atan2 pow
   hash to_json fail`. `json_parts(text)` gives any JSON object's fields, or an array's elements, as JSON text by name. `print(a, b)` puts a space between values.
-- `struct P { x: int, y: float = 0.0 }`, made with `P { x: 1 }`. Assigning or passing copies. A
+- `struct P { x: int, y: float = 0.0 }`, made with `P { x: 1 }`. Assigning or passing copies,
+  so after `var g = groups[k]` a `g.push(x)` changes only the copy: write `groups[k].push(x)`. A
   parameter is changed only with `mut`, written at both ends: `fn f(mut xs: [int])`, `f(mut xs)`.

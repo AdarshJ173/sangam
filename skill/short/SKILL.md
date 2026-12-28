@@ -14,7 +14,9 @@ Write the Python you would write, indentation and all. It compiles in a millisec
 3. **`by = {}` gets its type from what goes in**: `by[k] += 1`, `by[k].n += 1`, `by[k].append(x)`, `by[k].add(x)`, `by[a][b] += 1`,
    `by[a, b] += 1`. A missing key or field starts at zero or empty; one that no
    `min=` or `max=` reached stops the program when read: `s.get("fastest", 0)`.
-4. No classes, no `None`, no modules but `re` and `math`, no `lambda` outside `key=`.
+4. **`b = a` copies** arrays, maps and records, and so does `g = groups[k]`: `g.append(x)` then changes only the copy.
+   Write `groups[k].append(x)`. A function changes its argument only with `mut` at both ends: `def f(mut xs: [int])`, `f(mut xs)`.
+5. No classes, no `None`, no modules but `re` and `math`, no `lambda` outside `key=`.
 
 ```sh
 sangam look app.jsonl            # start here: reads the whole file, shows fields, types, gaps, values and the loop to use
