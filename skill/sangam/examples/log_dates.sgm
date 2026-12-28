@@ -1,0 +1,35 @@
+// No dates and no regular expressions: turn a time into a number you can sort and subtract.
+fn seconds(t: str) -> int {                       // 01/Dec/2026:10:05:00, right for any two days of one month
+    let hms = [int(x) for x in t[12..20].split(":")]
+    return int(t[0..2]) * 86400 + hms[0] * 3600 + hms[1] * 60 + hms[2]
+}
+fn day(t: str) -> str {                           // 2026-12-01 sorts as text
+    let m = "JanFebMarAprMayJunJulAugSepOctNovDec".find(t[3..6]) / 3 + 1
+    return "{t[7..11]}-{str(100 + m).last(2)}-{t[0..2]}"
+}
+fn digits_to_n(s: str) -> str {                   // /api/items/17 -> /api/items/N
+    var out = ""
+    var last = false
+    for i in 0..s.len() {
+        let digit = s.byte(i) >= 48 and s.byte(i) <= 57
+        if digit and !last { out += "N" }
+        if !digit { out += s[i..i + 1] }
+        last = digit
+    }
+    return out
+}
+
+struct Seen { n: int, first: int = int_max, last: int = 0 }
+
+fn main(log: str) reads log {
+    var by: {str: Seen} = {}
+    var kinds: {str: int} = {}
+    flow r in scan(log, "{ip} - - [{time}] \"{} {path} {}\" {}") {
+        by["{day(r.time)} {r.ip}"].n += 1
+        by["{day(r.time)} {r.ip}"].first min= seconds(r.time)
+        by["{day(r.time)} {r.ip}"].last max= seconds(r.time)
+        kinds[digits_to_n(r.path)] += 1
+    }
+    for k in by.keys().sorted() { print("{k}: {by[k].n} requests in {by[k].last - by[k].first} s") }
+    for k in kinds.keys().sorted(by: -kinds[it], it) { print("{kinds[k]:>4}  {k}") }
+}

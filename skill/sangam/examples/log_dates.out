@@ -1,0 +1,9 @@
+2026-12-01 10.0.0.1: 6 requests in 2040 s
+2026-12-01 10.0.0.2: 4 requests in 900 s
+2026-12-01 10.0.0.3: 19 requests in 2160 s
+2026-12-01 10.0.0.4: 4 requests in 1440 s
+2026-12-01 10.0.0.5: 7 requests in 2100 s
+  16  /login
+  13  /
+  11  /api/items
+exit 0
