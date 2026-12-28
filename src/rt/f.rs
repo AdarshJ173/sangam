@@ -1013,7 +1013,11 @@ pub unsafe extern "C" fn rt_builtin(c: C, b: i64, ty: Ty, a: *const i64, o: *mut
         }
         Bi::FormatTime => {
             let ms = (*a).saturating_mul(*a.add(3));
-            out_str!(super::time::format(ms, &String::from_utf8_lossy(str_of(a.add(1)))))
+            let mut v = std::mem::take(&mut c.text);
+            v.clear();
+            super::time::format(ms, str_of(a.add(1)), &mut v);
+            out_str!(&v[..]);
+            c.text = v;
         }
         Bi::Now => {
             let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64);

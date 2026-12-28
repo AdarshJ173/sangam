@@ -60,8 +60,13 @@ pub fn parse(s: &[u8], f: &str) -> Option<i64> {
     let (mut h, mut mi, mut sec, mut ms, mut off) = (0, 0, 0, 0, 0);
     let (mut pm, mut epoch, mut yday) = (None, None, None);
     let mut i = 0;
-    let f = f.replace("%T", "%H:%M:%S").replace("%F", "%Y-%m-%d").replace("%D", "%m/%d/%y").replace("%R", "%H:%M");
-    let f = f.as_bytes();
+    let long;
+    let f = if f.as_bytes().windows(2).any(|w| w[0] == b'%' && matches!(w[1], b'T' | b'F' | b'D' | b'R')) {
+        long = f.replace("%T", "%H:%M:%S").replace("%F", "%Y-%m-%d").replace("%D", "%m/%d/%y").replace("%R", "%H:%M");
+        long.as_bytes()
+    } else {
+        f.as_bytes()
+    };
     let mut k = 0;
     let num = |i: &mut usize, most: usize| -> Option<i64> {
         let n = s[*i..].iter().take(most).take_while(|b| b.is_ascii_digit()).count();
@@ -192,8 +197,67 @@ pub fn parse(s: &[u8], f: &str) -> Option<i64> {
     Some((((z * 24 + h) * 60 + mi - off) * 60 + sec) * 1000 + ms)
 }
 
+/// The two kinds that fill most logs, `2026-12-01T07:00:00Z` and `01/Dec/2026:07:00:00 +0000`, without
+/// going through a format. None for anything a little different.
+#[inline(always)]
+fn quick(s: &[u8]) -> Option<i64> {
+    if s.len() < 19 {
+        return None;
+    }
+    let mut bad = 0u8;
+    let mut n2 = |i: usize| {
+        let (a, b) = (s[i].wrapping_sub(b'0'), s[i + 1].wrapping_sub(b'0'));
+        bad |= (a > 9) as u8 | (b > 9) as u8;
+        a as i64 * 10 + b as i64
+    };
+    let (y, m, d, t, z);
+    if s[4] == b'-' {
+        if s[7] != b'-' || !matches!(s[10], b'T' | b' ') || s[13] != b':' || s[16] != b':' {
+            return None;
+        }
+        (y, m, d) = (n2(0) * 100 + n2(2), n2(5), n2(8));
+        t = (n2(11), n2(14), n2(17));
+        z = &s[19..];
+    } else if s.len() == 26 && s[2] == b'/' && s[6] == b'/' && s[11] == b':' && s[14] == b':' && s[17] == b':' && s[20] == b' ' {
+        m = MONTHS.iter().position(|x| x.as_bytes()[..3] == s[3..6])? as i64 + 1;
+        (y, d) = (n2(7) * 100 + n2(9), n2(0));
+        t = (n2(12), n2(15), n2(18));
+        z = &s[21..];
+    } else {
+        return None;
+    }
+    let (mut ms, mut off, mut z) = (0, 0, z);
+    if let ([b'.', a, b, c, rest @ ..], b'-') = (z, s[4]) {
+        let v = [a, b, c].map(|c| c.wrapping_sub(b'0'));
+        bad |= v.iter().any(|v| *v > 9) as u8;
+        ms = v[0] as i64 * 100 + v[1] as i64 * 10 + v[2] as i64;
+        z = &rest[rest.iter().take_while(|c| c.is_ascii_digit()).count()..];
+    }
+    match z {
+        [] | b"Z" => {}
+        [sign @ (b'+' | b'-'), a, b, rest @ ..] => {
+            let (c, e) = match rest { [b':', c, e] | [c, e] => (c, e), _ => return None };
+            let v = [a, b, c, e].map(|c| c.wrapping_sub(b'0'));
+            bad |= v.iter().any(|v| *v > 9) as u8;
+            off = (v[0] as i64 * 10 + v[1] as i64) * 60 + v[2] as i64 * 10 + v[3] as i64;
+            if *sign == b'-' {
+                off = -off;
+            }
+        }
+        _ => return None,
+    }
+    let (h, mi, sec) = t;
+    if bad != 0 || !(1..=12).contains(&m) || d < 1 || d > month_days(if y == 1970 { 1972 } else { y }, m) || h > 24 || mi > 59 || sec > 60 {
+        return None;
+    }
+    Some((((days(y, m, d) * 24 + h) * 60 + mi - off) * 60 + sec) * 1000 + ms)
+}
+
 pub fn guess(s: &[u8], last: &mut usize) -> Option<i64> {
     let s = s.trim_ascii();
+    if let Some(t) = quick(s) {
+        return Some(t);
+    }
     let s = if s.first() == Some(&b'[') && s.last() == Some(&b']') { &s[1..s.len() - 1] } else { s };
     if let Some(t) = parse(s, COMMON[*last]) {
         return Some(t);
@@ -203,47 +267,123 @@ pub fn guess(s: &[u8], last: &mut usize) -> Option<i64> {
     parse(s, COMMON[i])
 }
 
-pub fn format(ms: i64, f: &str) -> String {
-    use std::fmt::Write;
+fn digits(o: &mut Vec<u8>, v: i64, n: usize) {
+    if v < 0 || v >= [0, 10, 100, 1000, 10_000][n] {
+        use std::io::Write;
+        let _ = write!(o, "{:0n$}", v);
+        return;
+    }
+    let v = v as u32;
+    if n == 4 {
+        o.extend([(v / 1000) as u8 + b'0', (v / 100 % 10) as u8 + b'0']);
+    } else if n == 3 {
+        o.push((v / 100) as u8 + b'0');
+    }
+    o.extend([(v / 10 % 10) as u8 + b'0', (v % 10) as u8 + b'0']);
+}
+
+/// Appends a time in format `f` to `o`.
+pub fn format(ms: i64, f: &[u8], o: &mut Vec<u8>) {
     let t = ms.div_euclid(1000);
     let (z, s) = (t.div_euclid(86_400), t.rem_euclid(86_400));
     let (y, m, d) = date(z);
     let (h, mi, sec) = (s / 3600, s / 60 % 60, s % 60);
     let wd = (z + 4).rem_euclid(7) as usize;
-    let mut o = String::new();
-    let mut it = f.chars();
+    let mut it = f.iter().copied();
     while let Some(c) = it.next() {
-        if c != '%' {
+        if c != b'%' {
             o.push(c);
             continue;
         }
-        let c = it.next().unwrap_or('%');
-        let _ = match c {
-            'Y' => write!(o, "{:04}", y),
-            'y' => write!(o, "{:02}", y.rem_euclid(100)),
-            'm' => write!(o, "{:02}", m),
-            'd' => write!(o, "{:02}", d),
-            'e' => write!(o, "{:2}", d),
-            'H' => write!(o, "{:02}", h),
-            'I' => write!(o, "{:02}", (h + 11) % 12 + 1),
-            'M' => write!(o, "{:02}", mi),
-            'S' => write!(o, "{:02}", sec),
-            'f' => write!(o, "{:03}", ms.rem_euclid(1000)),
-            'p' => write!(o, "{}", if h < 12 { "AM" } else { "PM" }),
-            'z' => write!(o, "+0000"),
-            'Z' => write!(o, "UTC"),
-            'b' | 'h' => write!(o, "{}", &MONTHS[m as usize - 1][..3]),
-            'B' => write!(o, "{}", MONTHS[m as usize - 1]),
-            'a' => write!(o, "{}", &DAYS[wd][..3]),
-            'A' => write!(o, "{}", DAYS[wd]),
-            'j' => write!(o, "{:03}", z - days(y, 1, 1) + 1),
-            's' => write!(o, "{}", t),
-            'T' => write!(o, "{:02}:{:02}:{:02}", h, mi, sec),
-            'R' => write!(o, "{:02}:{:02}", h, mi),
-            'F' => write!(o, "{:04}-{:02}-{:02}", y, m, d),
-            'D' => write!(o, "{:02}/{:02}/{:02}", m, d, y.rem_euclid(100)),
-            c => write!(o, "{}", c),
+        let c = it.next().unwrap_or(b'%');
+        let mut list = |v: [i64; 3], sep: u8| {
+            for (i, v) in v.into_iter().enumerate() {
+                if i > 0 {
+                    o.push(sep);
+                }
+                digits(o, v, 2);
+            }
         };
+        match c {
+            b'Y' => digits(o, y, 4),
+            b'y' => digits(o, y.rem_euclid(100), 2),
+            b'm' => digits(o, m, 2),
+            b'd' => digits(o, d, 2),
+            b'e' => {
+                o.push(if d < 10 { b' ' } else { b'0' + (d / 10) as u8 });
+                o.push(b'0' + (d % 10) as u8);
+            }
+            b'H' => digits(o, h, 2),
+            b'I' => digits(o, (h + 11) % 12 + 1, 2),
+            b'M' => digits(o, mi, 2),
+            b'S' => digits(o, sec, 2),
+            b'f' => digits(o, ms.rem_euclid(1000), 3),
+            b'p' => o.extend(if h < 12 { b"AM" } else { b"PM" }),
+            b'z' => o.extend(b"+0000"),
+            b'Z' => o.extend(b"UTC"),
+            b'b' | b'h' => o.extend(&MONTHS[m as usize - 1].as_bytes()[..3]),
+            b'B' => o.extend(MONTHS[m as usize - 1].as_bytes()),
+            b'a' => o.extend(&DAYS[wd].as_bytes()[..3]),
+            b'A' => o.extend(DAYS[wd].as_bytes()),
+            b'j' => digits(o, z - days(y, 1, 1) + 1, 3),
+            b's' => o.extend(t.to_string().as_bytes()),
+            b'T' => list([h, mi, sec], b':'),
+            b'R' => {
+                digits(o, h, 2);
+                o.push(b':');
+                digits(o, mi, 2);
+            }
+            b'F' => {
+                digits(o, y, 4);
+                o.push(b'-');
+                digits(o, m, 2);
+                o.push(b'-');
+                digits(o, d, 2);
+            }
+            b'D' => list([m, d, y.rem_euclid(100)], b'/'),
+            c => o.push(c),
+        }
     }
-    o
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn quick_agrees_with_the_formats() {
+        let mut x = 88172645463325252u64;
+        let mut r = |n: u64| {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            x % n
+        };
+        let mut hits = 0;
+        for i in 0..200_000 {
+            let ms = r(8_000_000_000_000) as i64 - 3_000_000_000_000;
+            let mut v = vec![];
+            let f: &[u8] = [&b"%Y-%m-%dT%H:%M:%S"[..], b"%Y-%m-%d %H:%M:%S.%f", b"%d/%b/%Y:%H:%M:%S ", b"%FT%T.%f12"][r(4) as usize];
+            format(ms, f, &mut v);
+            v.extend([&b""[..], b"Z", b"+0530", b"-07:00", b" +01:00", b"+05", b"UTC", b" "][r(8) as usize]);
+            if i % 2 == 0 {
+                let k = r(v.len() as u64) as usize;
+                v[k] = b"0123456789:-/ .+ZTx"[r(19) as usize];
+            }
+            if let Some(t) = quick(&v) {
+                hits += 1;
+                assert_eq!(Some(t), COMMON.iter().find_map(|f| parse(&v, f)), "{}", String::from_utf8_lossy(&v));
+            }
+        }
+        assert!(hits > 50_000, "{}", hits);
+    }
+    #[test]
+    fn numbers_are_padded() {
+        let mut v = vec![];
+        format(-62_135_596_800_000 - 86_400_000 * 366 * 3, b"%Y|%y|%j|%e|%f|%D %R|%I%p|100%%|\xC3\xA9%q", &mut v);
+        assert_eq!(String::from_utf8_lossy(&v), "-003|97|364|30|000|12/30/97 00:00|12AM|100%|éq");
+        v.clear();
+        format(1_798_452_005_007, b"%A %B %d %b %a %s %z %Z %T", &mut v);
+        assert_eq!(String::from_utf8_lossy(&v), "Monday December 28 Dec Mon 1798452005 +0000 UTC 10:00:05");
+    }
 }
