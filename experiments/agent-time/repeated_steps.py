@@ -15,7 +15,7 @@ for l in open(sys.argv[1]):
     elif c.get("scripts") and c.get("t1"):
         runs[c["run"]].append(c)
 n = same = lead_n = lead_load = 0
-total = reload_ = lead_floor = 0.0
+any_n, total, reload_, lead_floor, any_floor = 0, 0.0, 0.0, 0.0, 0.0
 for cs in runs.values():
     seen, leads, loads = set(), {}, []
     for c in sorted(cs, key=lambda c: c["i"]):
@@ -28,6 +28,9 @@ for cs in runs.values():
         same += sum(s in seen for s in st)
         total += d
         k = next((k for k in range(len(st), 0, -1) if tuple(st[:k]) in leads), 0)
+        if k:
+            any_floor += min(d, leads[tuple(st[:k])])
+            any_n += 1
         if k and any(LOAD.search(s) for s in st[:k]):
             lead_load += 1
             lead_floor += min(d, leads[tuple(st[:k])])  # can't have cost more than either script
@@ -45,3 +48,4 @@ print(f"statements already in an earlier script of the run: {100 * same / n:.0f}
 print(f"scripts that open with the same steps as an earlier one, loading data included: {lead_load} ({100 * lead_load / lead_n:.0f}%); "
       f"those steps took at most {lead_floor / 3600:.2f} h = {100 * lead_floor / w:.1f}% of scripts plus model")
 print(f"loading again, priced at the run's quickest loading script: {reload_ / 3600:.2f} h = {100 * reload_ / w:.1f}%")
+print(f"the same without asking that data was loaded: {any_n} scripts ({100 * any_n / lead_n:.0f}%), at most {any_floor / 3600:.2f} h = {100 * any_floor / w:.1f}%")
