@@ -2,7 +2,9 @@
 
 Measured on 4 cores of a virtual machine (Intel(R) Xeon(R) Processor @ 2.30GHz). Each job names the compiler commit it ran with.
 All tools ran on that machine, with the same input, and printed the same answer unless it says otherwise. Times are medians in milliseconds, with the fastest and slowest run in brackets.
-"Answer after an edit" is what someone waits for after changing the program: building it again, where the language needs that, and running it. "Run" leaves building out.
+"Answer after an edit" is what someone waits for after changing the program: building it again, where the language needs that, and running it. "First run" leaves building out.
+Before an edit every program has run once. Sangam keeps results and fields from that run on disk and uses them again; no other tool here keeps anything. Its first run starts with nothing kept, compiling included.
+The input is in memory already, except in the column that says otherwise.
 Peak memory counts the parts of a file that a tool maps into memory, so tools that map files (Sangam, Rust, Go, Blood) look larger than tools that read them.
 `run.py` has the details. Losses and failures stay in.
 
@@ -10,9 +12,9 @@ Peak memory counts the parts of a file that a tool maps into memory, so tools th
 
 ## Where Sangam stands
 
-Against the fastest other tool that starts from the raw file, on each job. Level means that some of either's runs overlap and the medians are within a quarter.
+Against the fastest other tool that starts from the raw file, on each job. Level means that some of either's runs overlap and the medians are within a quarter. "After an edit" is Sangam's best case: it still has what the first run of the program left on disk. The last column is without that.
 
-| Job | Data | Answer after an edit | Run time only |
+| Job | Data | Answer after an edit | First run, building left out |
 |---|---|---|---|
 | Yanked versions by crate, 936 MB of JSON lines | real | wins, 2.7x faster than DuckDB | wins, 1.4x faster than Blood |
 | Cases by place, 98 MB CSV with 67 columns | real | wins, 14.1x faster than DuckDB | level with Blood, 18 against 17 ms |
@@ -25,7 +27,7 @@ Against the fastest other tool that starts from the raw file, on each job. Level
 
 Compiler `484e065`, 2026-12-28 13:50 UTC.
 
-| Tool | Answer after an edit | … of the report only | Run | First build | Rebuild | CPU s | Peak MB |
+| Tool | Answer after an edit | … of the report only | First run | First build | Rebuild | CPU s | Peak MB |
 |---|--:|--:|--:|--:|--:|--:|--:|
 | DuckDB, loaded first | 80.0 | 80.4 | 72.9 (72.5–85.6) |  |  | 0.09 | 56 |
 | **Sangam** | 147 | 35.1 | 179 (154–193) |  |  | 0.58 | 923 |
@@ -49,7 +51,7 @@ Loading the file into DuckDB first took 3,626 ms and 9.3 CPU s, and the database
 
 Compiler `484e065`, 2026-12-28 13:50 UTC.
 
-| Tool | Answer after an edit | … of the report only | Run | First build | Rebuild | CPU s | Peak MB |
+| Tool | Answer after an edit | … of the report only | First run | First build | Rebuild | CPU s | Peak MB |
 |---|--:|--:|--:|--:|--:|--:|--:|
 | **Sangam** | 14.4 | 15.0 | 18.5 (17.0–29.0) |  |  | 0.06 | 98 |
 | DuckDB, loaded first | 66.8 | 67.3 | 66.1 (65.7–71.9) |  |  | 0.08 | 45 |
@@ -74,7 +76,7 @@ Loading the file into DuckDB first took 1,238 ms and 2.0 CPU s, and the database
 
 Compiler `484e065`, 2026-12-28 13:50 UTC.
 
-| Tool | Answer after an edit | … of the report only | Run | First build | Rebuild | CPU s | Peak MB |
+| Tool | Answer after an edit | … of the report only | First run | First build | Rebuild | CPU s | Peak MB |
 |---|--:|--:|--:|--:|--:|--:|--:|
 | **Sangam** | 3.3 | 3.5 | 4.1 (3.8–5.1) |  |  | 0.00 | ≤ 35 |
 | mawk | 13.5 | 12.8 | 13.9 (13.3–18.4) |  |  | 0.01 | ≤ 35 |
@@ -94,7 +96,7 @@ Sangam, run again unchanged: 3.4 (3.3–4.3) ms. The program and then five edits
 
 Compiler `484e065`, 2026-12-28 13:50 UTC.
 
-| Tool | Answer after an edit | … of the report only | Run | First build | Rebuild | CPU s | Peak MB |
+| Tool | Answer after an edit | … of the report only | First run | First build | Rebuild | CPU s | Peak MB |
 |---|--:|--:|--:|--:|--:|--:|--:|
 | **Sangam** | 243 | 221 | 247 (224–262) |  |  | 0.89 | 58 |
 | ripgrep | 269 | 261 | 265 (250–305) |  |  | 1.03 | ≤ 35 |
@@ -124,8 +126,8 @@ Seconds until the last answer, and in brackets the processor seconds of all proc
 | Polars | 0.23 (0.3) | 0.45 (1.6) | 1.79 (7.1) | 7.59 (30.1) |
 | DuckDB | 0.20 (0.5) | 0.56 (2.1) | 1.97 (7.9) | 8.40 (33.4) |
 | Python | 2.13 (2.1) | 3.42 (12.4) | 13.39 (53.4) | 49.48 (197.6) |
-| Blood | 1.86 (3.0) | 3.62 (13.9) | 17.20 (68.4) |  |
 | Blood, dev build | 1.09 (1.8) | 1.93 (7.3) | 9.03 (35.6) |  |
+| Blood | 1.86 (3.0) | 3.62 (13.9) | 17.20 (68.4) |  |
 
 ### Each process counts a different word in the Linux kernel source, all 4 cores
 

@@ -39,15 +39,16 @@ def job_table(job, j):
     out = [f"### {TITLES[job]}", "", f"Compiler `{j['compiler']}`, {j['when'][:16].replace('T', ' ')} UTC.", ""]
     if wrong := outliers(j):
         out += [f"**{', '.join(NAMES[n] for n in wrong)} printed a different answer** from all the others here.", ""]
-    out += ["| Tool | Answer after an edit | … of the report only | Run | First build | Rebuild | CPU s | Peak MB |", "|---|--:|--:|--:|--:|--:|--:|--:|"]
+    disk = any(r.get("disk") for r in j["rows"].values())
+    out += ["| Tool | Answer after an edit | … of the report only | First run |" + (" … input on disk |" if disk else "") + " First build | Rebuild | CPU s | Peak MB |", "|---|--:|--:|--:|--:|--:|--:|--:|" + "--:|" * disk]
     for n, r in rows:
         run = ok(r["run"])
         name = f"**{NAMES[n]}**" if n == "sangam" else NAMES[n]
         if not run:
-            out.append(f"| {name} | failed: {r['run'][0]['failed'][:120].replace('|', '/')} | | | | | | |")
+            out.append(f"| {name} | failed: {r['run'][0]['failed'][:120].replace('|', '/')} | | | | | | |" + " |" * disk)
             continue
         med = lambda k: statistics.median(x[k] for x in run)
-        out.append(f"| {name} | {ms(r.get('loop', []))} | {ms(r.get('report', []))} | {ms(r['run'], True)} | {ms(r.get('cold', []))} | {ms(r.get('rebuild', []))} | {med('cpu'):.2f} | {'≤ ' if med('mb') <= FLOOR else ''}{med('mb'):,.0f} |")
+        out.append(f"| {name} | {ms(r.get('loop', []))} | {ms(r.get('report', []))} | {ms(r['run'], True)} |{f" {ms(r.get('disk', []), True)} |" if disk else ''} {ms(r.get('cold', []))} | {ms(r.get('rebuild', []))} | {med('cpu'):.2f} | {'≤ ' if med('mb') <= FLOOR else ''}{med('mb'):,.0f} |")
     again = j["rows"].get("sangam", {}).get("again")
     if again and ok(again):
         kept = f" They left {j['kept_mb']:,} MB on disk." if j.get("kept_mb") else ""
@@ -66,7 +67,7 @@ def outliers(j):
 
 def standing(jobs):
     """Where Sangam comes among all tools, for the two questions that matter."""
-    out = ["| Job | Data | Answer after an edit | Run time only |", "|---|---|---|---|"]
+    out = ["| Job | Data | Answer after an edit | First run, building left out |", "|---|---|---|---|"]
     for job, j in jobs.items():
         cells = []
         for v in (lambda r: ok(r.get("loop") or r.get("report") or []), lambda r: ok(r["run"])):
@@ -127,12 +128,14 @@ def main():
     v = d["versions"]
     out = ["# Results", "", f"Measured on {d['cores']} cores of a virtual machine ({d['cpu']}). Each job names the compiler commit it ran with.",
            "All tools ran on that machine, with the same input, and printed the same answer unless it says otherwise. Times are medians in milliseconds, with the fastest and slowest run in brackets.",
-           "\"Answer after an edit\" is what someone waits for after changing the program: building it again, where the language needs that, and running it. \"Run\" leaves building out.",
+           "\"Answer after an edit\" is what someone waits for after changing the program: building it again, where the language needs that, and running it. \"First run\" leaves building out.",
+           "Before an edit every program has run once. Sangam keeps results and fields from that run on disk and uses them again; no other tool here keeps anything. Its first run starts with nothing kept, compiling included.",
+           "The input is in memory already, except in the column that says otherwise.",
            "Peak memory counts the parts of a file that a tool maps into memory, so tools that map files (Sangam, Rust, Go, Blood) look larger than tools that read them.",
            "`run.py` has the details. Losses and failures stay in.", ""]
     if missing := [t for t in list(TITLES) if t not in d["jobs"]]:
         out += [f"**Partial:** not in this round: {', '.join(missing)}.", ""]
-    out += ["## Where Sangam stands", "", "Against the fastest other tool that starts from the raw file, on each job. Level means that some of either's runs overlap and the medians are within a quarter.", ""] + standing(d["jobs"]) + [""]
+    out += ["## Where Sangam stands", "", "Against the fastest other tool that starts from the raw file, on each job. Level means that some of either's runs overlap and the medians are within a quarter. \"After an edit\" is Sangam's best case: it still has what the first run of the program left on disk. The last column is without that.", ""] + standing(d["jobs"]) + [""]
     if real:
         out += ["## Real data", ""] + [l for k, j in real.items() for l in job_table(k, j)]
     for s in swarms:
