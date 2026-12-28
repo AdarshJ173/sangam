@@ -1,0 +1,4 @@
+Cart.add line 4, 3 args
+Cart.total line 8, 1 args
+(module).load line 11, 1 args
+exit 0
