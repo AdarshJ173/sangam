@@ -1,0 +1,8 @@
+// Expected: `'abc'` accepted, or an error with a fix that turns it into "abc".
+// Got: error[E001]: unexpected character `'`, with no fix, and the lexer stops there, so the second
+// mistake (`y` has the wrong type) only shows after another run.
+fn main() {
+    let s = 'abc'
+    let y: int = "z"
+    print(s, y)
+}
