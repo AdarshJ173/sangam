@@ -35,16 +35,26 @@ All on real public files, on 4 cores of a virtual machine, with the files alread
 | crates.io index, 936 MB of JSON | 1.3 s | 7.6 s | 3.5 s |
 | Our World in Data COVID, 98 MB of CSV | 0.5 s | 5.3 s | 1.1 s |
 
-One run, 2026-12-28; [method and limits](experiments/followups/README.md). [bench/RESULTS.md](bench/RESULTS.md)
+One run, 2026-12-28, DuckDB with its default settings; [method and limits](experiments/followups/README.md). [bench/RESULTS.md](bench/RESULTS.md)
 compares single jobs with twelve or so other tools, wins and losses alike.
+
+| Fresh AI agents, five questions in a row on one file | Sangam | DuckDB | Python |
+|---|---:|---:|---:|
+| right answers | 30 of 30 | 30 of 30 | 30 of 30 |
+| median time of a run | 66 s | 130 s | 130 s |
+| … package index, 7.2 GB of JSON | 75 s | 96 s | 311 s |
+| … Linux commit log, 1.3 GB of text | 60 s | 159 s | 95 s |
+
+18 agents of one model, with the pass mark written down first; [every run](experiments/agents/round4/README.md). On the package
+index Sangam's mean was worse than DuckDB's, 107 seconds against 92. The log is free text, which SQL isn't made for. The agents
+with Sangam had its guide, and it saved time but no tokens.
 
 **Where it isn't better**
 
 - A query in a DuckDB session that is already open takes 2 to 5 ms, a new Sangam program about 10. After enough
   questions (about 350 on the JSON file, 95 on the CSV) DuckDB is ahead.
-- In our tests with real agents, Sangam wasn't faster overall. On [small files](experiments/agents/round2/README.md) the agents with
-  Python finished sooner, 25 seconds against 46. On [large ones](experiments/agents/round3/README.md) the two were level. The language has become
-  shorter since; that hasn't been tested with agents yet.
+- On [small files](experiments/agents/round2/README.md) agents with Python finished sooner, 25 seconds against 46, and on one
+  question about [large ones](experiments/agents/round3/README.md) the two were level.
 - Ripgrep was faster at searching a source tree when we last compared all tools, and Blood, once compiled, at reading CSV.
 - Only Linux on x86-64. No libraries, no network, no charts, no windows. For those, use Python.
 
