@@ -15,6 +15,7 @@ files into memory (Sangam, Blood) read them without such calls, so that last num
 import argparse, collections, json, os, random, re, shutil, statistics, subprocess, sys, tempfile, threading, time
 
 from edits import TOP
+from run import machine
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -205,8 +206,6 @@ def main():
     p.add_argument("--save", default="")
     a = p.parse_args()
     sh = subprocess.getoutput
-    if "SANGAM" not in os.environ:  # so that the commit we record is the compiler we run
-        subprocess.run(["cargo", "build", "--release", "--quiet"], cwd=ROOT, check=True)
     if os.path.exists(BLOOD) and not os.path.isdir(f"{HERE}/data/blood-ready"):
         with tempfile.TemporaryDirectory() as d:
             shutil.copy(f"{HERE}/jobs/hello/main.blood", d)
@@ -218,7 +217,7 @@ def main():
         subprocess.run(["sh", f"{HERE}/jobs/covid/duckdb_load.sh", CSV, DB], check=True, env=dict(os.environ, PATH=path))
     sh(f"cat {CSV} {DB} > /dev/null; grep -rqF nothing-has-this-text --exclude-dir=.git {TREE}")  # into the page cache
     rnd = random.Random(1)
-    res = {"when": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "compiler": sh(f"git -C {ROOT} log -1 --format=%h -- src Cargo.toml") + ("+" if sh(f"git -C {ROOT} status --short src") else ""), "cores": os.cpu_count(), "rows": []}
+    res = machine("swarm") | {"rows": []}
     for job in a.jobs.split(","):
         for cores in map(float, a.cores.split(",")):
             for n in map(int, a.n.split(",")):

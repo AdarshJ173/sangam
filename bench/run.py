@@ -23,7 +23,7 @@ from edits import EDITS, edited
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
-SGM = os.environ.get("SANGAM", f"{ROOT}/target/release/sangam")
+SGM = os.environ.get("SANGAM", f"{ROOT}/target/release/sangam")  # with SANGAM, say which commit it is in SANGAM_COMMIT
 PY = os.environ.get("BENCH_PYTHON", "python3")  # one that has DuckDB, Polars, pandas and NumPy
 BLOOD = shutil.which(os.environ.get("BLOOD", "blood")) or os.path.expanduser("~/.blood/bin/blood")
 OUT = tempfile.mkdtemp(prefix="sangam-bench-")
@@ -38,6 +38,7 @@ NAMES = {"sangam": "Sangam", "rust": "Rust", "sonic": "Rust, sonic-rs", "c": "C,
 ENV = dict(os.environ, RUSTFLAGS="-C target-cpu=native", CARGO_TARGET_DIR=f"{OUT}/rust-target", GOCACHE=f"{OUT}/gocache", GOAMD64="v3", GOFLAGS="-mod=mod", PYTHONDONTWRITEBYTECODE="1", PATH=f"{os.path.dirname(shutil.which(PY))}:{os.environ['PATH']}")
 for k in ("AI_AGENT", "CLAUDECODE"):  # some tools print other things when an agent runs them
     ENV.pop(k, None)
+MACHINE = "bench-1"  # our benchmark machine: a cloud virtual machine. Use another name for another one.
 SLOW = 3.0  # seconds; slower runs are repeated less, as their spread is small next to the gaps
 
 
@@ -270,6 +271,18 @@ def med(v):
     return statistics.median(v) * 1e3 if v else None
 
 
+def machine(kind):
+    """What every file in bench/results starts with. Builds the compiler, so that its commit is right."""
+    sh = subprocess.getoutput
+    if "SANGAM" not in os.environ:  # so that the commit we record is the compiler we run
+        subprocess.run(["cargo", "build", "--release", "--quiet"], cwd=ROOT, check=True)
+    return {"kind": kind, "when": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "commit": sh(f"git -C {ROOT} rev-parse --short HEAD"), "compiler": os.environ.get("SANGAM_COMMIT") or sh(f"git -C {ROOT} log -1 --format=%h -- src Cargo.toml") + ("+" if sh(f"git -C {ROOT} status --short src") else ""),
+           "cpu": next((l.split(":")[1].strip() for l in open("/proc/cpuinfo") if l.startswith("model name")), platform.machine()), "cores": os.cpu_count(), "memory_mb": os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") >> 20, "kernel": platform.release(), "machine": MACHINE,
+           "versions": {"rust": sh("rustc --version"), "gcc": sh("gcc -dumpfullversion"), "go": sh("go version"), "blood": sh(f"{BLOOD} --version"), "python": sh(f"{PY} --version"), "node": sh("node --version"), "bun": sh("bun --version"),
+                        "duckdb, polars, numpy, pandas": sh(f"{PY} -c 'import duckdb,polars,numpy,pandas; print(duckdb.__version__, polars.__version__, numpy.__version__, pandas.__version__)'"), "jq": sh("jq --version"),
+                        "ripgrep": sh("rg --version | head -1"), "grep": sh("grep --version | head -1"), "git": sh("git --version")}}
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--set", default="real,generated")
@@ -289,14 +302,7 @@ def main():
     if a.jobs:
         jobs = {j: (REAL | GENERATED)[j] for j in a.jobs.split(",")}
     only = set(a.only.split(",")) - {""}
-    sh = subprocess.getoutput
-    if "SANGAM" not in os.environ:  # so that the commit we record is the compiler we run
-        subprocess.run(["cargo", "build", "--release", "--quiet"], cwd=ROOT, check=True)
-    res = {"when": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "commit": sh(f"git -C {ROOT} rev-parse --short HEAD"), "compiler": sh(f"git -C {ROOT} log -1 --format=%h -- src Cargo.toml") + ("+" if sh(f"git -C {ROOT} status --short src") else ""),
-           "cpu": next((l.split(":")[1].strip() for l in open("/proc/cpuinfo") if l.startswith("model name")), platform.machine()), "cores": os.cpu_count(),
-           "versions": {"rust": sh("rustc --version"), "gcc": sh("gcc -dumpfullversion"), "go": sh("go version"), "blood": sh(f"{BLOOD} --version"), "python": sh(f"{PY} --version"), "node": sh("node --version"), "bun": sh("bun --version"),
-                        "duckdb, polars, numpy, pandas": sh(f"{PY} -c 'import duckdb,polars,numpy,pandas; print(duckdb.__version__, polars.__version__, numpy.__version__, pandas.__version__)'"), "jq": sh("jq --version"),
-                        "ripgrep": sh("rg --version | head -1"), "grep": sh("grep --version | head -1"), "git": sh("git --version")}, "jobs": {}}
+    res = machine("jobs") | {"jobs": {}}
     try:
         prepare(jobs, only)
         for job, args in jobs.items():
