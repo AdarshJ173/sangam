@@ -8,7 +8,7 @@ printf '%q ' "$me" "$@" > "$L.cmd"; echo >> "$L.cmd"
 stdin=; for a in "$@"; do case "$a" in -|/dev/stdin) stdin=1;; *.sgm|*.py|*.sql) [ -f "$a" ] && cat "$a" >> "$L.src";; esac; done
 [ "$me" = python3 ] && [ $# = 0 ] && stdin=1
 [ "$me" = duckdb ] && ! printf '%s\n' "$@" | grep -qE '^-+(c|f|s|command|file)$' && stdin=1
-if [ "$stdin" ] && [ ! -t 0 ]; then cat > "$L.src"; exec < "$L.src"; fi
+if [ "$stdin" ] && { [ -p /dev/stdin ] || [ -f /dev/stdin ]; }; then cat > "$L.src"; exec < "$L.src"; fi
 b=$(date +%s%N)
 "$AGENT_REAL" "$@" > >(tee "$L.out") 2> >(tee "$L.err" >&2); c=$?
 { cat "$L.cmd"; echo "exit $c, $((($(date +%s%N) - b) / 1000000)) ms"; } > "$L.call"; rm "$L.cmd"
