@@ -27,7 +27,8 @@ flow r in json("app.jsonl", {service, level, ms: float, user: {id: int}, error =
         by[r.service].errors += 1
 for name, s in sorted(by.items(), key=lambda kv: -kv[1].n)[:10]:
     ms = sorted(s.ms)
-    print(f"{name}: {s.n:,} events, {s.errors / s.n:.1%} errors, median {ms[len(ms) // 2]:.1f}, {len(s.users)} users")
+    median = (ms[len(ms) // 2] + ms[(len(ms) - 1) // 2]) / 2
+    print(f"{name}: {s.n:,} events, {s.errors / s.n:.1%} errors, median {median:.1f}, {len(s.users)} users")
 EOF
 ```
 
@@ -59,8 +60,8 @@ flow p in files("src/**/*.{c,h}"): ..               # and inside it `for i, line
 - Times: `time(s)` turns ISO, web log, mail and syslog times into seconds; `time(s, "%d.%m.%Y")` others; `format_time(t, "%Y-%m-%d %H:%M")`.
 - Reading a missing `m[k]` stops the program; `m.get(k, 0)`, `k in m`. `m.top(10)` is `most_common(10)` with ties by key; `m.sorted()` goes by key.
 - Sets are maps to `true`: `sorted(a & b)`, `a | b`, `a - b`, `len(a)`. Arrays and maps print as JSON.
-- `#` starts a comment; `//` after a value divides, as in Python. `None` and `try` don't exist: give fields and variables a start value.
-- Text is counted in bytes: `len(s)`, `s[2:5]`. `s[0]` and `s[-1]` are one character.
+- `#` starts a comment; `//` divides, as in Python. `None` and `try` don't exist: give fields and variables a start value.
+- `s.byte_len()` is the size in bytes. `len(s)` counts characters, as in Python.
 - Parameters need types: `def f(a: int, b: [str], c: {str: float}) -> (int, str):`. `def main(path: str, top: int = 10) reads path:` takes
   arguments: `sangam run job.sgm app.jsonl --top 5`.
 - `{ .. }` around a block works in place of `:` and indentation. Errors name the line and usually the fix; `sangam fix job.sgm` applies it.

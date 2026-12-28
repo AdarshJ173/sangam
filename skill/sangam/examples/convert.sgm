@@ -1,4 +1,4 @@
-// Read JSON lines and write a CSV.
+# Read JSON lines and write a CSV.
 var rows = ["hour,user,ms"]
 flow e in json("data/app.jsonl", {ts, level, user: {id: int}, ms: float}) {
     if e.level != "info" { rows.push("{e.ts[11..13]},{e.user.id},{e.ms}") }

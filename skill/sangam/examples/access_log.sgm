@@ -1,4 +1,4 @@
-// Plain text with a fixed shape: `scan` cuts fields out of each line. `{}` skips a piece. Lines that don't match are skipped and counted on standard error.
+# Plain text with a fixed shape: `scan` cuts fields out of each line. `{}` skips a piece. Lines that don't match are skipped and counted on standard error.
 var status = {}
 var bytes = {}
 var failed = []
@@ -9,4 +9,4 @@ flow r in scan("data/access.log", "{ip} - - [{time}] \"{method} {path} {}\" {sta
 }
 for s, n in status.sorted() { print("{s}: {n}") }
 for p, n in bytes.top(2) { print("{n} bytes {p}") }
-for r in failed { print(r.time[12..17], r.ip, r.method, r.path) }        // `push` keeps the order of the file
+for r in failed { print(r.time[12..17], r.ip, r.method, r.path) }        # `push` keeps the order of the file

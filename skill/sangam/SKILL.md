@@ -36,25 +36,25 @@ Every program below runs as shown, on the files in `data/`.
 
 <!-- examples/json_logs.sgm -->
 ```rust
-// JSON lines: several questions in one pass, which costs one read of the file.
-var by = {}                                       // types come from what goes in, records included
+# JSON lines: several questions in one pass, which costs one read of the file.
+var by = {}                                       # types come from what goes in, records included
 var causes = {}
 var hours = {}
 flow e in json("data/app.jsonl", {ts, level, service, user: {id: int}, ms: float, error = ""}) {
-    by[e.service].n += 1                          // a missing key or field starts at zero or empty
+    by[e.service].n += 1                          # a missing key or field starts at zero or empty
     by[e.service].worst max= e.ms
     by[e.service].ms.push(e.ms)
-    by[e.service].users.add(e.user.id)            // a set
+    by[e.service].users.add(e.user.id)            # a set
     hours[e.ts.first(13)] += 1
     if e.level == "error" {
         by[e.service].errors += 1
         causes[e.error] += 1
     }
 }
-for name, s in by.sorted() {                      // by key
+for name, s in by.sorted() {                      # by key
     print("{name}: {s.n} events, {100 * s.errors / s.n:.1}% errors, median {s.ms.sorted()[s.ms.len() / 2]:.1} ms, worst {s.worst:.1}, {s.users.len()} users")
 }
-for c, n in causes.top(10) { print(n, c) }        // biggest first, ties by key
+for c, n in causes.top(10) { print(n, c) }        # biggest first, ties by key
 for h, n in hours.sorted() { print(h, n) }
 ```
 
@@ -62,14 +62,14 @@ for h, n in hours.sorted() { print(h, n) }
 
 <!-- examples/package_json.sgm -->
 ```rust
-// A whole JSON document: one object or an array, indented or not. `{str: str}` holds keys you can't name.
+# A whole JSON document: one object or an array, indented or not. `{str: str}` holds keys you can't name.
 for p in json("data/package.json", {name, dependencies: {str: str} = {}, devDependencies: {str: str} = {}}) {
     print("{p.name}: {p.dependencies.len()} dependencies and {p.devDependencies.len()} for development")
     for name, v in p.dependencies.sorted() {
         if !v.starts_with("^") and !v.starts_with("~") { print("pinned", name, v) }
     }
 }
-let r = from_json(r#"{"name": "inline", "tags": ["a", "b"]}"#, {name, tags: [str]})     // from text
+let r = from_json(r#"{"name": "inline", "tags": ["a", "b"]}"#, {name, tags: [str]})     # from text
 print(r.name, r.tags.join(","))
 ```
 
@@ -77,13 +77,13 @@ print(r.name, r.tags.join(","))
 
 <!-- examples/log_dates.sgm -->
 ```rust
-// Patterns and times. `r"..."` keeps backslashes, and `r#"..."#` may hold quotes too. `captures` gives [whole, group 1, ...], or [] without a match.
+# Patterns and times. `r"..."` keeps backslashes, and `r#"..."#` may hold quotes too. `captures` gives [whole, group 1, ...], or [] without a match.
 var by = {}
 var kinds = {}
 flow line in lines("data/access.log") {
     let m = line.captures(r#"^(\S+) .*\[([^\]]+)\] "(\w+) (\S+)"#)
     if m.len() == 0 { continue }
-    let t = time(m[2])                            // seconds since 1970; knows ISO, log and mail formats
+    let t = time(m[2])                            # seconds since 1970; knows ISO, log and mail formats
     let key = "{format_time(t, "%Y-%m-%d")} {m[1]}"
     by[key].n += 1
     by[key].first min= t
@@ -98,7 +98,7 @@ for k, n in kinds.top(20) { print("{n:>4}  {k}") }
 
 <!-- examples/csv_report.sgm -->
 ```rust
-// CSV with a header: fields match columns by name, and columns you don't name are skipped. With `main` a program takes arguments.
+# CSV with a header: fields match columns by name, and columns you don't name are skipped. With `main` a program takes arguments.
 fn main(path: str, top: int = 3) reads path {
     var by = {}
     var all = 0.0
@@ -117,7 +117,7 @@ fn main(path: str, top: int = 3) reads path {
 
 <!-- examples/access_log.sgm -->
 ```rust
-// Plain text with a fixed shape: `scan` cuts fields out of each line. `{}` skips a piece. Lines that don't match are skipped and counted on standard error.
+# Plain text with a fixed shape: `scan` cuts fields out of each line. `{}` skips a piece. Lines that don't match are skipped and counted on standard error.
 var status = {}
 var bytes = {}
 var failed = []
@@ -128,22 +128,22 @@ flow r in scan("data/access.log", "{ip} - - [{time}] \"{method} {path} {}\" {sta
 }
 for s, n in status.sorted() { print("{s}: {n}") }
 for p, n in bytes.top(2) { print("{n} bytes {p}") }
-for r in failed { print(r.time[12..17], r.ip, r.method, r.path) }        // `push` keeps the order of the file
+for r in failed { print(r.time[12..17], r.ip, r.method, r.path) }        # `push` keeps the order of the file
 ```
 
 ## The last or best record for each key
 
 <!-- examples/last_state.sgm -->
 ```rust
-// The last or the best record for each key.
+# The last or the best record for each key.
 var last = {}
 flow e in json("data/app.jsonl", {ts, level, service, user: {id: int}, ms: float}) {
-    last[e.user.id] = e                           // the last one in the file stays, in a `flow` too
+    last[e.user.id] = e                           # the last one in the file stays, in a `flow` too
 }
 for id, e in last.sorted().first(3) { print(id, e.service, e.level, e.ts) }
 var slowest = {}
 flow e in json("data/app.jsonl", {service, ms: float, ts}) {
-    if e.ms > slowest[e.service].ms { slowest[e.service] = e }           // `if !m.has(k) or e.ms < m[k].ms` for the smallest
+    if e.ms > slowest[e.service].ms { slowest[e.service] = e }           # `if !m.has(k) or e.ms < m[k].ms` for the smallest
 }
 for s, e in slowest.sorted(by: -it.ms) { print(s, e.ms, e.ts) }
 ```
@@ -152,8 +152,8 @@ for s, e in slowest.sorted(by: -it.ms) { print(s, e.ms, e.ts) }
 
 <!-- examples/crashes.sgm -->
 ```rust
-// Entries of several lines (stack traces, `git log`, mail): `blocks` gives each as one text. Say what an entry's
-// first line starts with: a plain text such as "commit ", or a pattern.
+# Entries of several lines (stack traces, `git log`, mail): `blocks` gives each as one text. Say what an entry's
+# first line starts with: a plain text such as "commit ", or a pattern.
 var top = {}
 flow entry in blocks("data/crashes.log", r"\d{4}-\d\d-\d\d ") {
     if !entry.contains(" ERROR ") { continue }
@@ -168,22 +168,22 @@ for where, n in top.most_common(10) { print("{n:>5}  {where}") }
 
 <!-- examples/search_source.sgm -->
 ```rust
-// Search a whole tree. `files(pattern)` lists files in name order; `**` goes into directories, `*` stays in one.
+# Search a whole tree. `files(pattern)` lists files in name order; `**` goes into directories, `*` stays in one.
 var hits = {}
 flow path in files("data/**/*.{py,rs}") {
-    for i, line in lines(path) {                  // `i` starts at 0 in each file
+    for i, line in lines(path) {                  # `i` starts at 0 in each file
         if line.contains("TODO") { hits[path].push("{i + 1}: {line.trim().first(60)}") }
     }
 }
 for p, found in hits { for f in found { print("{p}:{f}") } }
-for p, found in hits { print("{found.len():>5}  {p}") }                  // width 5, to the right; `{p:<30}` pads on the right
+for p, found in hits { print("{found.len():>5}  {p}") }                  # width 5, to the right; `{p:<30}` pads on the right
 ```
 
 ## Parse text by hand
 
 <!-- examples/parse_text.sgm -->
 ```rust
-// Hand-written parsing: remember where you are in `var`s and use an ordinary `for`.
+# Hand-written parsing: remember where you are in `var`s and use an ordinary `for`.
 var class = "(module)"
 var defs = {}
 for i, line in lines("data/shop.py") {
@@ -191,12 +191,12 @@ for i, line in lines("data/shop.py") {
     if t.starts_with("class ") { class = t.replace("class ", "").replace(":", "") }
     if t.starts_with("def ") {
         if line.starts_with("def ") { class = "(module)" }
-        let open = t.find("(")                    // -1 when it isn't there
+        let open = t.find("(")                    # -1 when it isn't there
         let args = t[open + 1..t.find(")")].split(",")
         defs[class].push({name: t[4..open], line: i + 1, args: args.len()})
     }
 }
-for c, ds in defs {                               // maps keep insertion order
+for c, ds in defs {                               # maps keep insertion order
     for d in ds { print("{c}.{d.name} line {d.line}, {d.args} args") }
 }
 ```
@@ -205,7 +205,7 @@ for c, ds in defs {                               // maps keep insertion order
 
 <!-- examples/join_files.sgm -->
 ```rust
-// Two inputs: build a map from the first, look things up in it while reading the second.
+# Two inputs: build a map from the first, look things up in it while reading the second.
 var name = {}
 for line in lines("data/names.txt") {
     let kv = line.split("=")
@@ -220,7 +220,7 @@ for n, t in ms.top(100) { print("{n} {t:.1}") }
 
 <!-- examples/convert.sgm -->
 ```rust
-// Read JSON lines and write a CSV.
+# Read JSON lines and write a CSV.
 var rows = ["hour,user,ms"]
 flow e in json("data/app.jsonl", {ts, level, user: {id: int}, ms: float}) {
     if e.level != "info" { rows.push("{e.ts[11..13]},{e.user.id},{e.ms}") }
@@ -233,12 +233,12 @@ print(rows.len() - 1, "rows")
 
 <!-- examples/tests.sgm -->
 ```rust
-// `sangam test tests.sgm` runs these.
+# `sangam test tests.sgm` runs these.
 fn slug(s: str) -> str {
     return s.trim().lower().replace(" ", "-")
 }
 fn clamp(x: int, lo: int, hi: int) -> int { return max(lo, min(x, hi)) }
-fn add_all(mut xs: [int], by: int) {              // `mut` in the signature and at the call
+fn add_all(mut xs: [int], by: int) {              # `mut` in the signature and at the call
     for i in 0..xs.len() { xs[i] += by }
 }
 
@@ -273,8 +273,8 @@ use `for`. Every `flow` above works with `for` too.
 - A record in a loop's `{name, n: int, ok = false, note = ""}`: a bare name is `str`, a default gives the type.
 - Numbers work as in Python: `7 / 2` is `3.5`, an `int` becomes a `float` beside one, and a `var total = 0` that
   floats are added to is a float. `int(a / b)` drops the fraction, and so does `/` in an index or map key:
-  `xs[xs.len() / 2]`, `hist[ms / 50 * 50]` with an int `ms`. `a // 60` with a number is Python's whole division, `x ** 2` a power,
-  and `-7 % 3` is `2`. Before anything but a plain number, `//` may read as a comment: write `int(a / b)`. `int(x)`, `float(x)`, `str(x)` and `round(x, 2)` convert.
+  `xs[xs.len() / 2]`, `hist[ms / 50 * 50]` with an int `ms`. `a // 60` is Python's whole division, `x ** 2` a power,
+  and `-7 % 3` is `2`. After a value `//` always divides; comments start with `#`. `int(x)`, `float(x)`, `str(x)` and `round(x, 2)` convert; `round(x)` is an int.
 - `&& || !` or `and or not`, `x in xs`, `x not in xs`. `if name { .. }` asks whether text, an array or a map isn't
   empty. Strings compare by bytes with `<` and `==`.
 - Much of Python's spelling works too: `xs[:3]`, `xs[-1]`, `s[:-1]`, `a if c else b`, `{k: v for k, v in m}`, `sorted(xs, key=lambda r: -r.n)`,
@@ -286,8 +286,8 @@ use `for`. Every `flow` above works with `for` too.
   `loop`, `break`, `continue`. Ranges `0..n` and `1..=n`. Comprehensions `[f(x) for x in xs if c]`.
 - str: `len contains starts_with ends_with find rfind split lines words trim lower upper title replace repeat count
   first(n) last(n) int float int_or float_or isdigit isalpha isupper byte`, `split(sep, n)` with at most `n` cuts,
-  `strip("x")`, `lstrip`, `rstrip`. `find` gives -1 when absent. Positions are bytes: `s[2:5]` is a piece, cut short at the
-  string's end, `s[0]` and `s[-1]` are one character, and `s.byte(i)` is a number (`"a"` is 97).
+  `strip("x")`, `lstrip`, `rstrip`. `find` gives -1 when absent. `s.len()` and positions count characters, `s.byte_len()` bytes: `s[2:5]` is a piece, cut short at the
+  string's end, `s[0]` and `s[-1]` are one character, and `s.byte(i)`, counted in bytes, is a number (`"a"` is 97).
 - str, patterns: `s.matches(r"^\d+$")`, `s.captures(r"(\w+)=(\d+)")` is `[whole, group 1, ...]` or `[]`,
   `s.find_all(p)`, `s.replace_all(p, "$2-$1")`, `s.split_all(p)`. `split`, `replace` and `find` take plain text.
 - times: `time(s)` reads ISO, web log, mail and syslog times as seconds, `time(s, "%d.%m.%Y")` others;

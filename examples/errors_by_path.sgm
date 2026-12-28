@@ -1,4 +1,4 @@
-// Which paths return server errors, and how slow are they?
+# Which paths return server errors, and how slow are they?
 struct Req {
     path: str
     status: int

@@ -1,4 +1,4 @@
-// CSV with a header: fields match columns by name, and columns you don't name are skipped. With `main` a program takes arguments.
+# CSV with a header: fields match columns by name, and columns you don't name are skipped. With `main` a program takes arguments.
 fn main(path: str, top: int = 3) reads path {
     var by = {}
     var all = 0.0

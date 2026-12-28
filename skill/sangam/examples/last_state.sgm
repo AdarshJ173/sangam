@@ -1,11 +1,11 @@
-// The last or the best record for each key.
+# The last or the best record for each key.
 var last = {}
 flow e in json("data/app.jsonl", {ts, level, service, user: {id: int}, ms: float}) {
-    last[e.user.id] = e                           // the last one in the file stays, in a `flow` too
+    last[e.user.id] = e                           # the last one in the file stays, in a `flow` too
 }
 for id, e in last.sorted().first(3) { print(id, e.service, e.level, e.ts) }
 var slowest = {}
 flow e in json("data/app.jsonl", {service, ms: float, ts}) {
-    if e.ms > slowest[e.service].ms { slowest[e.service] = e }           // `if !m.has(k) or e.ms < m[k].ms` for the smallest
+    if e.ms > slowest[e.service].ms { slowest[e.service] = e }           # `if !m.has(k) or e.ms < m[k].ms` for the smallest
 }
 for s, e in slowest.sorted(by: -it.ms) { print(s, e.ms, e.ts) }

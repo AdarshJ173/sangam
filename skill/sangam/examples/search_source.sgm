@@ -1,9 +1,9 @@
-// Search a whole tree. `files(pattern)` lists files in name order; `**` goes into directories, `*` stays in one.
+# Search a whole tree. `files(pattern)` lists files in name order; `**` goes into directories, `*` stays in one.
 var hits = {}
 flow path in files("data/**/*.{py,rs}") {
-    for i, line in lines(path) {                  // `i` starts at 0 in each file
+    for i, line in lines(path) {                  # `i` starts at 0 in each file
         if line.contains("TODO") { hits[path].push("{i + 1}: {line.trim().first(60)}") }
     }
 }
 for p, found in hits { for f in found { print("{p}:{f}") } }
-for p, found in hits { print("{found.len():>5}  {p}") }                  // width 5, to the right; `{p:<30}` pads on the right
+for p, found in hits { print("{found.len():>5}  {p}") }                  # width 5, to the right; `{p:<30}` pads on the right

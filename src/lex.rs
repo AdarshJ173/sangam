@@ -48,7 +48,7 @@ pub fn lex(src: &str, base: usize, end: usize) -> Result<Vec<Token>, Diag> {
                 i += 1;
             }
             b'/' if b.get(i + 1) == Some(&b'/') => {
-                if floor_div(src, i, end, &out) {
+                if floor_div(src, i, end, &out)? {
                     out.push(Token { tok: Tok::P("//"), span: Span::new(i, i + 2) });
                     i += 2;
                     continue;
@@ -195,57 +195,28 @@ pub fn lex(src: &str, base: usize, end: usize) -> Result<Vec<Token>, Diag> {
     Ok(out)
 }
 
-/// After a value, `//` divides as in Python, unless what follows is prose: two words side by side, or
-/// marks that no expression has. (`#` starts a comment anywhere, and so does `//` at any other place.)
-fn floor_div(src: &str, i: usize, end: usize, out: &[Token]) -> bool {
+/// After a value, `//` always divides, as in Python. A comment that stands there would change the
+/// answer without a word, so two words side by side are an error. `#` starts a comment anywhere, and
+/// so does `//` at any other place.
+fn floor_div(src: &str, i: usize, end: usize, out: &[Token]) -> Result<bool, Diag> {
     match out.last().map(|t| &t.tok) {
         Some(Tok::Ident(w)) => {
             if matches!(w.as_str(), "else" | "return" | "break" | "continue" | "pass" | "loop" | "in" | "and" | "or" | "not" | "if") {
-                return false;
+                return Ok(false);
             }
         }
-        Some(Tok::Int(_) | Tok::Float(_) | Tok::P(")" | "]")) => {}
-        _ => return false,
+        Some(Tok::Int(_) | Tok::Float(_) | Tok::Str(_) | Tok::P(")" | "]")) => {}
+        _ => return Ok(false),
     }
-    let line = src[i + 2..end].split('\n').next().unwrap_or("").as_bytes();
-    let word = |c: u8| c.is_ascii_alphanumeric() || c == b'_' || c >= 0x80;
-    let mut k = 0;
-    // The word before, if only white space came since.
-    let mut last: Option<&[u8]> = None;
-    let mut any = false;
-    while k < line.len() {
-        match line[k] {
-            b' ' | b'\t' | b'\r' => k += 1,
-            b'#' => break,
-            q @ (b'"' | b'\'') => {
-                // A string, or an apostrophe.
-                let Some(n) = line[k + 1..].iter().position(|c| *c == q) else { return false };
-                k += n + 2;
-                last = None;
-                any = true;
-            }
-            c if word(c) => {
-                let s = k;
-                while k < line.len() && (word(line[k]) || line[k] == b'.' && line.get(k + 1).is_some_and(|c| word(*c))) {
-                    k += 1;
-                }
-                let joins = |w: &[u8]| matches!(w, b"and" | b"or" | b"not" | b"in" | b"is" | b"if" | b"else" | b"for" | b"flow");
-                let w = &line[s..k];
-                if last.is_some_and(|l| !joins(l) && !joins(w)) {
-                    return false;
-                }
-                last = Some(w);
-                any = true;
-            }
-            b'?' | b'!' if line.get(k + 1) != Some(&b'=') => return false,
-            b'.' | b';' => return false,
-            _ => {
-                last = None;
-                k += 1;
-            }
-        }
+    let line = src[i + 2..end].split('\n').next().unwrap_or("");
+    let line = line.split(['#', ';', '"', '\'', ',']).next().unwrap_or("");
+    let joins = |w: &str| matches!(w, "and" | "or" | "not" | "in" | "is" | "if" | "else" | "for" | "flow");
+    let name = |w: &str| w.chars().all(|c| c.is_alphanumeric() || c == '_') && !joins(w);
+    let w: Vec<&str> = line.split_whitespace().collect();
+    if w.is_empty() || w.windows(2).any(|w| name(w[0]) && name(w[1])) {
+        return Err(Diag::new("E001", Span::new(i, i + 2), "`//` divides here, as in Python").note(None, "a comment after a value starts with `#`"));
     }
-    any
+    Ok(true)
 }
 
 fn lex_str(src: &str, start: usize, end: usize) -> Result<(Vec<StrPart>, usize), Diag> {
@@ -276,7 +247,17 @@ fn lex_str(src: &str, start: usize, end: usize) -> Result<(Vec<StrPart>, usize),
             }
             b'\\' => {
                 let e = *b.get(i + 1).unwrap_or(&b' ');
-                if e == b'u' {
+                // As in Python: `\xe9` and `\u00e9`.
+                let size = match e { b'x' => 2, b'u' => 4, b'U' => 8, _ => 0 };
+                if size > 0 && b.get(i + 2) != Some(&b'{') {
+                    let h = src[i..end].get(2..2 + size).filter(|h| h.bytes().all(|c| c.is_ascii_hexdigit()));
+                    if let Some(c) = h.and_then(|h| u32::from_str_radix(h, 16).ok()).and_then(char::from_u32) {
+                        cur.extend_from_slice(c.encode_utf8(&mut [0; 4]).as_bytes());
+                        i += 2 + size;
+                        continue;
+                    }
+                }
+                if matches!(e, b'x' | b'u' | b'U') {
                     // `\u{e9}`
                     let z = src[i..end].find('}').unwrap_or(0);
                     let Some(c) = src[i..end].get(3..z).filter(|_| b.get(i + 2) == Some(&b'{')).and_then(|h| u32::from_str_radix(h, 16).ok()).and_then(char::from_u32) else {

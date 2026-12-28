@@ -1,10 +1,10 @@
-// Patterns and times. `r"..."` keeps backslashes, and `r#"..."#` may hold quotes too. `captures` gives [whole, group 1, ...], or [] without a match.
+# Patterns and times. `r"..."` keeps backslashes, and `r#"..."#` may hold quotes too. `captures` gives [whole, group 1, ...], or [] without a match.
 var by = {}
 var kinds = {}
 flow line in lines("data/access.log") {
     let m = line.captures(r#"^(\S+) .*\[([^\]]+)\] "(\w+) (\S+)"#)
     if m.len() == 0 { continue }
-    let t = time(m[2])                            // seconds since 1970; knows ISO, log and mail formats
+    let t = time(m[2])                            # seconds since 1970; knows ISO, log and mail formats
     let key = "{format_time(t, "%Y-%m-%d")} {m[1]}"
     by[key].n += 1
     by[key].first min= t

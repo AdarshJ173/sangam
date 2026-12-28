@@ -1,9 +1,9 @@
-// `sangam test tests.sgm` runs these.
+# `sangam test tests.sgm` runs these.
 fn slug(s: str) -> str {
     return s.trim().lower().replace(" ", "-")
 }
 fn clamp(x: int, lo: int, hi: int) -> int { return max(lo, min(x, hi)) }
-fn add_all(mut xs: [int], by: int) {              // `mut` in the signature and at the call
+fn add_all(mut xs: [int], by: int) {              # `mut` in the signature and at the call
     for i in 0..xs.len() { xs[i] += by }
 }
 
