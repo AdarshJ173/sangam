@@ -1,9 +1,8 @@
 // From round 5: three of nine agents wrote `(x) // (y)`. It is silently read as a comment, so their first run gave
 // wrong numbers without an error. They noticed; the next one may not.
-// Expected: 13, or an error that says to write int(a / b). Got: 203 without a word.
-fn main() {
-    let a = 10
-    let b = 3
-    let q = (a * 20 + b) // (b * 5)
-    print(q)
+// Expected: 4, or an error that says to write int(a / b). Got: 67 without a word.
+fn half(a: int, b: int) -> int {
+    let t = (a * 20 + b) // (b * 2)
+    return t
 }
+print(half(3, 7))
