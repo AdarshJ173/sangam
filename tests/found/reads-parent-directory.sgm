@@ -1,6 +1,0 @@
-// Run it from tests/: `sangam run found/reads-parent-directory.sgm ../src`
-// Expected: `reads dir` to cover the files in ../src, as it covers those in src.
-// Got: error[R004]: `../src/**/*.rs` isn't in the files that `main` declares: reads ../src
-fn main(dir: str = "../src") reads dir {
-    print(files(dir + "/**/*.rs").len())
-}

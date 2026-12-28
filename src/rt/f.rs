@@ -64,6 +64,12 @@ pub unsafe extern "C" fn rt_pad(c: C, w: usize, align: i64) {
     let v = (*c).sink();
     let n = v[from..].iter().filter(|b| **b as i8 >= -0x40).count();
     let gap = w.saturating_sub(n);
+    if align == 3 {
+        // After the sign, as in `-07`.
+        let at = from + v[from..].starts_with(b"-") as usize;
+        v.splice(at..at, std::iter::repeat_n(b'0', gap));
+        return;
+    }
     let left = match align { 0 => 0, 1 => gap, _ => gap / 2 };
     v.extend(std::iter::repeat_n(b' ', gap));
     v[from..].rotate_right(left);
@@ -255,9 +261,24 @@ pub unsafe extern "C" fn rt_map_get(c: C, t: i64, m: *const Map, k0: i64, k1: i6
     let p = seek(t, m, k0, k1, k == STR);
     if p.is_null() {
         let t = if k == STR { format!("\"{}\"", text(k0 as *const u8, k1 as usize)) } else if k == BOOL { (k0 != 0).to_string() } else { k0.to_string() };
-        (*c).trap(format!("the map has no key {}", t));
+        (*c).trap(format!("the map has no key {}; `m.get(key, 0)` gives another value for a missing key, and `m.has(key)` asks", t));
     }
     p
+}
+/// Like `rt_map_get`, but a missing key reads as a fresh value.
+pub unsafe extern "C" fn rt_map_peek(c: C, t: i64, m: *const Map, k0: i64, k1: i64) -> *mut u64 {
+    let T::Map(k, v) = ops(c).t.get(t as u32 & 0x7fff_ffff) else { unreachable!() };
+    let p = seek(t, m, k0, k1, k == STR);
+    if !p.is_null() {
+        return p;
+    }
+    if let Some(b) = (*c).blanks.iter().find(|b| b.0 == v) {
+        return b.1;
+    }
+    let w = Box::leak(vec![0i64; ops(c).t.words(v)].into_boxed_slice()).as_mut_ptr();
+    ops(c).init(v, w, Box::leak(Box::new(super::arena::Arena::new_small(1 << 16))));
+    (*c).blanks.push((v, w as *mut u64));
+    w as *mut u64
 }
 /// Entry `i` (key words, then value words), or null if it was removed.
 pub unsafe extern "C" fn rt_map_at(c: C, ty: Ty, m: *const Map, i: usize) -> *mut u64 {
@@ -633,6 +654,25 @@ pub unsafe extern "C" fn rt_builtin(c: C, b: i64, ty: Ty, a: *const i64, o: *mut
             }
             v.extend_from_slice(&h[at..]);
             out_str!(v)
+        }
+        Bi::Time => {
+            let (s, f) = (str1(), str2());
+            let t = if f.is_empty() { super::time::guess(s, &mut c.clock) } else { super::time::parse(s.trim_ascii(), &String::from_utf8_lossy(f)) };
+            match t {
+                Some(t) => *o = t.div_euclid(*a.add(4)),
+                None => {
+                    let s = String::from_utf8_lossy(&s[..s.len().min(60)]).to_string();
+                    c.trap(if f.is_empty() { format!("can't read \"{}\" as a time; say how it is written, as in `time(s, \"%d/%m/%Y %H:%M\")`", s) } else { format!("\"{}\" isn't written as \"{}\"", s, String::from_utf8_lossy(f)) })
+                }
+            }
+        }
+        Bi::FormatTime => {
+            let ms = (*a).saturating_mul(*a.add(3));
+            out_str!(super::time::format(ms, &String::from_utf8_lossy(str_of(a.add(1)))))
+        }
+        Bi::Now => {
+            let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64);
+            *o = t / *a;
         }
         Bi::StrSplit => {
             let (h, x) = (str1(), str2());

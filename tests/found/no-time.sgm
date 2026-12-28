@@ -1,9 +1,0 @@
-// From round 2, tasks A3 and D3: seconds between two clock times, and days like 17/May/2015 in date order.
-// Every agent wrote its own helper; three sorted the day as text.
-// Wanted: `time("17/May/2015:08:05:32 +0000", "%d/%b/%Y:%H:%M:%S %z")` giving seconds as an int, and
-// `format_time(t, "%Y-%m-%d")`. With no format, ISO 8601.
-fn main() {
-    let a = time("2026-12-28T10:00:00Z")
-    let b = time("2026-12-28T11:30:00Z")
-    print(b - a)
-}

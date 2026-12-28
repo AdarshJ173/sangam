@@ -9,6 +9,7 @@ pub mod json;
 pub mod regex;
 pub mod scan;
 pub mod simd;
+pub mod time;
 pub mod value;
 
 use crate::hir::{Merge, Ty, Types};
@@ -61,14 +62,26 @@ impl Access {
     pub fn check(&self, path: &str, write: bool) -> Result<(), String> {
         let list = if write { &self.writes } else { &self.reads };
         let norm = |s: &str| s.strip_prefix("./").unwrap_or(s).to_string();
-        // `..` could step out of a directory that a pattern allows.
-        let dots = path.split('/').any(|p| p == "..");
+        // `..` could step out of a directory that a pattern allows, so it may only come first, and as
+        // often as in what was declared.
+        fn ups(mut p: &str) -> (usize, &str) {
+            let mut n = 0;
+            loop {
+                p = p.trim_start_matches("./");
+                match p.strip_prefix("..") {
+                    Some(r) if r.is_empty() || r.starts_with('/') => (n, p) = (n + 1, r.trim_start_matches('/')),
+                    _ => return (n, p),
+                }
+            }
+        }
+        let (up, rest) = ups(path);
+        let dots = |p: &str| ups(p).0 != up || rest.split('/').any(|x| x == "..");
         let inside = |p: &str| {
             // A declared directory covers what is in it.
             let p = p.trim_end_matches('/');
-            p.is_empty() && path.starts_with('/') || p == "." && !path.starts_with('/') || norm(path).strip_prefix(&norm(p)).is_some_and(|r| r.starts_with('/'))
+            p.is_empty() && path.starts_with('/') || up > 0 && ups(p) == (up, "") || p == "." && !path.starts_with('/') || norm(path).strip_prefix(&norm(p)).is_some_and(|r| r.starts_with('/'))
         };
-        if list.iter().any(|p| norm(p) == norm(path) || !dots && (glob(&norm(p), &norm(path)) || inside(p))) {
+        if list.iter().any(|p| norm(p) == norm(path) || !dots(p) && (glob(&norm(p), &norm(path)) || inside(p))) {
             return Ok(());
         }
         let w = if write { "writes" } else { "reads" };

@@ -266,15 +266,15 @@ impl<'a> Checker<'a> {
     /// Files and printing: `main` must declare what it touches, and a `flow` can only read.
     fn check_effects(&mut self, p: &Program) -> Vec<bool> {
         let n = p.fns.len() + p.tests.len();
-        let mut has = vec![[None::<Span>; 3]; n];
-        let ix = |c: char| match c { 'r' => 0, 'w' => 1, _ => 2 };
+        let mut has = vec![[None::<Span>; 4]; n];
+        let ix = |c: char| match c { 'r' => 0, 'w' => 1, 't' => 3, _ => 2 };
         for (f, c, s, ..) in &self.effects {
             has[*f as usize][ix(*c)].get_or_insert(*s);
         }
         loop {
             let mut ch = false;
             for (f, g, s, _) in &self.calls {
-                for k in 0..3 {
+                for k in 0..4 {
                     if has[*g as usize][k].is_some() && has[*f as usize][k].is_none() {
                         has[*f as usize][k] = Some(*s);
                         ch = true;
@@ -285,16 +285,16 @@ impl<'a> Checker<'a> {
                 break;
             }
         }
-        let reads = has.iter().map(|h| h[0].is_some()).collect();
+        let reads = has.iter().map(|h| h[0].is_some() || h[3].is_some()).collect();
         let mut out = vec![];
         for (_, c, s, _, inflow) in &self.effects {
-            if *inflow && *c != 'r' {
+            if *inflow && !matches!(c, 'r' | 't') {
                 out.push(Diag::new("E033", *s, format!("a `flow` can't {}: its iterations run in parallel and may be skipped when their result is already known", if *c == 'p' { "print" } else { "write files" }))
                     .note(None, "collect with `push` or `+=` inside the loop, and do this after it"));
             }
         }
         for (_, g, s, inflow) in &self.calls {
-            if *inflow && has[*g as usize][1..].iter().any(|x| x.is_some()) {
+            if *inflow && has[*g as usize][1..3].iter().any(|x| x.is_some()) {
                 out.push(Diag::new("E033", *s, format!("`{}` prints or writes files, so it can't be called in a `flow`", self.sigs[*g as usize].name)));
             }
         }
@@ -1682,6 +1682,32 @@ impl<'a> Checker<'a> {
                 let h = self.expr_as(&a[0].e, STR)?;
                 mk(Bi::FromJson, vec![h, HExpr { k: HK::Int(t as i64), ty: INT, span: sp }], t)
             }
+            "time" | "time_ms" | "format_time" | "format_time_ms" => {
+                let make = n.starts_with("format");
+                let unit = if n.ends_with("_ms") { 1 } else { 1000 };
+                if a.is_empty() || a.len() > 2 {
+                    let u = if make { "format_time(seconds, \"%Y-%m-%d %H:%M:%S\")" } else { "time(text)` or `time(text, \"%d/%b/%Y:%H:%M:%S %z\")" };
+                    return Err(Diag::new("E023", sp, format!("usage: `{}`", u)));
+                }
+                let x = self.expr_as(&a[0].e, if make { INT } else { STR })?;
+                let f = match a.get(1) {
+                    Some(f) => self.expr_as(&f.e, STR)?,
+                    None => HExpr { k: HK::Str(if make { "%Y-%m-%dT%H:%M:%SZ" } else { "" }.into()), ty: STR, span: sp },
+                };
+                if let HK::Str(s) = &f.k {
+                    if let Some(c) = crate::rt::time::unknown(s) {
+                        return Err(Diag::new("E022", f.span, format!("a time format has no `%{}`", c)).note(None, "it has %Y %m %d %H %M %S %f (fraction) %z (offset) %b (Dec) %a (Mon) %y %e %I %p %j %s (seconds since 1970) %F %T"));
+                    }
+                }
+                mk(if make { Bi::FormatTime } else { Bi::Time }, vec![x, f, HExpr { k: HK::Int(unit), ty: INT, span: sp }], if make { STR } else { INT })
+            }
+            "now" | "now_ms" => {
+                self.args(n, a, &[], sp)?;
+                // What it says isn't in any key, so a `flow` that asks can't be reused.
+                self.flows.iter_mut().for_each(|f| f.opens = true);
+                self.effects.push((self.cur, 't', sp, None, inflow));
+                mk(Bi::Now, vec![HExpr { k: HK::Int(if n == "now" { 1000 } else { 1 }), ty: INT, span: sp }], INT)
+            }
             "read" => {
                 let v = self.args(n, a, &[STR], sp)?;
                 self.effects.push((self.cur, 'r', sp, Some(self.text(a[0].e.span).to_string()), inflow));
@@ -1879,7 +1905,7 @@ impl<'a> Checker<'a> {
 
 const METHODS: &[&str] = &["len", "contains", "starts_with", "ends_with", "find", "split", "lines", "words", "trim", "lower", "upper", "replace", "repeat", "byte", "int_or", "float_or", "int", "float", "first", "last", "sum", "max", "min", "keys", "values", "pop", "sorted"];
 const ARR_METHODS: &[&str] = &["len", "push", "pop", "first", "last", "contains", "index_of", "join", "sum", "max", "min", "sort", "sorted", "reverse", "clear", "remove"];
-const BUILTINS: &[&str] = &["print", "eprint", "len", "int", "float", "str", "abs", "min", "max", "sqrt", "floor", "ceil", "round", "exp", "ln", "log10", "log2", "sin", "cos", "tan", "atan2", "pow", "hash", "to_json", "from_json", "read", "files", "write", "append", "fail"];
+const BUILTINS: &[&str] = &["print", "eprint", "len", "int", "float", "str", "abs", "min", "max", "sqrt", "floor", "ceil", "round", "exp", "ln", "log10", "log2", "sin", "cos", "tan", "atan2", "pow", "hash", "to_json", "from_json", "time", "time_ms", "format_time", "now", "read", "files", "write", "append", "fail"];
 
 fn join(a: &Merge, b: &Merge) -> Option<Merge> {
     use Merge::*;

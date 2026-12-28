@@ -586,8 +586,8 @@ impl<'a> Parser<'a> {
 }
 
 impl Arena {
-    /// A leaked scratch buffer, only for the rare key that contains an escape.
-    fn new_small(n: usize) -> Arena {
+    /// A leaked scratch buffer, for small things that are made once or rarely.
+    pub fn new_small(n: usize) -> Arena {
         let b = Box::leak(vec![0u64; n / 8 + 2].into_boxed_slice());
         let p = b.as_mut_ptr() as *mut u8;
         Arena { ptr: p, base: p, end: unsafe { p.add(b.len() * 8) }, grow: Default::default(), guard: p }

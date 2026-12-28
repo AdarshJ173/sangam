@@ -862,6 +862,9 @@ fn format_spec(t: &str) -> Option<(usize, Fmt)> {
     let (w, d) = match s.split_once('.') { Some((w, d)) => (w, Some(d)), None => (s, None) };
     if !w.is_empty() {
         f.width = w.parse().ok().filter(|w| *w <= 10_000)?;
+        if w.starts_with('0') && f.width > 0 {
+            f.align = b'0';
+        }
     } else if f.align != 0 || d.is_none() {
         return None;
     }

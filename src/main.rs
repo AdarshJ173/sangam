@@ -94,7 +94,7 @@ fn start() {
                 exit(0)
             }
             "run" | "check" | "test" | "fix" | "plan" | "ir" if cmd.is_empty() => cmd = x,
-            _ if cmd.is_empty() && x.ends_with(".sgm") => {
+            _ if cmd.is_empty() && (x == "-" || x.ends_with(".sgm")) => {
                 cmd = "run".into();
                 cx.file = x;
                 break;

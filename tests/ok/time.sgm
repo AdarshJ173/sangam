@@ -1,0 +1,27 @@
+test "reading times" {
+    let t = time("2026-12-28T10:00:00Z")
+    assert t == 1_798_452_000
+    assert time("2026-12-28 10:00:00") == t and time("2026-12-28T15:30:00+05:30") == t
+    assert time("2026-12-28T10:00:00.250Z") == t and time_ms("2026-12-28T10:00:00.25Z") == t * 1000 + 250
+    assert time("28/Dec/2026:10:00:00 +0000") == t and time("[28/Dec/2026:12:00:00 +0200]") == t
+    assert time("Mon, 28 Dec 2026 10:00:00 GMT") == t
+    assert time("2017-05-16 00:00:00.008") == 1_494_892_800
+    assert time("Dec 10 07:02:47") - time("Dec 10 06:55:48") == 419
+    assert time("08:05:32") == 29_132
+    assert time("17/May/2015") < time("01/Jun/2015")
+    assert time("28.12.26 10h", "%d.%m.%y %Hh") == t
+    assert time("12/28/2026 03:05 PM", "%m/%d/%Y %I:%M %p") == t + 18_300
+    assert time("1798452000", "%s") == t
+    assert time("2024-02-29") - time("2024-02-28") == 86_400
+}
+test "writing times" {
+    let t = time("2026-12-28T10:00:05Z")
+    assert format_time(t) == "2026-12-28T10:00:05Z"
+    assert format_time(t, "%Y-%m") == "2026-12" and format_time(t, "%a %d %b %H:%M") == "Mon 28 Dec 10:00"
+    assert format_time(-1, "%F %T") == "1969-12-31 23:59:59"
+    assert now() > t - 86_400 * 30
+    for i in 0..2000 {
+        let d = i * 7_777_777 - 5_000_000_000
+        assert time(format_time(d)) == d
+    }
+}

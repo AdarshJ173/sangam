@@ -115,6 +115,8 @@ enum Look {
     Slot = 0,
     Get = 1,
     Find = 2,
+    /// Defaults if missing.
+    Peek = 3,
 }
 
 #[derive(Clone)]
@@ -1515,7 +1517,16 @@ impl<'h> Lower<'h> {
         match &e.k {
             HK::Var(v) => Loc::Words(self.env[self.slot(*v)].to_vec()),
             HK::Field(a, i) => {
-                let l = self.loc(a);
+                let l = match &a.k {
+                    // `m[k].f` may be read before the key is set, as `m[k].f += 1` may be the first use.
+                    HK::MapGet(m, k) => {
+                        let h = self.expr(m)[0];
+                        let k = self.key(k);
+                        let p = self.entry(Look::Peek, m.ty, h, k, Some(e.span));
+                        Loc::Mem { base: p, idx: NONE, scale: 0, off: 0, any: true, byte: false }
+                    }
+                    _ => self.loc(a),
+                };
                 let T::Struct(s) = self.t().get(a.ty) else { unreachable!() };
                 self.field_loc(l, s, *i)
             }
@@ -1539,7 +1550,7 @@ impl<'h> Lower<'h> {
         let T::Map(kt, vt) = self.t().get(ty) else { unreachable!() };
         let id = |l: Look, e: u32| (Op::CallRt(false), h, k.0, k.1, (ty as i64) << 2 | l as i64, e);
         for l in [Look::Slot, Look::Get, Look::Find] {
-            if l as i64 <= how as i64 {
+            if l == how || (l as i64) < 2 && l as i64 <= how as i64 {
                 if let Some(v) = self.gvn.get(&id(l, self.epoch[Mem::Hdr as usize])) {
                     let v = *v;
                     if how == Look::Slot {
@@ -1559,8 +1570,9 @@ impl<'h> Lower<'h> {
             (Look::Find, true) => rf::rt_find_str as usize,
             (Look::Find, _) => rf::rt_find_int as usize,
             (Look::Get, _) => rf::rt_map_get as usize,
+            (Look::Peek, _) => rf::rt_map_peek as usize,
         };
-        let p = if kt == STR || how == Look::Get { self.rt(f, &[t, h, k.0, k.1], sp) } else { self.rt(f, &[t, h, k.0], sp) };
+        let p = if kt == STR || matches!(how, Look::Get | Look::Peek) { self.rt(f, &[t, h, k.0, k.1], sp) } else { self.rt(f, &[t, h, k.0], sp) };
         if how == Look::Slot {
             // A new entry may move the others.
             self.bump_all(&[true, false, false, false, true, false]);
@@ -2067,7 +2079,7 @@ impl<'h> Lower<'h> {
                     self.put(e.ty, w, f.and_then(|f| f.dec));
                     if let Some(f) = pad {
                         let right = matches!(e.ty, INT | FLOAT);
-                        let a = match f.align { b'<' => 0, b'>' => 1, b'^' => 2, _ => right as i64 };
+                        let a = match f.align { b'<' => 0, b'>' => 1, b'^' => 2, b'0' => 3, _ => right as i64 };
                         let (w, a) = (self.int(f.width as i64), self.int(a));
                         self.rt(rf::rt_pad as usize, &[w, a], None);
                     }

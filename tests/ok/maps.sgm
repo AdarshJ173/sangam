@@ -1,0 +1,16 @@
+struct A { n: int, first: str, all: [int], best: int = -1 }
+test "a field can be read before its key is set" {
+    var a: {str: A} = {}
+    for w in "x y x".words() {
+        if a[w].n == 0 { a[w].first = w }
+        a[w].n += 1
+        a[w].all.push(a[w].n)
+    }
+    assert a["x"].first == "x" and a["x"].n == 2 and a["x"].all == [1, 2]
+    assert a["z"].n == 0 and a["z"].all.len() == 0 and a["z"].best == -1 and a["z"].first == ""
+    assert a.len() == 2 and !a.has("z")
+    let k = "new"
+    let before = a[k].all
+    a[k].all.push(5)
+    assert before.len() == 0 and a[k].all == [5] and a["other"].all.len() == 0
+}

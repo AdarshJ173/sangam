@@ -43,7 +43,7 @@ impl BinOp {
 pub struct Fmt {
     pub dec: Option<u32>,
     pub width: u32,
-    /// `<`, `>`, `^`, or 0: numbers to the right, everything else to the left.
+    /// `<`, `>`, `^`, `0` for zeros in front, or 0: numbers to the right, everything else to the left.
     pub align: u8,
 }
 #[derive(Clone, Debug)]
