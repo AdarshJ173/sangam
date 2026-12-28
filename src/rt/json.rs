@@ -122,8 +122,71 @@ unsafe fn skip_value(p: *const u8, end: *const u8) -> R<*const u8> {
         }
     }
 }
-#[inline(never)]
+/// The end of the object or array at `p`, found 64 bytes at a time: brackets outside of strings are
+/// counted, and only where the count could reach zero is it looked at more closely. Null if it isn't as
+/// it should be; then `skip_slowly` says what is wrong.
+#[inline(always)]
+unsafe fn skip_wide<const L: u8>(p: *const u8, end: *const u8) -> *const u8 {
+    let (mut q, mut depth) = (p, 0i64);
+    // Whether the last block ended inside a string (all ones), and with a backslash that counts.
+    let (mut inside, mut escape) = (0u64, 0u64);
+    while q < end {
+        let [mut quotes, slashes, open, close] = structure::<L>(q);
+        if slashes | escape != 0 {
+            // A backslash counts unless an earlier one of its row made it a plain character.
+            let s = slashes & !escape;
+            let after = s << 1 | escape;
+            let even = 0x5555555555555555u64;
+            let (row, over) = (s & !even & !after).overflowing_add(s);
+            escape = over as u64;
+            quotes &= !((even ^ row << 1) & after);
+        }
+        let text = ones_between::<L>(quotes) ^ inside;
+        if slashes & !text != 0 {
+            return std::ptr::null();
+        }
+        inside = (text as i64 >> 63) as u64;
+        let (open, mut close) = (open & !text, close & !text);
+        let n = close.count_ones() as i64;
+        if n >= depth {
+            let mut closed = 0;
+            while close != 0 {
+                let b = close & close.wrapping_neg();
+                closed += 1;
+                if depth + (open & (b - 1)).count_ones() as i64 == closed {
+                    let e = q.add(b.trailing_zeros() as usize + 1);
+                    return if e <= end { e } else { std::ptr::null() };
+                }
+                close ^= b;
+            }
+        }
+        depth += open.count_ones() as i64 - n;
+        q = q.add(64);
+    }
+    std::ptr::null()
+}
+unsafe fn skip_0(p: *const u8, end: *const u8) -> *const u8 {
+    skip_wide::<0>(p, end)
+}
+#[target_feature(enable = "avx2,bmi1,bmi2,popcnt,lzcnt,pclmulqdq")]
+unsafe fn skip_1(p: *const u8, end: *const u8) -> *const u8 {
+    skip_wide::<1>(p, end)
+}
+#[target_feature(enable = "avx2,bmi1,bmi2,popcnt,lzcnt,pclmulqdq,avx512f,avx512bw,avx512dq,avx512vl")]
+unsafe fn skip_2(p: *const u8, end: *const u8) -> *const u8 {
+    skip_wide::<2>(p, end)
+}
+#[inline(always)]
 unsafe fn skip_nested(p: *const u8, end: *const u8) -> R<*const u8> {
+    let q = match level() {
+        2 => skip_2(p, end),
+        1 => skip_1(p, end),
+        _ => skip_0(p, end),
+    };
+    if q.is_null() || super::scan::byte_wise() { skip_slowly(p, end) } else { Ok(q) }
+}
+#[inline(never)]
+unsafe fn skip_slowly(p: *const u8, end: *const u8) -> R<*const u8> {
     let mut d = 0usize;
     let mut q = p;
     while q < end {

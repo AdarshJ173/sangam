@@ -13,6 +13,7 @@ pub fn has_avx512() -> bool {
             && is_x86_feature_detected!("avx512dq")
             && is_x86_feature_detected!("avx512vl")
             && is_x86_feature_detected!("bmi2")
+            && is_x86_feature_detected!("pclmulqdq")
     })
 }
 
@@ -24,7 +25,7 @@ pub fn level() -> u8 {
     *H.get_or_init(|| {
         if has_avx512() {
             2
-        } else if std::env::var_os("SANGAM_NO_AVX2").is_none() && is_x86_feature_detected!("avx2") && is_x86_feature_detected!("bmi2") && is_x86_feature_detected!("lzcnt") {
+        } else if std::env::var_os("SANGAM_NO_AVX2").is_none() && is_x86_feature_detected!("avx2") && is_x86_feature_detected!("bmi2") && is_x86_feature_detected!("pclmulqdq") && is_x86_feature_detected!("lzcnt") {
             1
         } else {
             0
@@ -68,6 +69,36 @@ pub unsafe fn which<const L: u8, const N: usize>(p: *const u8, c: [u8; N]) -> [u
         }
     }
     r
+}
+
+/// Where quotes, backslashes, opening and closing brackets stand in the 64 bytes at `p`.
+#[inline(always)]
+pub unsafe fn structure<const L: u8>(p: *const u8) -> [u64; 4] {
+    // `[` and `{`, and `]` and `}`, are the same but for one bit.
+    match L {
+        2 => {
+            let v = _mm512_loadu_si512(p as *const _);
+            let w = _mm512_or_si512(v, _mm512_set1_epi8(0x20));
+            [_mm512_cmpeq_epi8_mask(v, _mm512_set1_epi8(b'"' as i8)), _mm512_cmpeq_epi8_mask(v, _mm512_set1_epi8(b'\\' as i8)), _mm512_cmpeq_epi8_mask(w, _mm512_set1_epi8(b'{' as i8)), _mm512_cmpeq_epi8_mask(w, _mm512_set1_epi8(b'}' as i8))]
+        }
+        _ => {
+            let [q, s] = which::<L, 2>(p, [b'"', b'\\']);
+            let [a, b, c, d] = which::<L, 4>(p, [b'{', b'[', b'}', b']']);
+            [q, s, a | b, c | d]
+        }
+    }
+}
+/// For each odd one-bit in `x`, ones from it up to the bit before the next.
+#[inline(always)]
+pub unsafe fn ones_between<const L: u8>(x: u64) -> u64 {
+    if L > 0 {
+        return _mm_cvtsi128_si64(_mm_clmulepi64_si128(_mm_set_epi64x(0, x as i64), _mm_set1_epi8(-1), 0)) as u64;
+    }
+    let mut i = x;
+    for s in [1, 2, 4, 8, 16, 32] {
+        i ^= i << s;
+    }
+    i
 }
 
 /// The digits in the low `n` bytes of `v` (1 to 8) as a number, or None if something isn't a digit.

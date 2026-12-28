@@ -28,6 +28,7 @@ the ones `bench/run.py` uses. Rivals, where given, are optimised builds without 
 | 17 | Maps with int keys (`memo`) | When the keys lie close together (their range is under four times the room for entries), the index is a plain table by key: no hash, no comparison, and half the memory. Checked each time the map grows, back to hashing when a key lies far away | 770 ms | 173 to 240 ms (Rust 500) | yes |
 | 18 | Sorting 5 million ints | One thread compared elements. Now a counting pass on all threads deals them out by their highest eight bits into 256 pieces, and each piece is sorted in cache by further counting passes. Text goes by eight bytes at a time and several keys one after the other, with comparisons only for small groups of equals | 168 ms; a million structs by text 470, by two keys 595 ms | 90 ms (Rust with rayon 158); 205, 220 ms | yes |
 | 19 | Recursion (`fib`) | Small functions were meant to be unrolled into themselves, but any call counted as making a function too large, so it never happened. Now calls of itself don't count, and four levels are unrolled | 480 ms | 209 to 236 ms (C 156, Rust 235) | yes |
+| 20 | Real JSON lines, 936 MB, two fields of thirteen | 74% of the time went into stepping over nested values byte by byte. Now quotes, backslashes and brackets are found 64 bytes at a time, text is masked out by a carry-less multiplication (the method of simdjson, read about in its paper; the code is ours), and brackets are only counted: a block is looked at closely when the count could reach zero in it | 186 ms | 96 ms (AVX2 98, SSE 122) | yes |
 
 Vector and scalar code must agree on every bit and every error message. `tests/fuzz_flows.py` checks
 that with random programs; 11,000 ran without a difference before 2 to 4 went in, and the vector version
@@ -39,3 +40,7 @@ differences, all from one mistake: after a stray quote the index went on with th
 
 `tests/fuzz_scan.py`: 1,500 random patterns with 120,000 matching lines. It found that a number followed
 by text that could belong to it (`{a:float}e{b}`) was read past its end; the text now decides.
+
+`tests/fuzz_json.py`: 1,000 files of random records with nested values, text full of brackets, quotes and
+rows of backslashes, and damaged lines. All agree with the byte-by-byte reader and, where every line is
+sound, with Python. With one planted mistake in the handling of backslashes, 4 of 200 files differ.

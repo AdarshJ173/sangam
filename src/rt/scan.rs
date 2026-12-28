@@ -611,7 +611,7 @@ impl Scanner {
 
 /// Tests set `SANGAM_SLOW_CSV` to read every row byte by byte and compare.
 #[inline(always)]
-fn byte_wise() -> bool {
+pub fn byte_wise() -> bool {
     use std::sync::OnceLock;
     static H: OnceLock<bool> = OnceLock::new();
     *H.get_or_init(|| std::env::var_os("SANGAM_SLOW_CSV").is_some())
