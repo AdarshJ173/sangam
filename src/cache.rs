@@ -211,6 +211,10 @@ pub fn private_file(p: &std::path::Path, b: &[u8]) -> std::io::Result<()> {
     std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(p)?.write_all(b)
 }
 fn write(p: PathBuf, b: &[u8]) {
+    // Made of a file that was cut in the meantime, perhaps.
+    if crate::rt::file::cut().is_some() {
+        return;
+    }
     let Some(d) = p.parent() else { return };
     // Several threads of one process may be here at once, so the process's number isn't enough.
     static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);

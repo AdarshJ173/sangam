@@ -157,8 +157,12 @@ impl Prog {
             let e: extern "C" fn(*mut Ctx, usize, i64, i64, i64, i64) -> u64 = std::mem::transmute(self.image.enter);
             e(c, p as usize, 0, 0, 0, 0)
         };
+        let cut = crate::rt::file::cut();
         if r == 0 {
-            return Ok(());
+            // What has been printed was made of a text that isn't all there.
+            let Some(msg) = cut else { return Ok(()) };
+            c.out.clear();
+            return Err(Failure { span: Default::default(), code: "R004", msg });
         }
         let site = if c.inner_site != 0 { c.inner_site } else { c.trap_site };
         let mut f = Failure { span: Default::default(), code: "R000", msg: c.msg.take().unwrap_or_default() };
@@ -182,6 +186,10 @@ impl Prog {
                 }
                 _ => f.code = "R004",
             }
+        }
+        if let Some(m) = cut {
+            f.code = "R004";
+            f.msg = m;
         }
         c.trapped = 0;
         c.trap_site = 0;

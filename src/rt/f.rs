@@ -662,7 +662,7 @@ fn once(c: &mut Ctx, path: &[u8], large: bool) -> Result<Option<(File, Vec<u8>)>
         return Ok(None);
     }
     if md.len() > SMALL as u64 {
-        let Ok(m) = File::map(&f, md.len() as usize) else { return Ok(None) };
+        let Ok(m) = File::map(&f, md.len() as usize, name) else { return Ok(None) };
         if File::odd(m.bytes()) {
             unsafe { m.unmap() };
             return Ok(None);
@@ -762,6 +762,12 @@ unsafe fn src_next<const L: u8>(c: C, sc: *mut Scanner) -> i64 {
     match (*sc).next::<L>(&mut (*c).arena) {
         Ok(b) => {
             (*sc).at += 1;
+            if !b {
+                if let Some(m) = super::file::cut() {
+                    (*c).trap(m);
+                    return 0;
+                }
+            }
             if !b && !(*c).worker && (*sc).skipped > 0 && (*c).scanners.iter().any(|s| std::ptr::eq(&**s, sc)) {
                 let (n, f) = (std::mem::take(&mut (*sc).skipped), (*sc).first_skipped as usize);
                 super::flow::report_skipped(&mut *c, n, f);
@@ -1563,7 +1569,9 @@ pub unsafe extern "C" fn rt_builtin(c: C, b: i64, ty: Ty, a: *const i64, o: *mut
             if let Err(e) = c.shared.access.read().unwrap().may_write(&p) {
                 return c.trap(e);
             }
-            let r = if bi == Bi::Write {
+            let r = if let Some(m) = super::file::cut() {
+                Err(std::io::Error::other(m))
+            } else if bi == Bi::Write {
                 super::flow::write(c.shared, &p, str2())
             } else {
                 if super::flow::forget(c.shared, &p) {

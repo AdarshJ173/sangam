@@ -206,8 +206,8 @@ fn another_build() {
     }
     // The same program at another time stands for another build, as it does for stored results.
     let exe = format!("{}/sangam", t.0);
-    std::fs::write(&exe, std::fs::read(env!("CARGO_BIN_EXE_sangam")).unwrap()).unwrap();
-    std::fs::set_permissions(&exe, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    // By another process: a test beside this one that starts a program would inherit the open file, and it couldn't be run.
+    assert!(Command::new("cp").args([env!("CARGO_BIN_EXE_sangam"), &exe]).status().unwrap().success());
     let kept = |exe: &str| {
         let c = Command::new(exe).env("SANGAM_SHARE_ALL", "1").env("SANGAM_CACHE", format!("{}/cache", t.0)).args(["--time", "-e", &program("struct R { k: str, n: int } { flow r in json(p, R) { a[r.k] += float(r.n) * 2.0 } }", 9), &format!("{}/f.json", t.0)]).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
         read(c).2

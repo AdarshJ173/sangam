@@ -912,6 +912,9 @@ unsafe fn flow_src(ctx: *mut Ctx, id: usize, p: *const u8, len: usize, env: i64,
         s.range(p.lo as *const u8, p.hi as *const u8);
         Ok((&mut **s as *mut Scanner as i64, 0))
     });
+    if let (Some(m), true) = (super::file::cut(), r.is_some()) {
+        return ctx.trap(m);
+    }
     if let Some((s, ..)) = &share {
         sh.shared_used.fetch_add(s.used.load(Ordering::Relaxed) as usize, Ordering::Relaxed);
         s.done();

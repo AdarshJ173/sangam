@@ -6,6 +6,72 @@ extern "C" {
     fn mmap(a: *mut u8, len: usize, prot: i32, flags: i32, fd: i32, off: i64) -> *mut u8;
     fn munmap(a: *mut u8, len: usize) -> i32;
     fn madvise(a: *mut u8, len: usize, advice: i32) -> i32;
+    fn sigaction(sig: i32, new: *const Action, old: *mut Action) -> i32;
+    fn __errno_location() -> *mut i32;
+}
+
+// ---- files that get shorter while they are read ----
+//
+// A log that is cut while it is mapped (`logrotate` does so with `copytruncate`) has no pages behind its new end, and
+// touching one raises SIGBUS. The handler puts zeros there, so that whatever is running can come to its end, and writes
+// down which file it was. Before anything is made of what was read, `cut` is asked, and the program stops with an error.
+
+/// What `sigaction` takes on x86-64 Linux.
+#[repr(C)]
+struct Action {
+    f: usize,
+    mask: [u64; 16],
+    flags: i32,
+    restorer: usize,
+}
+/// Address, length and name of each mapped file.
+static MAPS: std::sync::Mutex<Vec<(usize, usize, String)>> = std::sync::Mutex::new(vec![]);
+/// Address of the first one that was cut.
+static CUT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+extern "C" fn on_bus_error(_: i32, info: *const u8, _: *const u8) {
+    use std::sync::atomic::Ordering::Relaxed;
+    unsafe {
+        let errno = *__errno_location();
+        let at = *(info.add(16) as *const usize);
+        // Whoever holds the lock isn't this thread: it isn't held while a file's text is touched.
+        let maps = loop {
+            match MAPS.try_lock() {
+                Ok(m) => break Some(m),
+                Err(std::sync::TryLockError::WouldBlock) => std::hint::spin_loop(),
+                Err(_) => break None,
+            }
+        };
+        let hit = maps.and_then(|m| m.iter().find(|m| at >= m.0 && at < m.0 + m.1.next_multiple_of(4096)).map(|m| (m.0, m.1)));
+        let page = at & !4095;
+        let done = hit.is_some_and(|(base, len)| mmap(page as *mut u8, (base + len).next_multiple_of(4096) - page, 1, 0x32, -1, 0) as usize == page);
+        if let (true, Some((base, _))) = (done, hit) {
+            let _ = CUT.compare_exchange(0, base, Relaxed, Relaxed);
+        } else {
+            // Something else: let it happen again, and end the program as it would have.
+            sigaction(7, &Action { f: 0, mask: [0; 16], flags: 0, restorer: 0 }, std::ptr::null_mut());
+        }
+        *__errno_location() = errno;
+    }
+}
+fn note_map(base: usize, len: usize, name: &str) {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    // SA_SIGINFO | SA_ONSTACK | SA_RESTART
+    ONCE.call_once(|| unsafe {
+        sigaction(7, &Action { f: on_bus_error as *const () as usize, mask: [0; 16], flags: 0x4 | 0x0800_0000 | 0x1000_0000, restorer: 0 }, std::ptr::null_mut());
+    });
+    MAPS.lock().unwrap().push((base, len, name.into()));
+}
+/// The error, if a file that this program reads has become shorter in the meantime.
+#[inline]
+pub fn cut() -> Option<String> {
+    let base = CUT.load(std::sync::atomic::Ordering::Relaxed);
+    if base == 0 {
+        return None;
+    }
+    let m = MAPS.lock().unwrap();
+    let name = m.iter().find(|m| m.0 == base).map(|m| m.2.clone()).unwrap_or_default();
+    Some(format!("`{}` became shorter while it was being read; run this again, or read a copy", name))
 }
 
 #[derive(Clone, Copy)]
@@ -218,14 +284,14 @@ impl Map {
             b[n..].fill(0);
             return Ok((Map { ptr: b.as_ptr(), len: n }, md));
         }
-        let m = Self::map(&f, len)?;
+        let m = Self::map(&f, len, path)?;
         if Texts::on() {
             Texts::with(|t| t.maps.push(m));
         }
         Ok((m, md))
     }
     /// Maps a file, with a zero page after its end.
-    pub fn map(f: &std::fs::File, len: usize) -> std::io::Result<Map> {
+    pub fn map(f: &std::fs::File, len: usize, name: &str) -> std::io::Result<Map> {
         unsafe {
             let total = Self::span(len);
             let base = mmap(std::ptr::null_mut(), total, 1, 0x22, -1, 0);
@@ -238,6 +304,7 @@ impl Map {
                     return Err(std::io::Error::last_os_error());
                 }
                 madvise(base, len, 14);
+                note_map(base as usize, len, name);
             }
             Ok(Map { ptr: base, len })
         }
@@ -248,6 +315,14 @@ impl Map {
     /// Takes back what `map` made. Nothing may point into it any more.
     pub unsafe fn unmap(self) {
         changed(true);
+        let mut maps = MAPS.lock().unwrap();
+        let base = self.ptr as usize;
+        // The name of one that was cut is still needed.
+        if CUT.load(std::sync::atomic::Ordering::Relaxed) != base {
+            if let Some(i) = maps.iter().rposition(|m| m.0 == base) {
+                maps.swap_remove(i);
+            }
+        }
         munmap(self.ptr as *mut u8, Self::span(self.len));
     }
     pub fn bytes(&self) -> &'static [u8] {

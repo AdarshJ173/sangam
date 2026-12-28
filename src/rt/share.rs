@@ -540,6 +540,10 @@ fn view(m: Map, l: &Leaf, kept: Ty) -> Option<(usize, u64, usize, Column)> {
     Some((rows, w(3), w(4) as usize, c))
 }
 fn keep(p: &PathBuf, b: &[u8]) {
+    // Made of a file that was cut in the meantime, perhaps.
+    if super::file::cut().is_some() {
+        return;
+    }
     static N: AtomicU64 = AtomicU64::new(0);
     if p.exists() {
         return;

@@ -57,3 +57,7 @@ matched between the two bytes of an `é`; since that is fixed, none does.
 
 A test for row 27 passed at first with its two copying steps taken out: it compared a wrong answer with
 itself. It now reads another file in between and compares with text that stays, and fails without either.
+
+A file that is cut while it is mapped used to end the program with a bus error, as it does in every tool that
+maps files. Now zeros are put where the text was, the program comes to its next stop and says which file it was.
+Asking costs one load at the end of each loop over a file.

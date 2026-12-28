@@ -9,6 +9,12 @@ fn files(d: &str) -> Vec<String> {
     assert!(!v.is_empty());
     v
 }
+/// A path of this process alone, so that several runs of these tests don't meet.
+fn tmp(name: &str) -> String {
+    let d = format!("/tmp/sangam-{}", std::process::id());
+    std::fs::create_dir_all(&d).unwrap();
+    format!("{}/{}", d, name)
+}
 fn sangam(a: &[&str]) -> (i32, String, String) {
     let o = Command::new(env!("CARGO_BIN_EXE_sangam")).args(a).output().unwrap();
     (o.status.code().unwrap_or(-1), String::from_utf8_lossy(&o.stdout).into(), String::from_utf8_lossy(&o.stderr).into())
@@ -17,13 +23,17 @@ fn sangam(a: &[&str]) -> (i32, String, String) {
 #[test]
 fn ok() {
     for (f, t) in [("top.txt", "1\n"), ("a/x.txt", "1\n2\n"), ("a/b/y.txt", "1\n2\n3\n"), ("a/b/z.md", "1\n"), ("a/.hidden/h.txt", "1\n")] {
-        let p = format!("/tmp/sangam-tree/{}", f);
+        let p = format!("{}/{}", tmp("sangam-tree"), f);
         std::fs::create_dir_all(std::path::Path::new(&p).parent().unwrap()).unwrap();
         std::fs::write(p, t).unwrap();
     }
     // Not found by patterns with `**`, or the text would count twice.
-    let _ = std::os::unix::fs::symlink("x.txt", "/tmp/sangam-tree/a/link.txt");
+    let _ = std::os::unix::fs::symlink("x.txt", tmp("sangam-tree/a/link.txt"));
     for f in files("ok") {
+        // What they write goes to a place of this process.
+        let src = std::fs::read_to_string(&f).unwrap().replace("/tmp/sangam-", &tmp("sangam-"));
+        let f = tmp(std::path::Path::new(&f).file_name().unwrap().to_str().unwrap());
+        std::fs::write(&f, src).unwrap();
         if f.contains("script") {
             let (c, o, e) = sangam(&["run", &f]);
             assert!(c == 0, "{}\n{}{}", f, o, e);
@@ -150,7 +160,7 @@ fn fuzz(f: &str) {
 fn gzip() {
     // `printf 'a 1\nb 2\n' | gzip -n`, twice in one file, as `cat x.gz y.gz` makes.
     let one: &[u8] = &[31, 139, 8, 0, 0, 0, 0, 0, 2, 255, 75, 84, 48, 228, 74, 82, 48, 226, 2, 0, 126, 78, 143, 151, 8, 0, 0, 0];
-    let p = "/tmp/sangam-gz.log.gz";
+    let p = &*tmp("gz.log.gz");
     std::fs::write(p, [one, one].concat()).unwrap();
     let src = format!("fn main() reads \"{0}\" {{ var n = 0 flow l in scan(\"{0}\", \"{{}} {{x:int}}\") {{ n += l.x }} print(n, read(\"{0}\").len()) }}", p);
     let (c, o, e) = sangam(&["-e", &src]);
@@ -163,7 +173,7 @@ fn gzip() {
 /// The same without a file, with inner loops, where the number of additions isn't known beforehand.
 #[test]
 fn shared_results_inside_loops() {
-    let p = "/tmp/sangam-groups-inner.sgm";
+    let p = &*tmp("groups-inner.sgm");
     // `BIG` cancels out in order, but not in another one.
     let src = r#"fn main() {
     var a: {str: int} = {}
@@ -206,7 +216,7 @@ fn shared_results_inside_loops() {
 /// A thread's chunks share their results where the order of merging can't show. It must not show.
 #[test]
 fn shared_results() {
-    let (d, p) = ("/tmp/sangam-groups.txt", "/tmp/sangam-groups.sgm");
+    let (d, p) = (&*tmp("groups.txt"), &*tmp("groups.sgm"));
     let mut s = String::new();
     let mut x = 1u64;
     while s.len() < 26 << 20 {
@@ -253,7 +263,7 @@ fn main(f: str) reads f {
 /// Patterns over a tree with links, hidden names and enough directories for all threads.
 #[test]
 fn file_patterns() {
-    let d = "/tmp/sangam-walk";
+    let d = &*tmp("walk");
     let _ = std::fs::remove_dir_all(d);
     let mut all = vec![];
     for i in 0..60 {
@@ -268,7 +278,7 @@ fn file_patterns() {
         std::os::unix::fs::symlink("..", format!("{}/d{}/up", d, i)).unwrap();
     }
     all.sort();
-    let p = "/tmp/sangam-walk.sgm";
+    let p = &*tmp("walk.sgm");
     std::fs::write(p, "fn main(p: str) reads \"*\" {\n    for f in files(p) { print(f) }\n}\n").unwrap();
     let seen = |f: &&String| !f.contains("/.");
     let check = |pat: &str, want: Vec<&String>| {
@@ -290,7 +300,7 @@ fn file_patterns() {
 /// Text from a file that is stored outside the loop which read it, in every way there is.
 #[test]
 fn text_outlives_its_file() {
-    let d = "/tmp/sangam-stays";
+    let d = &*tmp("stays");
     let _ = std::fs::remove_dir_all(d);
     std::fs::create_dir_all(d).unwrap();
     let mut x = 9u64;
@@ -303,7 +313,7 @@ fn text_outlives_its_file() {
         }
         std::fs::write(format!("{}/f{:03}.txt", d, i), s).unwrap();
     }
-    let p = "/tmp/sangam-stays.sgm";
+    let p = &*tmp("stays.sgm");
     let body = r#"
 struct S { word: str, n: int }
 fn find(p: str, what: str) -> str {
@@ -393,7 +403,7 @@ fn main(d: str) reads d {
 
 #[test]
 fn many_files() {
-    let d = "/tmp/sangam-many";
+    let d = &*tmp("many");
     let _ = std::fs::remove_dir_all(d);
     std::fs::create_dir_all(d).unwrap();
     let mut x = 7u64;
@@ -409,7 +419,7 @@ fn many_files() {
     }
     std::fs::write(format!("{}/z.csv", d), "id,name,n\n1,a,2\n2,b,x\n").unwrap();
     std::fs::write(format!("{}/list.txt", d), (0..700).map(|i| format!("{}/f{:03}.csv\n", d, i)).collect::<String>()).unwrap();
-    let p = "/tmp/sangam-many.sgm";
+    let p = &*tmp("many.sgm");
     std::fs::write(p, r#"struct R { id: int, name: str, n: int }
 fn first(p: str, what: str) -> int {
     var i = 0
@@ -476,6 +486,35 @@ fn main(d: str) reads d {
     assert!(one.2.contains("z.csv:3:"), "{} {}", one.1, one.2);
     assert_eq!(one, sangam(&["--no-cache", "--threads", "4", "run", p, d]));
     std::fs::remove_dir_all(d).unwrap();
+}
+
+/// A mapped file that loses its end while it is read ends the program with an error, whatever it was doing.
+#[test]
+fn file_gets_shorter() {
+    let (log, gate, out) = (tmp("cut.log"), tmp("cut.fifo"), tmp("cut.out"));
+    assert!(Command::new("mkfifo").arg(&gate).status().unwrap().success());
+    let row = "some words on a line\n";
+    // Each program waits for the gate after it has opened the file, and only then reads on.
+    for (left, src) in [
+        (0, "print(1) var n = 0 for i, l in lines(LOG) { if i == 0 { n += len(read(GATE)) } n += len(l) } print(n)"),
+        (row.len() * 1000, "print(1) var n = 0 let t = read(LOG) n += len(read(GATE)) for l in t.lines() { n += len(l) } print(n)"),
+        (row.len() * 100_000 + 7, "print(1) var n = 0 let t = read(LOG) n += len(read(GATE)) flow l in lines(LOG) { n += l.words().len() } write(OUT, \"{n}\")"),
+        (4096, "print(1) let t = read(LOG) let g = read(GATE) assert t.ends_with(\"line\\n\")"),
+    ] {
+        std::fs::write(&log, row.repeat(400_000)).unwrap();
+        let src = src.replace("LOG", &format!("{:?}", log)).replace("GATE", &format!("{:?}", gate)).replace("OUT", &format!("{:?}", out)).replace(" var ", "\nvar ").replace(" for ", "\nfor ").replace(" flow ", "\nflow ").replace(" print(n)", "\nprint(n)").replace(" let ", "\nlet ").replace(" n += len(read", "\nn += len(read").replace(" write", "\nwrite").replace(" assert", "\nassert");
+        let child = Command::new(env!("CARGO_BIN_EXE_sangam")).args(["--no-cache", "-e", &src]).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().unwrap();
+        // Opening the gate waits for the program to be there.
+        let mut g = std::fs::OpenOptions::new().write(true).open(&gate).unwrap();
+        std::fs::OpenOptions::new().write(true).open(&log).unwrap().set_len(left as u64).unwrap();
+        std::io::Write::write_all(&mut g, b"go").unwrap();
+        drop(g);
+        let o = child.wait_with_output().unwrap();
+        let e = String::from_utf8_lossy(&o.stderr);
+        assert!(o.status.code() == Some(101) && e.contains("cut.log` became shorter while it was being read"), "{}\n{:?} {}\n{}", src, o.status, e, String::from_utf8_lossy(&o.stdout));
+        assert!(!String::from_utf8_lossy(&o.stdout).contains("1\n") || o.stdout == b"1\n");
+    }
+    assert!(!std::path::Path::new(&out).exists());
 }
 
 /// Bytes that aren't valid UTF-8, other encodings and stray white space lose nothing on the way.
