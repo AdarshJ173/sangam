@@ -44,6 +44,20 @@ This part is **not** a new idea, and we don't claim it is.
 They have to *discover* at run time what a piece of work depends on, or they work at the size of a whole
 command, function or stage.
 
+## Sharing work between agents
+
+Also old, inside databases:
+
+- **QPipe** (SIGMOD 2005), **shared and cooperative scans** (VLDB 2007, 2008), **SharedDB** (2012) and
+  **GraftDB** (arXiv 2606.04303) let concurrent queries share one pass or one hash table.
+- **NoDB** (SIGMOD 2012) and **ReCache** (VLDB 2017) query raw CSV and JSON files and keep the parsed
+  columns that earlier queries needed.
+
+All of them are one server that every query is sent to. Agents don't share a server: each one starts
+its own short process, often in its own language. What we want to test is whether the same sharing works
+between **separate processes that never talk to each other**, through files alone, with no server to
+start and nothing for the agent to know about.
+
 ## The gap
 
 An agent's typical program is written, run once or a few times with small edits, and thrown away. For
