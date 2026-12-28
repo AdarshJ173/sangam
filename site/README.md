@@ -21,5 +21,5 @@ python3 -m http.server -d site/dist 8000       # then open http://localhost:8000
 
 Without JavaScript the pages keep their text, tables and figures. The charts show their last state.
 
-`.github/workflows/site.yml` builds the site and puts it on GitHub Pages. It only runs when someone starts it by hand.
+`.github/workflows/site.yml` builds the site and puts it on GitHub Pages. It runs on every push that changes something the site shows.
 Fonts: Newsreader, Anek Latin, Commit Mono, Tiro Devanagari and Tiro Telugu, all under the SIL Open Font License; the licences are beside them.
