@@ -1,6 +1,5 @@
-//! E034 5
-struct R { n: int }
-rows = [R{n: 1}, R{n: 2}]
-first = rows[0]
-first.n = 5
+//! E034 4
+rows = [{"n": 1, "k": "a"}, {"n": 2, "k": "b"}]
+for r in sorted(rows, key=lambda r: r["n"]):
+    r["n"] = 5
 print(rows)

@@ -652,7 +652,10 @@ impl<'a> Parser<'a> {
                         to.push(self.values()?);
                     }
                     r = to.pop().unwrap();
-                    let v = to.into_iter().map(|t| mk(StmtKind::Assign(t, op, r.clone()), self.prev())).collect();
+                    // A list or map is one, with several names.
+                    let one = matches!(&r.k, ExprKind::Int(_) | ExprKind::Float(_) | ExprKind::Str(..) | ExprKind::Bool(_) | ExprKind::Name(_));
+                    let first = to[0].clone();
+                    let v = to.into_iter().enumerate().map(|(i, t)| mk(StmtKind::Assign(t, op, if i == 0 || one { r.clone() } else { first.clone() }), self.prev())).collect();
                     return Ok(mk(StmtKind::Group(v), self.prev()));
                 }
                 if let (ExprKind::Name(n), AssignOp::Set) = (&e.k, op) {

@@ -1,6 +1,6 @@
-//! E034 5
-var groups: {str: [int]} = {}
-groups["a"] = [1]
-g = groups["a"]
-g.append(2)
-print(groups)
+//! E034 6
+struct R { n: int, k: str }
+rows = [R{n: 1, k: "a"}, R{n: 2, k: "b"}]
+by = {r.k: r for r in rows}
+by["a"].n = 9
+print(rows)

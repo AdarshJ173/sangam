@@ -9,8 +9,10 @@ pub use super::flow::{rt_flow_range, rt_flow_src};
 
 type C = *mut Ctx;
 unsafe fn ops(c: C) -> Ops<'static> {
-    Ops { t: &(*c).shared.types }
+    Ops { t: &(*c).shared.types, flat: false }
 }
+/// Set in a type's number: the new list or map holds the same lists and maps as the old one.
+pub const FLAT: Ty = 1 << 31;
 unsafe fn s<'a>(p: *const u8, n: usize) -> &'a [u8] {
     if n == 0 { &[] } else { std::slice::from_raw_parts(p, n) }
 }
@@ -32,7 +34,28 @@ pub extern "C" fn rt_round(_: C, how: i64, x: i64) -> i64 {
     }.to_bits() as i64
 }
 pub unsafe extern "C" fn rt_copy(c: C, ty: Ty, w: *mut i64, a: *mut super::arena::Arena) {
-    let o = ops(c);
+    let mut o = ops(c);
+    if ty & FLAT != 0 {
+        let ty = ty & !FLAT;
+        o.flat = true;
+        *w = match o.t.get(ty) {
+            T::Array(e) => slice(&o, c, e, *w as *const Arr, 0, (*(*w as *const Arr)).len) as i64,
+            T::Map(k, v) => {
+                let (h, n) = (&*(*w as *const Map), new_map(&mut (*c).arena));
+                let (kw, ew) = (o.t.words(k), o.entry_words(k, v));
+                for i in 0..h.used {
+                    let p = h.entry(i, ew);
+                    if *p != 0 {
+                        let (q, _) = (*n).slot(k == STR, *p.add(1) as i64, if k == STR { *p.add(2) as i64 } else { 0 }, ew, false);
+                        o.copy(v, p.add(1 + kw) as *const i64, q.add(1 + kw) as *mut i64, &mut (*c).arena, false);
+                    }
+                }
+                n as i64
+            }
+            _ => *w,
+        };
+        return;
+    }
     let to = if a.is_null() { &mut (*c).arena as *mut _ } else { a };
     o.copy(ty, w, w, to, !a.is_null() && a != &mut (*c).arena as *mut _);
 }
@@ -337,7 +360,9 @@ pub unsafe extern "C" fn rt_fill(c: C, ty: Ty, w: *const i64, n: i64) -> *mut Ar
     h
 }
 pub unsafe extern "C" fn rt_slice(c: C, ty: Ty, h: *const Arr, lo: i64, hi: i64) -> *mut Arr {
-    let o = ops(c);
+    let mut o = ops(c);
+    o.flat = ty & FLAT != 0;
+    let ty = ty & !FLAT;
     let T::Array(e) = o.t.get(ty) else { unreachable!() };
     let n = (*h).len as i64;
     if lo < 0 || hi < 0 {
@@ -811,7 +836,9 @@ pub fn rt_src_next() -> usize {
 // ---- everything else ----
 
 pub unsafe extern "C" fn rt_builtin(c: C, b: i64, ty: Ty, a: *const i64, o: *mut i64) {
-    let op = ops(c);
+    let mut op = ops(c);
+    op.flat = ty & FLAT != 0;
+    let ty = ty & !FLAT;
     let bi: Bi = std::mem::transmute(b as u8);
     let c = &mut *c;
     let str1 = || str_of(a);

@@ -9,7 +9,7 @@ use std::collections::HashMap;
 pub type Patterns = HashMap<String, Expr>;
 
 /// Modules that may be imported: what programs use of them is built in, or gets an error at its use.
-pub const MODULES: &[&str] = &["re", "math", "sys", "os", "json", "csv", "gzip", "glob", "collections", "itertools", "functools", "typing", "datetime", "time", "pathlib", "statistics", "operator", "__future__"];
+pub const MODULES: &[&str] = &["re", "math", "sys", "os", "json", "csv", "gzip", "glob", "collections", "itertools", "functools", "typing", "datetime", "time", "pathlib", "statistics", "operator", "copy", "__future__"];
 
 fn arg(e: Expr) -> Arg {
     Arg { name: None, mutable: None, e }
@@ -143,6 +143,8 @@ pub fn rewrite(e: Expr, pats: &Patterns) -> Result<Expr, Diag> {
         ("glob", "glob", _) => call("files", a.into_iter().take(1).collect()),
         ("datetime", _, _) => Err(Diag::new("E024", span, "times are whole seconds here").note(None, "`time(text)` or `time(text, \"%d/%m/%Y\")` reads one, `format_time(t, \"%Y-%m-%d\")` writes one, `now()` is the current one")),
         ("sys", "exit", _) => call("exit", a),
+        ("copy", "deepcopy", 1) => call("deepcopy", a),
+        ("copy", "copy", 1) => call("a copy", a),
         ("statistics", "median", 1) => call("median", a),
         ("statistics", "mean" | "fmean", 1) => {
             let x = a.remove(0).e;

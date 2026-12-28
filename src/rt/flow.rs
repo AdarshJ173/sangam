@@ -317,7 +317,7 @@ unsafe fn drive(ctx: &mut Ctx, id: usize, from: usize, n: usize, mut start: Opti
     super::file::changed(true);
     let sh = ctx.shared;
     let fl = &sh.flows[id];
-    let ops = Ops { t: &sh.types };
+    let ops = Ops { t: &sh.types, flat: false };
     let words: usize = fl.accs.iter().map(|a| ops.t.words(a.0)).sum();
     let slots: Vec<Mutex<Slot>> = (from..n).map(|_| Mutex::new(Slot::default())).collect();
     let next = AtomicUsize::new(from);
@@ -517,7 +517,7 @@ unsafe fn drive(ctx: &mut Ctx, id: usize, from: usize, n: usize, mut start: Opti
     Some(r)
 }
 unsafe fn merge_all(ctx: &mut Ctx, fl: &FlowRt, d: *mut i64, s: *const i64, to: *mut Arena) -> bool {
-    let ops = Ops { t: &ctx.shared.types };
+    let ops = Ops { t: &ctx.shared.types, flat: false };
     let mut o = 0;
     for (ty, m) in &fl.accs {
         if !ops.merge(m, *ty, d.add(o), s.add(o), to) {
@@ -531,7 +531,7 @@ unsafe fn merge_all(ctx: &mut Ctx, fl: &FlowRt, d: *mut i64, s: *const i64, to: 
 
 /// Hash of the flow's code and everything it reads from outside, apart from its input.
 unsafe fn base_key(sh: &'static Shared, fl: &FlowRt, env: *const i64, acc: *const i64) -> Hash {
-    let ops = Ops { t: &sh.types };
+    let ops = Ops { t: &sh.types, flat: false };
     let mut h = Hash(fl.code, !fl.code);
     let mut o = 0;
     for ty in &fl.caps {
@@ -564,7 +564,7 @@ pub unsafe extern "C" fn rt_flow_range(ctx: *mut Ctx, id: usize, lo: i64, hi: i6
     let mut key = None;
     if on && fl.seen {
         let k = base_key(sh, fl, env as _, acc).word(lo as u64).word(hi as u64);
-        if let Some((_, tot)) = cache::load(fl.code, k, &Ops { t: &sh.types }, &fl.accs, acc, &mut ctx.acc) {
+        if let Some((_, tot)) = cache::load(fl.code, k, &Ops { t: &sh.types, flat: false }, &fl.accs, acc, &mut ctx.acc) {
             sh.reused.fetch_add(chunks, Ordering::Relaxed);
             { let to: *mut Arena = &mut ctx.arena; merge_all(ctx, fl, acc, tot, to) };
             ctx.acc.ptr = mark;
@@ -581,7 +581,7 @@ pub unsafe extern "C" fn rt_flow_range(ctx: *mut Ctx, id: usize, lo: i64, hi: i6
         sh.ran.fetch_add(chunks, Ordering::Relaxed);
         if t0.is_some_and(|t| t.elapsed() > cache::worth()) {
             let k = key.unwrap_or_else(|| base_key(sh, fl, env as _, acc).word(lo as u64).word(hi as u64));
-            if let Some(w) = cache::pack(&Ops { t: &sh.types }, &fl.accs, r.tot) {
+            if let Some(w) = cache::pack(&Ops { t: &sh.types, flat: false }, &fl.accs, r.tot) {
                 cache::save(fl.code, k, &[], &w);
             }
         }
@@ -765,7 +765,7 @@ unsafe fn flow_src(ctx: *mut Ctx, id: usize, p: *const u8, len: usize, env: i64,
     };
     let sh = ctx.shared;
     let fl = &sh.flows[id];
-    let ops = Ops { t: &sh.types };
+    let ops = Ops { t: &sh.types, flat: false };
     let plan: &'static Plan = fl.plan.as_ref().unwrap();
     let words = sh.types.words(fl.rec);
     if let (false, [(p, m)]) = (ctx.worker, &files[..]) {

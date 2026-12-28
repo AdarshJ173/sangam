@@ -96,13 +96,13 @@ test "values don't alias" {
     assert a == [1, 2, 3]
     assert b == [9, 2, 3, 4]
     var q = mk(1)
-    var r = q.copy()
+    var r = deepcopy(q)
     r.tags.push("c")
     r.m["z"] = 1
     r.p.x = 7
     assert q == mk(1)
     assert r.tags.len() == 3
-    var xs = [q, r]
+    var xs = [deepcopy(q), r]
     xs[0].p.x = 100
     assert q.p.x == 1
     assert xs[0].p.x == 100

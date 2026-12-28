@@ -280,6 +280,8 @@ impl Map {
 
 pub struct Ops<'a> {
     pub t: &'a Types,
+    /// Copies hold the same lists and maps as what they were made from.
+    pub flat: bool,
 }
 impl Ops<'_> {
     pub fn entry_words(&self, k: Ty, v: Ty) -> usize {
@@ -361,6 +363,10 @@ impl Ops<'_> {
     }
     /// Deep copy into arena `a`. Strings are copied only when `strs` is set.
     pub unsafe fn copy(&self, ty: Ty, s: *const i64, d: *mut i64, a: *mut Arena, strs: bool) {
+        if self.flat {
+            std::ptr::copy(s, d, self.t.words(ty));
+            return;
+        }
         match self.t.get(ty) {
             T::Str => {
                 let n = *s.add(1);

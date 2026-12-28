@@ -25,6 +25,7 @@ mod emit;
 mod hir;
 mod ir;
 mod lex;
+mod link;
 mod look;
 mod lower;
 mod opt;

@@ -1,5 +1,7 @@
-//! E034 4
-a = [1]
-b = a
-a.append(2)
-print(b)
+//! E034 5
+rows = []
+row = {"n": 0, "k": "a"}
+for i in range(3):
+    row["n"] = i
+    rows.append(row)
+print(rows)

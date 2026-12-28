@@ -140,8 +140,8 @@ fn block(s: Vec<HS>, e: HExpr) -> HExpr {
 /// Is this what Python makes a list of pairs, and we keep as a map: `m.items()`, `c.most_common(3)`?
 fn pairs(e: &Expr) -> bool {
     match &e.k {
-        ExprKind::Method(_, n, a) => n.s == "items" && a.is_empty() || n.s == "most_common",
-        ExprKind::Call(f, a) => matches!(&f.k, ExprKind::Name(n) if n == "sorted" || n == "list") && a.first().is_some_and(|x| pairs(&x.e)),
+        ExprKind::Method(_, n, a) => n.s == "items" && a.is_empty() || n.s == "most_common" || n.s == "most common",
+        ExprKind::Call(f, a) => matches!(&f.k, ExprKind::Name(n) if n == "sorted" || n == "sorted map" || n == "list") && a.first().is_some_and(|x| pairs(&x.e)),
         ExprKind::Slice(a, ..) => pairs(a),
         _ => false,
     }
@@ -400,7 +400,7 @@ impl<'a> Checker<'a> {
                 let sp = f.reads.iter().chain(&f.writes).next().unwrap().span;
                 self.errs.push(Diag::new("E040", sp, "only `main` declares `reads` and `writes`; the list covers everything it calls"));
             }
-            let body = self.body(&f.body);
+            let mut body = self.body(&f.body);
             if self.ret != VOID && self.ret != ERR && !returns(&f.body) {
                 let end = Span { lo: f.body.span.hi - 1, hi: f.body.span.hi };
                 self.errs.push(Diag::new("E025", end, format!("`{}` should return {}, but it can reach its end without `return`", f.name.s, self.types.name(self.ret))));
@@ -416,15 +416,17 @@ impl<'a> Checker<'a> {
                     }
                 }
             }
+            let groups = self.link(&mut body, &params);
             self.shared_changes();
-            h.fns.push(HFn { name: f.name.s.clone(), vars: std::mem::take(&mut self.vars), params, ret: self.ret, body, reads, writes, span: f.name.span, whole: f.whole, test: None, defaults });
+            h.fns.push(HFn { groups, name: f.name.s.clone(), vars: std::mem::take(&mut self.vars), params, ret: self.ret, body, reads, writes, span: f.name.span, whole: f.whole, test: None, defaults });
         }
         for t in &p.tests {
             let id = h.fns.len() as u32;
             self.start_fn(id, VOID);
-            let body = self.body(&t.body);
+            let mut body = self.body(&t.body);
+            let groups = self.link(&mut body, &[]);
             self.shared_changes();
-            h.fns.push(HFn { name: format!("test {}", t.name), vars: std::mem::take(&mut self.vars), params: vec![], ret: VOID, body, reads: vec![], writes: vec![], span: t.span, whole: t.span, test: Some(t.name.clone()), defaults: vec![] });
+            h.fns.push(HFn { groups, name: format!("test {}", t.name), vars: std::mem::take(&mut self.vars), params: vec![], ret: VOID, body, reads: vec![], writes: vec![], span: t.span, whole: t.span, test: Some(t.name.clone()), defaults: vec![] });
         }
         let reads = self.check_effects(&p);
         if let (true, Some(m)) = (p.script, h.main) {
@@ -605,6 +607,18 @@ impl<'a> Checker<'a> {
             };
             self.copied.entry(v).or_insert((e.span, place));
         }
+    }
+    /// Gives lists, maps and records of the function that was just checked their other names, see `link`.
+    fn link(&mut self, body: &mut Vec<HS>, params: &[VarId]) -> Vec<VarId> {
+        let mut l = crate::link::Link::new(&self.types, &mut self.vars, params.to_vec());
+        // With mistakes in it, parts of the body are missing.
+        if self.errs.is_empty() {
+            l.run(body);
+        }
+        let (mut errs, groups, copies) = (l.errs, l.groups, l.copies);
+        self.errs.append(&mut errs);
+        self.copied.retain(|v, _| copies.contains(v));
+        groups
     }
     /// Of the variables of the function that was just checked: copies that change, though nothing is written back,
     /// and what was copied and then changes, while the copy is still used.
@@ -1135,7 +1149,8 @@ impl<'a> Checker<'a> {
                     .note(Some(v.span), "declared here").note(None, "to change only a local copy: `var copy = ...`")
                     .fix("make it `mut` (callers then pass `mut x`)", Span { lo: v.span.lo, hi: v.span.lo }, "mut ")
             } else {
-                Diag::new("E026", e.span, format!("`{}` is a loop variable and can't change", v.name)).note(Some(v.span), "declared here").note(None, "to change what an array holds: `for i in range(len(xs)): xs[i].n += 1`")
+                self.vars[p.root as usize].mutable = true;
+                return Ok(p);
             });
         }
         if let Some((_, s)) = self.looping.iter().find(|(r, _)| *r == p.root) {
@@ -1646,7 +1661,7 @@ impl<'a> Checker<'a> {
                 put!(SK::While(c, b));
             }
             StmtKind::For { flow, names, it, body } => {
-                let k = self.for_stmt(*flow, names, it, sp, |me| me.block(body))?;
+                let k = self.for_stmt(*flow, names, it, sp, true, |me| me.block(body))?;
                 put!(k);
             }
             StmtKind::Return(e) => {
@@ -1685,8 +1700,8 @@ impl<'a> Checker<'a> {
         Ok(())
     }
 
-    /// Checks a loop header, then the body with `body`, and applies the rule for `flow`.
-    fn for_stmt(&mut self, flow: bool, names: &[Name], it: &Expr, sp: Span, body: impl FnOnce(&mut Self) -> Vec<HS>) -> R<SK> {
+    /// Checks a loop header, then the body with `body` (`stays`: a statement, whose names live on after it), and applies the rule for `flow`.
+    fn for_stmt(&mut self, flow: bool, names: &[Name], it: &Expr, sp: Span, stays: bool, body: impl FnOnce(&mut Self) -> Vec<HS>) -> R<SK> {
         // The header is evaluated once, outside the loop.
         enum H {
             Range(HExpr, HExpr),
@@ -1708,7 +1723,15 @@ impl<'a> Checker<'a> {
             }
             _ => it,
         };
+        // `for v in m.values()` goes over the values themselves, not a copy of them.
+        let mut keyless = false;
         let head = match &it.k {
+            ExprKind::Method(o, n, a) if n.s == "values" && a.is_empty() && names.len() == 1 && !flow && is_place(o) && !pairs(o) && self.expr(o, None).is_ok_and(|h| matches!(self.types.get(h.ty), T::Map(..))) => {
+                let h = self.expr(o, None)?;
+                let T::Map(k, v) = self.types.get(h.ty) else { unreachable!() };
+                keyless = true;
+                H::Map(h, if self.is_tuple(k).is_some() { STR } else { k }, v)
+            }
             ExprKind::Range(a, b, inc) => {
                 let a = self.index(a, INT)?;
                 let mut b = self.index(b, INT)?;
@@ -1758,15 +1781,24 @@ impl<'a> Checker<'a> {
                 }
             }
         };
-        let apart = match &head {
-            H::Arr(_, e) if names.len() > 1 && !counted => self.is_tuple(*e).filter(|t| t.len() == names.len()),
+        // A list of lists comes apart too: each must have as many items as there are names.
+        let lists = match &head {
+            H::Arr(_, e) if names.len() > 1 && !counted => match self.types.get(*e) {
+                T::Array(x) => Some(x),
+                _ => None,
+            },
             _ => None,
         };
-        let pair = matches!(head, H::Map(..)) && names.len() == 1;
+        let apart = match &head {
+            H::Arr(_, e) if names.len() > 1 && !counted => self.is_tuple(*e).filter(|t| t.len() == names.len()).or(lists.map(|x| vec![x; names.len()])),
+            _ => None,
+        };
+        let pair = matches!(head, H::Map(..)) && names.len() == 1 && !keyless;
+        let no_key = [Name { s: "(key)".into(), span: names[0].span }, names[0].clone()];
         let two_names = [names[0].clone(), Name { s: "the value".into(), span: names[0].span }];
         let whole = [Name { s: "the tuple".into(), span: names[0].span }];
         let parts = names;
-        let names = if apart.is_some() { &whole[..] } else if pair { &two_names[..] } else { names };
+        let names = if apart.is_some() { &whole[..] } else if pair { &two_names[..] } else if keyless { &no_key[..] } else { names };
         let want = match head {
             H::Range(..) => 1..=1,
             H::Map(..) => 2..=2,
@@ -1794,6 +1826,9 @@ impl<'a> Checker<'a> {
         let mut idx = None;
         let mut packed = None;
         let mut lets = vec![];
+        // `n = 0` before `for n in ..`: it is the same `n`, which keeps its last value after the loop.
+        let before: Vec<Option<VarId>> = parts.iter().map(|n| self.lookup(&n.s).filter(|v| self.vars[*v as usize].mutable && self.vars[*v as usize].depth == self.flows.len())).collect();
+        let first_new = self.vars.len();
         let hit = match head {
             H::Range(a, b) => {
                 let v = self.declare(&names[0], INT, false);
@@ -1812,7 +1847,14 @@ impl<'a> Checker<'a> {
                     for (i, (n, t)) in parts.iter().zip(ts).enumerate() {
                         let x = self.declare(n, *t, false);
                         let whole = HExpr { k: HK::Var(v), ty: e, span: n.span };
-                        lets.push(HS { k: SK::Let(x, HExpr { k: HK::Field(Box::new(whole), i), ty: *t, span: n.span }), span: n.span });
+                        let k = if lists.is_some() {
+                            let int = |i: usize| HExpr { k: HK::Int(i as i64), ty: INT, span: n.span };
+                            let all = HExpr { k: HK::B(Bi::Parts, vec![whole, int(parts.len())]), ty: e, span: n.span };
+                            HK::Index(Box::new(all), Box::new(int(i)))
+                        } else {
+                            HK::Field(Box::new(whole), i)
+                        };
+                        lets.push(HS { k: SK::Let(x, HExpr { k, ty: *t, span: n.span }), span: n.span });
                     }
                 }
                 It::Arr(i, v, h)
@@ -1858,6 +1900,21 @@ impl<'a> Checker<'a> {
         };
         if flow {
             self.flows.last_mut().unwrap().index = idx;
+        }
+        for (n, old) in parts.iter().zip(before) {
+            let new = (first_new..self.vars.len()).rev().find(|v| self.vars[*v].name == n.s);
+            let (Some(old), Some(new), false) = (old, new, flow || !stays || n.s == "_") else { continue };
+            let (t, u) = (self.vars[old as usize].ty, self.vars[new].ty);
+            if t != u {
+                if t != ERR && u != ERR {
+                    self.errs.push(Diag::new("E022", n.span, format!("`{}` holds {} before the loop, and here it would become {}", n.s, self.types.name(t), self.types.name(u))).note(None, "give the loop's variable another name"));
+                }
+                continue;
+            }
+            self.vars[new].name = "(next)".into();
+            self.scopes.last_mut().unwrap().retain(|x| x.1 != new as VarId);
+            let place = Place { root: old, proj: vec![], ty: t, span: n.span };
+            lets.push(HS { k: SK::Assign(place, AssignOp::Set, HExpr { k: HK::Var(new as VarId), ty: t, span: n.span }), span: n.span });
         }
         let mut b = body(self);
         if flow {
@@ -2698,7 +2755,7 @@ impl<'a> Checker<'a> {
                 // Over a file, the elements are independent by construction: run it as a `flow`.
                 let flow = self.flows.is_empty() && matches!(&it.k, ExprKind::Call(f, _) if matches!(&f.k, ExprKind::Name(n) if matches!(n.as_str(), "json"|"csv"|"lines"|"scan"|"blocks") && !self.fn_ids.contains_key(n)));
                 let mut fail = None;
-                let k = self.for_stmt(flow, names, it, sp, |me| {
+                let k = self.for_stmt(flow, names, it, sp, false, |me| {
                     let mut inner = || -> R<Vec<HS>> {
                         let c = match cond { Some(c) => Some(me.cond(c)?), None => None };
                         let h = me.expr(x, et)?;
@@ -2738,7 +2795,7 @@ impl<'a> Checker<'a> {
                     _ => (None, None),
                 };
                 let mut fail = None;
-                let k = self.for_stmt(flow, names, it, sp, |me| {
+                let k = self.for_stmt(flow, names, it, sp, false, |me| {
                     let mut inner = || -> R<Vec<HS>> {
                         let c = match cond { Some(c) => Some(me.cond(c)?), None => None };
                         let k = me.expr(&kv.0, hint.0)?;
@@ -3149,12 +3206,18 @@ impl<'a> Checker<'a> {
                 self.scopes.pop();
                 Ok(block(s, r?))
             }
+            "deepcopy" | "a copy" if a.len() == 1 => {
+                let h = self.expr(&a[0].e, want)?;
+                let ty = h.ty;
+                Ok(HExpr { k: HK::B(if n == "deepcopy" { Bi::Deep } else { Bi::Copy }, vec![h]), ty, span: sp })
+            }
             "dict" if a.len() == 1 => {
                 let h = self.expr(&a[0].e, want)?;
                 if !matches!(self.types.get(h.ty), T::Map(..)) {
                     return Err(Diag::new("E022", a[0].e.span, format!("`dict` copies a map, and this is {}", self.types.name(h.ty))).note(None, "to build one: `{k: v for k, v in pairs}`"));
                 }
-                Ok(h)
+                let ty = h.ty;
+                Ok(HExpr { k: HK::B(Bi::Copy, vec![h]), ty, span: sp })
             }
             "exit" | "quit" if a.len() <= 1 => {
                 if !self.flows.is_empty() {
@@ -3502,7 +3565,13 @@ impl<'a> Checker<'a> {
                 self.expr(&e(all), want)
             }
             "println" => Err(Diag::new("E020", ns, "there is no `println`; `print` ends the line").fix("use `print`", ns, "print")),
-            "sorted" | "sum" if !a.is_empty() => {
+            // As in Python, a list of pairs.
+            "sorted" if !a.is_empty() && pairs(&a[0].e) && self.expr(&a[0].e, None).is_ok_and(|h| matches!(self.types.get(h.ty), T::Map(..))) => {
+                let call = |n: &str, a: Vec<Arg>| Expr { k: ExprKind::Call(Box::new(Expr { k: ExprKind::Name(n.into()), span: ns }), a), span: sp };
+                self.expr(&call("list", vec![Arg { name: None, mutable: None, e: call("sorted map", a.to_vec()) }]), want)
+            }
+            "sorted" | "sorted map" | "sum" if !a.is_empty() => {
+                let n = if n == "sorted map" { "sorted" } else { n };
                 let rest: Vec<Arg> = a[1..].to_vec();
                 if n == "sum" {
                     if let ExprKind::Comp(x, names, it, c) = &a[0].e.k {
@@ -3526,9 +3595,11 @@ impl<'a> Checker<'a> {
                 let r = self.method(&from, &Name { s: n.into(), span: ns }, &rest, sp);
                 self.stable = false;
                 let r = r?;
-                if let T::Map(k, BOOL) = self.types.get(r.ty) {
-                    // A sorted set is an array.
-                    return Ok(self.keys(r, k));
+                if let T::Map(k, v) = self.types.get(r.ty) {
+                    // A sorted set is an array, and so are the sorted keys of a map.
+                    if v == BOOL || !pairs(&a[0].e) {
+                        return Ok(self.keys(r, k));
+                    }
                 }
                 Ok(r)
             }
@@ -3570,8 +3641,9 @@ impl<'a> Checker<'a> {
             }
         }
         if n.s == "copy" && a.is_empty() {
-            // Every value is its own already.
-            return self.expr(o, None);
+            let h = self.expr(o, None)?;
+            let ty = h.ty;
+            return Ok(HExpr { k: HK::B(Bi::Copy, vec![h]), ty, span: sp });
         }
         if n.s == "pop" && is_place(o) {
             let p = self.mut_place(o)?;

@@ -259,7 +259,7 @@ pub fn unescape(s: &[u8], a: &mut Arena) -> Result<(*const u8, usize), usize> {
 unsafe fn fill(s: &Schema, seen: u64, out: *mut i64, a: &mut Arena) {
     for (i, slot, ty, e) in &s.late {
         if seen >> i & 1 == 0 {
-            Ops { t: s.types.unwrap() }.constant(*ty, e, out.add(*slot), a);
+            Ops { t: s.types.unwrap(), flat: false }.constant(*ty, e, out.add(*slot), a);
         }
     }
 }

@@ -90,6 +90,8 @@ struct LoopCtx {
 }
 
 pub struct Lower<'h> {
+    /// The next new list or map holds the same lists and maps as what it is made from, `Bi::Shallow`.
+    flat: bool,
     h: &'h Hir,
     pub u: &'h mut Unit,
     opt: &'h Options,
@@ -439,6 +441,12 @@ fn escapes(h: &Hir, vars: &[Var], b: &[HS], inside: &mut Vec<VarId>) -> bool {
     if bad {
         return true;
     }
+    // What a variable inside shares with one outside can be reached there.
+    let fun = h.fns.iter().find(|f| std::ptr::eq(&f.vars[..], vars));
+    if let Some(g) = fun.map(|f| &f.groups) {
+        let out: std::collections::HashSet<VarId> = (0..g.len() as VarId).filter(|v| !inside.contains(v) || fun.unwrap().params.contains(v)).map(|v| g[v as usize]).collect();
+        inside.retain(|v| !out.contains(&g[*v as usize]) || !h.types.has_container(vars[*v as usize].ty));
+    }
     deep(
         b,
         &mut |s| match &s.k {
@@ -552,6 +560,7 @@ pub fn program(h: &Hir, opt: &Options, src: &str) -> Unit {
 impl<'h> Lower<'h> {
     fn new(h: &'h Hir, u: &'h mut Unit, opt: &'h Options, sizes: &'h [usize], allocs: &'h [bool], src: &'h str) -> Lower<'h> {
         Lower {
+            flat: false,
             h, u, opt, f: Func::default(), cur: 0, dead: false, env: vec![], frames: vec![], gvn: HashMap::new(), log: vec![], epoch: [0; 6], epochs: 0, depth: 0,
             loops: vec![], in_flow: false, bail: false, sums: vec![], accs: vec![], sizes, allocs, src, rems: HashMap::new(),
         }
@@ -1995,6 +2004,7 @@ impl<'h> Lower<'h> {
                 vec![h]
             }
             HK::Slice(a, lo, hi) => {
+                let flat = if std::mem::take(&mut self.flat) { rf::FLAT } else { 0 };
                 let w = self.expr(a);
                 let lo = match lo { Some(x) => self.expr(x)[0], None => self.int(0) };
                 let hi = match hi { Some(x) => self.expr(x)[0], None => self.int(i64::MAX) };
@@ -2002,7 +2012,7 @@ impl<'h> Lower<'h> {
                     let p = self.rt(rf::rt_str_slice as usize, &[w[0], w[1], lo, hi], Some(e.span));
                     return vec![p, self.ctx_load(ctx::RET)];
                 }
-                let t = self.int(a.ty as i64);
+                let t = self.int((a.ty | flat) as i64);
                 vec![self.rt(rf::rt_slice as usize, &[t, w[0], lo, hi], Some(e.span))]
             }
             HK::If(c, a, b) => {
@@ -2035,6 +2045,25 @@ impl<'h> Lower<'h> {
                 let l = self.elem(h, m, e.ty, None);
                 let w = self.load_loc(&l, e.ty);
                 self.store(Mem::Hdr, h, 8, m);
+                w
+            }
+            HK::B(Bi::Share, v) => self.expr(&v[0]),
+            HK::B(Bi::Copy | Bi::Deep, v) => self.owned(&v[0]),
+            HK::B(Bi::Shallow, v) => {
+                if let HK::B(Bi::Copy, x) = &v[0].k {
+                    let w = self.expr(&x[0]);
+                    if w.len() != 1 {
+                        return w;
+                    }
+                    let a = self.spill(&w);
+                    let t = self.int((v[0].ty | rf::FLAT) as i64);
+                    let z = self.int(0);
+                    self.rt(rf::rt_copy as usize, &[t, a, z], None);
+                    return self.unspill(a, v[0].ty);
+                }
+                self.flat = true;
+                let w = self.expr(&v[0]);
+                self.flat = false;
                 w
             }
             HK::B(b, v) => self.builtin(*b, v, e),
@@ -2401,6 +2430,7 @@ impl<'h> Lower<'h> {
     }
     /// Everything else goes through one runtime entry point.
     fn generic(&mut self, b: Bi, v: &[HExpr], e: &HExpr) -> Vec<V> {
+        let flat = if std::mem::take(&mut self.flat) { rf::FLAT } else { 0 };
         let mut w = vec![];
         for x in v {
             w.extend(self.expr(x));
@@ -2410,7 +2440,7 @@ impl<'h> Lower<'h> {
         let o = self.scratch(n);
         let o = self.addr(o);
         let id = self.int(b as i64);
-        let t = self.int(v.first().map(|x| x.ty).unwrap_or(VOID) as i64);
+        let t = self.int((v.first().map(|x| x.ty).unwrap_or(VOID) | flat) as i64);
         self.rt(rf::rt_builtin as usize, &[id, t, a, o], Some(e.span));
         if matches!(b, Bi::Fail | Bi::Exit) {
             self.end(Term::Trap(0));

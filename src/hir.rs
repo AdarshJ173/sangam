@@ -156,6 +156,12 @@ pub enum Bi {
     MapGetOr, MapHas, MapKeys, MapValues,
     StrContains, StrStarts, StrEnds, StrFind, StrSplit, StrTrim, StrLower, StrUpper, StrReplace, StrByte, StrLines, StrWords, StrRepeat, StrFirst, StrLast, StrChar, StrEnd, StrCount, StrIs, StrRFind, StrTitle, StrTurn, StrChars, Chars, RoundTo, FloorDiv, WasSet, StrPad, Ord, Chr, StrStrip, StrSplitN, IntPow, ReMatches, ReReplace, ReFindAll, ReGroups, ReSplit,
     ToJson, FromJson, Pack, Unpack, JsonParts, Time, FormatTime, Now, Read, Files, Print, Eprint, Put, Eput, Write, Append, Fail, Exit,
+    /// The value itself, not a copy: a list or map gets another name.
+    Share,
+    /// `xs.copy()`, and `copy.deepcopy(xs)`, which copies what it holds too.
+    Copy, Deep,
+    /// Of what makes a new list or map: lists and maps in it are the same as before.
+    Shallow,
 }
 
 #[derive(Clone, Debug)]
@@ -324,6 +330,8 @@ pub struct HFn {
     /// Set for tests.
     pub test: Option<String>,
     pub defaults: Vec<Option<HExpr>>,
+    /// Which variables may hold parts of the same lists and maps: each one's group.
+    pub groups: Vec<VarId>,
 }
 
 #[derive(Clone, Debug, Default)]

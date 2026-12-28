@@ -145,6 +145,11 @@ fn fuzz_flows() {
 fn fuzz_judge() {
     fuzz("fuzz_judge.py")
 }
+/// Random programs in which lists, maps and records have several names: as in Python, or an error.
+#[test]
+fn fuzz_names() {
+    fuzz("fuzz_names.py")
+}
 /// Random CSV files, for the indexed and the byte-by-byte reader.
 #[test]
 fn fuzz_csv() {
