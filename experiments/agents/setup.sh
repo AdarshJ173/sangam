@@ -8,7 +8,7 @@ mkdir -p "$W/bin" "$W/out" "$L"; if [ "$4" = link ]; then ln -s "$data" "$W/data
 case $lang in
     sangam) ln -s logged "$W/bin/sangam"; real=/tmp/agents-bin/sangam; cp "$here/../../skill/sangam/SKILL.md" "$W/SKILL.md";;
     python) ln -s logged "$W/bin/python3"; real=$(command -v python3);;
-    duckdb) ln -s logged "$W/bin/duckdb"; real=$(command -v duckdb);;
+    duckdb) ln -s logged "$W/bin/duckdb"; real=$(command -v duckdb); r=${id#r}; g="$here/round${r%%-*}/duckdb-guide/SKILL.md"; [ -f "$g" ] && cp "$g" "$W/SKILL.md";;
 esac
 # Sangam stores results between runs: each agent gets a store of its own, empty at the start.
 printf 'AGENT_LOG=%s\nAGENT_REAL=%s\nexport SANGAM_CACHE=%s\n' "$L" "$real" "$W/.store" > "$W/bin/env"

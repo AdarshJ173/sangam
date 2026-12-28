@@ -1,6 +1,8 @@
-"""score.py N: compares /tmp/agents/rN-* with roundN/answers, counts failed program runs and adds up their seconds."""
+"""score.py N: compares /tmp/agents/rN-* with roundN/answers, counts failed program runs and adds up their seconds.
+
+ANSWERS names another folder of answers (round 5 keeps L5 here with addresses hashed)."""
 import glob, os, re, sys
-R = os.path.dirname(os.path.abspath(__file__)) + f"/round{sys.argv[1]}/answers/"
+R = os.environ.get("ANSWERS", os.path.dirname(os.path.abspath(__file__)) + f"/round{sys.argv[1]}/answers").rstrip("/") + "/"
 norm = lambda p: [l.rstrip() for l in open(p, encoding="utf-8").read().rstrip("\n").split("\n")] if os.path.exists(p) else None
 print("run,right,wrong,runs,failed_runs,same_lines_other_order,program_seconds")
 for d in sorted(glob.glob(f"/tmp/agents/r{sys.argv[1]}-*")):
