@@ -58,7 +58,12 @@ impl Access {
         let norm = |s: &str| s.strip_prefix("./").unwrap_or(s).to_string();
         // `..` could step out of a directory that a pattern allows.
         let dots = path.split('/').any(|p| p == "..");
-        if list.iter().any(|p| norm(p) == norm(path) || !dots && glob(&norm(p), &norm(path))) {
+        let inside = |p: &str| {
+            // A declared directory covers what is in it.
+            let p = p.trim_end_matches('/');
+            p.is_empty() && path.starts_with('/') || p == "." && !path.starts_with('/') || norm(path).strip_prefix(&norm(p)).is_some_and(|r| r.starts_with('/'))
+        };
+        if list.iter().any(|p| norm(p) == norm(path) || !dots && (glob(&norm(p), &norm(path)) || inside(p))) {
             return Ok(());
         }
         let w = if write { "writes" } else { "reads" };
@@ -89,8 +94,9 @@ pub fn glob(p: &str, s: &str) -> bool {
 }
 pub fn io_text(e: &std::io::Error) -> String {
     match e.kind() {
-        std::io::ErrorKind::NotFound => "no such file".into(),
+        std::io::ErrorKind::NotFound if e.raw_os_error().is_some() => "no such file".into(),
         std::io::ErrorKind::PermissionDenied => "permission denied".into(),
+        _ if e.to_string() == "no file matches" => "no file matches".into(),
         _ => e.to_string(),
     }
 }

@@ -1,0 +1,13 @@
+// Needs a directory tree, which `tests/suite.rs` makes at /tmp/sangam-tree.
+fn count(pattern: str) -> int {
+    var n = 0
+    flow l in lines(pattern) { n += 1 }
+    return n
+}
+test "one level and any level" {
+    assert count("/tmp/sangam-tree/*.txt") == 1
+    assert count("/tmp/sangam-tree/**/*.txt") == 6
+    assert count("/tmp/sangam-tree/a/**/*.txt") == 5
+    assert count("/tmp/sangam-tree/*/b/*.txt") == 3
+    assert count("/tmp/sangam-tree/**") == 7
+}

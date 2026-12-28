@@ -1,6 +1,0 @@
-// Expected: a declared directory to cover what is inside it.
-// Got: error[R004]: `./README.md` isn't in the files that `main` declares: reads .
-// `reads dir + "/*"` works, but the message doesn't say so.
-fn main(dir: str = ".") reads dir {
-    print(read(dir + "/README.md").len())
-}

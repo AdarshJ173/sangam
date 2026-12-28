@@ -445,7 +445,8 @@ pub unsafe extern "C" fn rt_flow_range(ctx: *mut Ctx, id: usize, lo: i64, hi: i6
     ctx.acc.ptr = mark;
 }
 
-/// Files behind a path: `-` is standard input, `*` matches within one directory.
+/// Files behind a path: `-` is standard input, `*` matches within a name and `**` any directories.
+/// Hidden names are skipped unless the pattern spells out the dot. Sorted, so runs agree.
 pub fn expand(path: &str) -> std::io::Result<Vec<String>> {
     if path == "-" {
         return Ok(vec!["/dev/stdin".into()]);
@@ -453,15 +454,40 @@ pub fn expand(path: &str) -> std::io::Result<Vec<String>> {
     if !path.contains('*') {
         return Ok(vec![path.to_string()]);
     }
-    let (dir, pat) = match path.rfind('/') { Some(i) => (&path[..i + 1], &path[i + 1..]), None => ("", path) };
-    let mut v = vec![];
-    for e in std::fs::read_dir(if dir.is_empty() { "." } else { dir })? {
-        let n = e?.file_name().to_string_lossy().to_string();
-        if super::glob(pat, &n) {
-            v.push(format!("{}{}", dir, n));
+    fn go(dir: &str, pat: &[&str], out: &mut Vec<String>) {
+        let Some((p, rest)) = pat.split_first() else { return };
+        if *p == "**" {
+            go(dir, if rest.is_empty() { &["*"] } else { rest }, out);
+        } else if !p.contains('*') && !rest.is_empty() {
+            return go(&format!("{}{}/", dir, p), rest, out);
+        }
+        let Ok(rd) = std::fs::read_dir(if dir.is_empty() { "." } else { dir }) else { return };
+        for e in rd.flatten() {
+            let n = e.file_name().to_string_lossy().to_string();
+            if n.starts_with('.') && !p.starts_with('.') || !super::glob(p, &n) && *p != "**" {
+                continue;
+            }
+            // Links to directories aren't followed below `**`: they can lead in circles.
+            let kind = e.file_type();
+            let is_dir = kind.as_ref().is_ok_and(|k| k.is_dir()) || *p != "**" && kind.is_ok_and(|k| k.is_symlink()) && e.path().is_dir();
+            if *p == "**" {
+                if is_dir {
+                    go(&format!("{}{}/", dir, n), pat, out);
+                }
+            } else if !rest.is_empty() {
+                if is_dir {
+                    go(&format!("{}{}/", dir, n), rest, out);
+                }
+            } else if !is_dir {
+                out.push(format!("{}{}", dir, n));
+            }
         }
     }
+    let (root, rel) = match path.strip_prefix('/') { Some(r) => ("/", r), None => ("", path) };
+    let mut v = vec![];
+    go(root, &rel.split('/').collect::<Vec<_>>(), &mut v);
     v.sort();
+    v.dedup();
     if v.is_empty() {
         return Err(std::io::Error::new(std::io::ErrorKind::NotFound, "no file matches"));
     }

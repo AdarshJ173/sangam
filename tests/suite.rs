@@ -16,6 +16,11 @@ fn sangam(a: &[&str]) -> (i32, String, String) {
 
 #[test]
 fn ok() {
+    for (f, t) in [("top.txt", "1\n"), ("a/x.txt", "1\n2\n"), ("a/b/y.txt", "1\n2\n3\n"), ("a/b/z.md", "1\n"), ("a/.hidden/h.txt", "1\n")] {
+        let p = format!("/tmp/sangam-tree/{}", f);
+        std::fs::create_dir_all(std::path::Path::new(&p).parent().unwrap()).unwrap();
+        std::fs::write(p, t).unwrap();
+    }
     for f in files("ok") {
         for t in ["1", "4"] {
             let (c, o, e) = sangam(&["test", "--threads", t, &f]);
@@ -37,4 +42,17 @@ fn err() {
         got.sort();
         assert_eq!(want, got, "{}\n{}", f, e);
     }
+}
+
+#[test]
+fn declared_directories() {
+    let run = |src: &str| sangam(&["-e", src]);
+    for ok in ["reads \".\"", "reads \"tests\"", "reads \"./tests/\"", "reads \"tests/ok/*\""] {
+        let (c, _, e) = run(&format!("fn main() {} {{ print(read(\"tests/ok/paths.sgm\").len() > 0) }}", ok));
+        assert_eq!(c, 0, "{} {}", ok, e);
+    }
+    for no in ["reads \"test\"", "reads \"tests/err\"", "reads \"tests/ok/p\""] {
+        assert_eq!(run(&format!("fn main() {} {{ print(read(\"tests/ok/paths.sgm\")) }}", no)).0, 101, "{}", no);
+    }
+    assert_eq!(run("fn main() reads \"tests\" { print(read(\"tests/../Cargo.toml\")) }").0, 101);
 }
