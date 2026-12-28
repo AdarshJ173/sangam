@@ -13,8 +13,8 @@ Write the Python you would write, with four changes. It compiles in a millisecon
 3. `flow` is a `for` on all cores. Use it for the big file. Inside, variables from outside can only be added to: `+=`,
    `max=`, `min=` (numbers or text), `append`, `add`, `|=`, all of them through `m[key].field` too, `last[k] = r` and
    `if r.ms > best[k].ms { best[k] = r }`. No reading them, no `print`, no `break`.
-4. Files are read by `json`, `csv`, `lines` and `scan`, which name the fields they need. No imports, classes, `None`, `lambda`
-   outside `key=`, or tuples as map keys (use `"{a}|{b}"` or `m[a][b]`).
+4. Files are read by `json`, `csv`, `lines` and `scan`, which name the fields they need. No classes, `None`, other modules than `re`
+   and `math`, `lambda` outside `key=`, or tuples as map keys (use `"{a}|{b}"` or `m[a][b]`).
 
 ```sh
 sangam look app.jsonl            # start here: reads the whole file, shows fields, types, gaps, values and the loop to use
@@ -41,7 +41,7 @@ program; there is nothing to load, and what one read is kept on disk for the oth
 ```rust
 flow r in json(path, {name, n: int, score = 0.0, tags: [str] = [], user: {id: int} = {}, sizes: {str: int} = {}}) { .. }
 flow r in csv(path, {region, qty: int, price: float = 0.0}) { .. }
-flow line in lines(path) { let m = line.captures(r"^(\S+) .*? (\d{3})$"); if m { codes[m[2]] += 1 } }
+flow line in lines(path) { let m = re.search(r"^(\S+) .*? (\d{3})$", line); if m { codes[m[2]] += 1 } }
 flow r in scan(path, "{ip} - {} [{time}] \"{method} {path} {}\" {status:int} {}") { .. }    // `{}` skips a piece
 flow c in blocks(path, "commit ") { .. }            // entries of several lines, as one text each; a pattern works too: r"\d{4}-\d\d-"
 for i, line in lines(path) { .. }                   // in order, with a line number; for what depends on earlier lines
@@ -57,9 +57,10 @@ flow p in files("src/**/*.{c,h}") { for i, line in lines(p) { if "TODO" in line 
 ## What differs from Python
 
 - `"{x}"` inserts values in every string; a plain brace is `\{`. Patterns are written `r"..."`.
-- Patterns are methods: `s.captures(p)` is `[whole, group 1, ..]` or `[]`, `s.matches(p)`, `s.find_all(p)`, `s.replace_all(p, "$1")`, `s.split_all(p)`.
+- `re.search`, `match`, `findall`, `finditer`, `sub`, `split`, `compile` work. A match is the array `[whole, group 1, ..]`, so `m[1]` or `m.group(1)`,
+  and `[]` if there is none. No look-ahead, look-behind or back references in a pattern.
 - Times: `time(s)` turns ISO, web log, mail and syslog times into seconds; `time(s, "%d.%m.%Y")` others; `format_time(t, "%Y-%m-%d %H:%M")`.
-- Maps: `m.get(k, 0)`, `k in m`, `m.items()`, `m.top(10)` biggest values first with ties by key, `m.sorted()` by key. Reading a missing `m[k]` stops the program.
+- Maps: `m.get(k, 0)`, `k in m`, `m.items()`, `c.most_common(10)`, `m.top(10)` the same with ties by key, `m.sorted()` by key. Reading a missing `m[k]` stops the program.
 - Sets are maps to `true`; `sorted(a & b)`, `a | b`, `a - b`, `len(a)`.
 - `x // 60` works with a plain number on the right; otherwise write `int(a / b)`, since `//` also starts a comment, as `#` does.
 - Text is counted in bytes: `len(s)`, `s[2:5]`. `s[0]` and `s[-1]` are one character.

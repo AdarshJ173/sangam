@@ -18,6 +18,8 @@ assert loop(0, "/tmp/sangam-short.jsonl").startswith("2 "), 0
 assert loop(1, "orders.csv").startswith("30 "), 1
 assert '"200"' in loop(2, "access.log") or '"' in loop(2, "access.log"), 2
 assert loop(3, "access.log").startswith("40 "), 3
-assert loop(4, "names.txt").startswith("3 "), 4
-assert "{" in loop(5, ""), 5
+code[4] = code[4].replace('"commit "', 'r"[0-9]"')
+assert loop(4, "crashes.log").startswith("4 "), 4
+assert loop(5, "names.txt").startswith("3 "), 5
+assert "{" in loop(6, ""), 6
 print("ok")

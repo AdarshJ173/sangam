@@ -19,6 +19,7 @@ pub struct Parser<'a> {
     lambda: Option<(String, bool)>,
     /// Structs written in place, as in `{str: {n: int, worst: float}}`.
     anon: Vec<Struct>,
+    pats: crate::py::Patterns,
 }
 type R<T> = Result<T, Diag>;
 
@@ -31,7 +32,7 @@ pub fn parse(src: &str) -> (Program, Vec<Diag>) {
             return (Program::default(), errs);
         }
     };
-    let mut p = Parser { src, t, p: 0, errs, no_struct: false, nest: 0, no_if: false, lambda: None, anon: vec![] };
+    let mut p = Parser { src, t, p: 0, errs, no_struct: false, nest: 0, no_if: false, lambda: None, anon: vec![], pats: Default::default() };
     let mut prog = p.program();
     prog.structs.append(&mut p.anon);
     (prog, p.errs)
@@ -296,6 +297,17 @@ impl<'a> Parser<'a> {
             return Ok(());
         }
         if self.at("import") || self.at("use") || self.at("from") {
+            let py = !self.at("use");
+            while py && matches!(self.t.get(self.p + 1).map(|t| &t.tok), Some(Tok::Ident(n)) if crate::py::MODULES.contains(&n.as_str())) {
+                self.p += 2;
+                if self.at(",") {
+                    continue;
+                }
+                while !matches!(self.cur(), Tok::Newline | Tok::Eof) && !self.at(";") {
+                    self.bump();
+                }
+                return Ok(());
+            }
             return Err(Diag::new("E011", sp, "there are no imports: everything built in is already in scope").note(None, "files: `json`, `csv`, `lines`, `scan`, `read`, `write`; numbers: `sqrt`, `min`, `max` and others; arrays, maps and strings have methods"));
         }
         Err(Diag::new("E010", sp, format!("expected `fn`, `struct`, `test` or `const` here, found {}", self.found()))
@@ -462,6 +474,11 @@ impl<'a> Parser<'a> {
             let ty = if self.eat(":") { Some(self.ty()?) } else { None };
             self.expect("=", "after the variable's name")?;
             let e = self.expr()?;
+            self.pats.remove(&name.s);
+            if let Some(p) = crate::py::compiled(&e) {
+                self.pats.insert(name.s, p);
+                return Ok(mk(StmtKind::Group(vec![]), self.prev()));
+            }
             return Ok(mk(StmtKind::Let { mutable, name, ty, e }, self.prev()));
         }
         if self.at("if") {
@@ -856,6 +873,7 @@ impl<'a> Parser<'a> {
                 e = match &e.k {
                     ExprKind::Name(n) if a.is_empty() && matches!(n.as_str(), "set" | "dict") => Expr { k: ExprKind::Map(vec![]), span: sp },
                     ExprKind::Name(n) if a.is_empty() && n == "list" => Expr { k: ExprKind::Array(vec![]), span: sp },
+                    ExprKind::Name(n) if matches!(n.as_str(), "Counter" | "defaultdict" | "OrderedDict") => crate::py::called(n, a, sp)?,
                     _ => Expr { k: ExprKind::Call(Box::new(e), a), span: sp },
                 };
             } else if self.at("[") {
@@ -895,10 +913,10 @@ impl<'a> Parser<'a> {
                 if self.at("(") {
                     self.bump();
                     let a = self.args(false)?;
-                    e = Expr { k: ExprKind::Method(Box::new(e), n, a), span: s.to(self.prev()) };
+                    e = crate::py::rewrite(Expr { k: ExprKind::Method(Box::new(e), n, a), span: s.to(self.prev()) }, &self.pats)?;
                 } else {
                     let sp = s.to(n.span);
-                    e = Expr { k: ExprKind::Field(Box::new(e), n), span: sp };
+                    e = crate::py::rewrite(Expr { k: ExprKind::Field(Box::new(e), n), span: sp }, &self.pats)?;
                 }
             } else if self.at("?") {
                 return Err(Diag::new("E011", self.span(), "there is no `?` operator: a failed operation stops the program with a position").fix("remove `?`", self.span(), ""));
@@ -940,7 +958,7 @@ impl<'a> Parser<'a> {
                                 None => (h.hi as usize, None),
                             };
                             let sub = lex(self.src, h.lo as usize, end)?;
-                            let mut sp = Parser { src: self.src, t: sub, p: 0, errs: vec![], no_struct: false, nest: self.nest, no_if: false, lambda: self.lambda.clone(), anon: vec![] };
+                            let mut sp = Parser { src: self.src, t: sub, p: 0, errs: vec![], no_struct: false, nest: self.nest, no_if: false, lambda: self.lambda.clone(), anon: vec![], pats: self.pats.clone() };
                             let e = if matches!(sp.cur(), Tok::Newline | Tok::Eof) { Err(Diag::new("E010", h, "empty `{}` in a string").fix("write plain braces", Span { lo: h.lo - 1, hi: h.hi + 1 }, "{{}}")) } else { sp.expr() };
                             self.anon.append(&mut sp.anon);
                             match e {

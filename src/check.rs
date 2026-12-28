@@ -169,7 +169,9 @@ fn same_method(n: &str, args: usize) -> Option<&'static str> {
         ("to_upper" | "toUpperCase" | "to_uppercase", 0) => "upper",
         ("includes", 1) => "contains",
         ("length" | "size", 0) => "len",
-        ("most_common", 1) => "top",
+        ("findall", 1) => "find_all",
+        ("finditer" | "matchAll", 1) => "find_iter",
+        ("match", 1) => "captures",
         _ => return None,
     })
 }
@@ -863,6 +865,9 @@ impl<'a> Checker<'a> {
     fn unknown(&self, n: &str, s: Span) -> Diag {
         let names = self.scopes.iter().flatten().map(|(n, _)| n.as_str()).chain(self.consts.keys().map(|s| s.as_str()));
         let d = Diag::new("E020", s, format!("there is no variable `{}` here", n));
+        if crate::py::MODULES.contains(&n) {
+            return d.note(None, "there are no modules; `re.search`, `re.findall`, `re.finditer`, `re.sub`, `re.split`, `math.sqrt` and the like work as in Python, other names are built in: `lines`, `json`, `csv`, `read`, `write`, `files`, `time`");
+        }
         match closest(n, names) {
             Some(c) => d.fix(format!("use `{}`", c), s, c),
             None => d,
@@ -1778,8 +1783,8 @@ impl<'a> Checker<'a> {
     fn map_sorted(&mut self, h: HExpr, k: Ty, v: Ty, m: &str, a: &[Arg], sp: Span) -> R<HExpr> {
         let t = h.ty;
         let ks = self.types.array(k);
-        let count = if m == "sorted" { None } else { Some(self.args(m, a, &[INT], sp)?.remove(0)) };
-        if m == "top" && !matches!(v, INT | FLOAT) {
+        let count = if m == "sorted" || m == "most_common" && a.is_empty() { None } else { Some(self.args(m, a, &[INT], sp)?.remove(0)) };
+        if matches!(m, "top" | "most_common") && !matches!(v, INT | FLOAT) {
             return Err(Diag::new("E022", sp, format!("`top` puts the biggest numbers first, and these values are {}", self.types.name(v))).note(None, "say what to go by: `m.sorted(by: -it.count).first(5)`"));
         }
         let ex = |k, ty| HExpr { k, ty, span: sp };
@@ -1821,10 +1826,13 @@ impl<'a> Checker<'a> {
             }
             by = by.into_iter().map(|k| HExpr { ty: k.ty, span: k.span, k: HK::Neg(Box::new(k)) }).collect();
         }
-        if m == "top" {
+        if matches!(m, "top" | "most_common") {
             by.push(ex(HK::Neg(Box::new(value.clone())), v));
         }
-        by.push(ex(HK::Var(key), k));
+        // As in Python, `most_common` leaves equal counts in the order they came.
+        if m != "most_common" {
+            by.push(ex(HK::Var(key), k));
+        }
         let mut s = vec![SK::Let(src, h), SK::Let(keys, ex(HK::B(Bi::MapKeys, vec![ex(HK::Var(src), t)]), ks))];
         if m != "first" {
             s.push(SK::Sort(at(keys, ks), key, by));
@@ -1934,7 +1942,7 @@ impl<'a> Checker<'a> {
                 mk(HK::Neg(Box::new(a)), t)
             }
             ExprKind::Not(a) => {
-                let a = self.expr_as(a, BOOL)?;
+                let a = self.cond(a)?;
                 mk(HK::Not(Box::new(a)), BOOL)
             }
             ExprKind::Bin(op, a, b) => self.bin(*op, a, b, want, sp, cut),
@@ -2259,16 +2267,15 @@ impl<'a> Checker<'a> {
         if matches!(op, And | Or) {
             let x = self.expr(a, Some(BOOL))?;
             let y = self.expr(b, Some(x.ty))?;
-            if op == Or && x.ty == y.ty && x.ty != BOOL {
+            if x.ty == y.ty && x.ty != BOOL {
                 // `d.package or d.name`: the first unless it is empty or zero.
                 let mut s = vec![];
                 let ty = x.ty;
                 let x = self.twice(x, &mut s);
                 let c = self.truth(x.clone())?;
-                return Ok(block(s, HExpr { k: HK::If(Box::new(c), Box::new(x), Box::new(y)), ty, span: sp }));
+                return Ok(block(s, HExpr { k: if op == Or { HK::If(Box::new(c), Box::new(x), Box::new(y)) } else { HK::If(Box::new(c), Box::new(y), Box::new(x)) }, ty, span: sp }));
             }
-            let x = if y.ty == BOOL { self.truth(x)? } else { self.want(x, BOOL)? };
-            let y = self.want(y, BOOL)?;
+            let (x, y) = if y.ty == BOOL { (self.truth(x)?, y) } else { let x = self.want(x, BOOL)?; (x, self.truth(y)?) };
             return mk(HK::Bin(op, Box::new(x), Box::new(y)), BOOL);
         }
         if op == In {
@@ -2827,9 +2834,9 @@ impl<'a> Checker<'a> {
                 let strs = self.types.array(STR);
                 return match m {
                     "len" => with(self, Bi::Len, &[], INT),
-                    "matches" | "replace_all" | "find_all" | "captures" | "split_all" => {
-                        if a.len() != if m == "replace_all" { 2 } else { 1 } {
-                            let u = if m == "replace_all" { "s.replace_all(r\"(\\d+)-(\\d+)\", \"$2-$1\")".to_string() } else { format!("s.{}(r\"\\d+\")", m) };
+                    "matches" | "replace_all" | "sub" | "find_all" | "find_iter" | "captures" | "split_all" => {
+                        if a.len() != if matches!(m, "replace_all" | "sub") { 2 } else { 1 } {
+                            let u = if matches!(m, "replace_all" | "sub") { "s.replace_all(r\"(\\d+)-(\\d+)\", \"$2-$1\")".to_string() } else { format!("s.{}(r\"\\d+\")", m) };
                             return Err(Diag::new("E023", sp, format!("usage: `{}`", u)));
                         }
                         let (p, groups) = self.regex(&a[0].e)?;
@@ -2839,9 +2846,16 @@ impl<'a> Checker<'a> {
                             "matches" => (Bi::ReMatches, BOOL),
                             "captures" => (Bi::ReGroups, strs),
                             "split_all" => (Bi::ReSplit, strs),
-                            "replace_all" => {
+                            "replace_all" | "sub" => {
                                 v.push(self.expr_as(&a[1].e, STR)?);
+                                // In Python's `sub`, `$` is a plain character.
+                                v.push(HExpr { k: HK::Int((m == "sub") as i64), ty: INT, span: sp });
                                 (Bi::ReReplace, STR)
+                            }
+                            // Each match with its groups, the whole of it first.
+                            "find_iter" => {
+                                v.push(HExpr { k: HK::Int(3), ty: INT, span: sp });
+                                (Bi::ReFindAll, all)
                             }
                             // As in Python: the match, its one group, or all its groups.
                             _ => {
@@ -2944,7 +2958,7 @@ impl<'a> Checker<'a> {
                     }
                     "keys" => with(self, Bi::MapKeys, &[], ks),
                     "values" => with(self, Bi::MapValues, &[], vs),
-                    "sorted" | "top" | "first" => self.map_sorted(h, k, v, m, a, sp),
+                    "sorted" | "top" | "most_common" | "first" => self.map_sorted(h, k, v, m, a, sp),
                     _ => Err(self.no_method(t, n)),
                 };
             }
@@ -2969,8 +2983,8 @@ impl<'a> Checker<'a> {
             "indexOf" | "index" => Some(if matches!(self.types.get(t), T::Str) { "find" } else { "index_of" }),
             "includes" => Some("contains"),
             "take" => Some("first"),
-            "findall" | "finditer" | "match_all" | "matchAll" | "find_iter" | "scan" => Some("find_all"),
-            "sub" | "gsub" | "replaceAll" | "replace_re" => Some("replace_all"),
+            "match_all" | "scan" => Some("find_all"),
+            "gsub" | "replaceAll" | "replace_re" => Some("replace_all"),
             "is_match" | "test" | "search" => Some("matches"),
             "match" | "groups" | "exec" => Some("captures"),
             _ => None,
@@ -2985,7 +2999,7 @@ impl<'a> Checker<'a> {
 }
 
 const METHODS: &[&str] = &["len", "contains", "starts_with", "ends_with", "find", "split", "lines", "words", "trim", "lower", "upper", "replace", "repeat", "byte", "int_or", "float_or", "int", "float", "first", "last", "sum", "max", "min", "keys", "values", "pop", "sorted"];
-const STR_METHODS: &[&str] = &["len", "contains", "starts_with", "ends_with", "find", "rfind", "count", "split", "rsplit", "split_all", "lines", "words", "trim", "strip", "lower", "upper", "title", "replace", "replace_all", "repeat", "first", "last", "matches", "captures", "find_all", "join", "byte", "int_or", "float_or", "int", "float"];
+const STR_METHODS: &[&str] = &["len", "contains", "starts_with", "ends_with", "find", "rfind", "count", "split", "rsplit", "split_all", "lines", "words", "trim", "strip", "lower", "upper", "title", "replace", "replace_all", "repeat", "first", "last", "matches", "captures", "find_all", "find_iter", "join", "byte", "int_or", "float_or", "int", "float"];
 const ARR_METHODS: &[&str] = &["len", "push", "pop", "first", "last", "contains", "index_of", "join", "sum", "max", "min", "sort", "sorted", "reverse", "clear", "remove"];
 const BUILTINS: &[&str] = &["print", "eprint", "len", "int", "float", "str", "abs", "min", "max", "sqrt", "floor", "ceil", "round", "exp", "ln", "log10", "log2", "sin", "cos", "tan", "atan2", "pow", "hash", "to_json", "from_json", "json_parts", "time", "time_ms", "format_time", "now", "read", "files", "write", "append", "fail"];
 

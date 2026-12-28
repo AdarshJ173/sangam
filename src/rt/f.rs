@@ -906,7 +906,7 @@ pub unsafe extern "C" fn rt_builtin(c: C, b: i64, ty: Ty, a: *const i64, o: *mut
                 r.each(h, |r, s, e| v.push(r.groups(h, s, e)));
                 let d = new_arr(&mut c.arena, v.len(), v.len(), 8);
                 for (i, g) in v.iter().enumerate() {
-                    let g: Vec<&[u8]> = g[1..].iter().map(|g| g.map_or(&b""[..], |(s, e)| &h[s..e])).collect();
+                    let g: Vec<&[u8]> = g[(*a.add(4) < 3) as usize..].iter().map(|g| g.map_or(&b""[..], |(s, e)| &h[s..e])).collect();
                     *((*d).data as *mut i64).add(i) = strs(c, &g);
                 }
                 *o = d as i64;
@@ -937,19 +937,20 @@ pub unsafe extern "C" fn rt_builtin(c: C, b: i64, ty: Ty, a: *const i64, o: *mut
         }
         Bi::ReReplace => {
             let Some(r) = c.regex(str2()) else { return };
-            let (h, t) = (str1(), str_of(a.add(4)));
+            let (h, t, py) = (str1(), str_of(a.add(4)), *a.add(6) != 0);
             // `$1` or `\\1`, `${name}`, and `$$` for a dollar.
             let mut parts: Vec<Result<&[u8], usize>> = vec![];
             let (mut i, mut from) = (0, 0);
             while i < t.len() {
-                let slash = t[i] == b'\\' && t.get(i + 1).is_some_and(|b| b.is_ascii_digit());
-                if t[i] != b'$' && !slash || i + 1 == t.len() {
+                let named = py && t[i..].starts_with(b"\\g<");
+                let slash = named || t[i] == b'\\' && t.get(i + 1).is_some_and(|b| b.is_ascii_digit());
+                if (py || t[i] != b'$') && !slash || i + 1 == t.len() {
                     i += 1;
                     continue;
                 }
-                let brace = t[i + 1] == b'{';
-                let s = i + 1 + brace as usize;
-                let n = t[s..].iter().take_while(|b| if brace { **b != b'}' } else { b.is_ascii_digit() }).count();
+                let brace = named || t[i + 1] == b'{';
+                let s = i + 1 + brace as usize + named as usize;
+                let n = t[s..].iter().take_while(|b| if brace { **b != b'}' && **b != b'>' } else { b.is_ascii_digit() }).count();
                 let name = String::from_utf8_lossy(&t[s..s + n]);
                 if t[i + 1] == b'$' {
                     parts.push(Ok(&t[from..=i]));

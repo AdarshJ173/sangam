@@ -1,0 +1,5 @@
+//! E020 4
+//! E020 5
+let p = re.compile("a")
+print(p)
+print(sys.argv)

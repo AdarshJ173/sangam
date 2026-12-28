@@ -119,6 +119,7 @@ test "truth and pairs" {
     for w in ["b", "a", "b"] { c[w] += 1 }
     assert c.items()[0] == ("b", 2) and c.most_common(1)[0][1] == 2 and sorted(c.items(), key=lambda kv: kv[0])[0][0] == "a"
     assert [kv[0] for kv in c.items()] == ["b", "a"] and list(c.items()) == [("b", 2), ("a", 1)] and list(c) == ["b", "a"]
+    assert ("a" and "b") == "b" and ("" and "b") == "" and (true and [1]) and !(true and "")
     let name = "" or "none"
     assert name == "none" and ("x" or "y") == "x" and sum(w == "b" for w in ["a", "b", "b"]) == 2 and true + 1 == 2
     let k, n = c.items()[1]

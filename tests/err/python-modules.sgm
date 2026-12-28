@@ -1,0 +1,6 @@
+//! E024 4
+//! E023 6
+import json, re
+print(json.loads("x"))
+let p = re.compile("a")
+let b = Counter(["a"])

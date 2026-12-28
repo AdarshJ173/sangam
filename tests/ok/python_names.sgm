@@ -1,0 +1,23 @@
+import re, math
+from collections import Counter, defaultdict
+
+test "Python's patterns and maps" {
+    let line = "a=12 b=7 A=3 $x 5"
+    let m = re.search(r"a=(\d+)", line)
+    assert m and m.group(1) == "12" and m[1] == "12" and m.group() == "a=12" and m.groups() == ["12"]
+    assert re.findall(r"\d+", line) == ["12", "7", "3", "5"] and re.findall("A", line, re.I) == ["a", "A"]
+    assert re.sub(r"\d", "#", line) == "a=## b=# A=# $x #" and re.sub(r"(\w)=(\d+)", r"\2:$1\g<1>", "a=1") == "1:$1a"
+    assert re.split(r"\s+", "a  b c") == ["a", "b", "c"] and !re.match("b", line) and re.match("b|a", line)
+    assert !re.fullmatch("a|b", "ab") and re.fullmatch("a|ab", "ab")
+    var v = []
+    for m in re.finditer(r"(\w)=(\d+)", line, flags=re.IGNORECASE) { v.append(m[0] + m.group(2) + m[1]) }
+    for m in re.finditer(r"\$x", line) { v.append(m.group()) }
+    assert v == ["a=1212a", "b=77b", "A=33A", "$x"]
+    let pat = re.compile(r"A=(\d)", re.I)
+    assert pat.search(line).group(1) == "1" and pat.findall(line) == ["1", "3"] and pat.sub("-", line) == "-2 b=7 - $x 5"
+    assert math.floor(17.9) == 17 and math.ceil(0.5) == 1 and math.pi > 3.14 and math.log(1) == 0.0
+    var c = Counter()
+    var d = defaultdict(list)
+    for w in ["z", "b", "a", "b", "z", "q"] { c[w] += 1  d[w].append(c[w]) }
+    assert [w for w, n in c.most_common(3)] == ["z", "b", "a"] and [w for w, n in c.top(3)] == ["b", "z", "a"] and d["b"] == [1, 2]
+}
