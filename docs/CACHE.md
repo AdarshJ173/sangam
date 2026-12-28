@@ -29,3 +29,32 @@ were reused. `tests/cache.rs` compares cached and plain runs through edits, appe
 truncation, twelve processes at once and damaged files.
 
 **Cost.** Hashing and storing add about 10 to 20 ms to the first run over 500 MB.
+
+## Sharing fields between different questions
+
+Stored results answer the same question again. `src/rt/share.rs` is for other questions about the same file:
+one agent that asks four things in a row, or many agents on one machine.
+
+Each file has a list of who asked for which fields. While one program is alone on it, nothing more happens. From
+the second question on, whoever reads a piece of the file (4 or 8 MB) also reads the fields that the others want,
+and keeps every field in a small file of its own, named by the piece's bytes, the field and how it was read.
+Later programs load those instead of the source. There is no server, no lock and no waiting: programs start at
+different pieces, so they meet each other's work half way, and a piece that two of them read at once is only
+read twice.
+
+Safe because the name covers everything the values depend on, each file has a checksum and appears in one step,
+and a piece with any error is read plainly so that the error is reported as always. `tests/share.rs` compares
+twelve questions with their answers alone: in order, all at once, after the file grew or changed, and with every
+kept file damaged. Records with lists or maps in them don't share, and neither does `lines`.
+
+Measured 2026-12-28 on 4 cores, on a **generated** JSON log of 200 MB in the page cache, each program asking
+something different (wall time until the last one ends, best of 3, kept files deleted before each round):
+
+| Programs at once | Alone | Sharing |
+|---:|---:|---:|
+| 4 | 165 ms | 173 ms |
+| 16 | 639 ms | 452 ms |
+| 64 | 2,673 ms | 1,068 ms |
+
+One more question on fields that are already kept: about 10 ms instead of 40. So a few programs at once gain
+nothing, and the gain grows with their number. The kept fields took 46 MB for four questions. They are deleted, oldest first, above 2 GB.

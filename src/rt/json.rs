@@ -30,7 +30,7 @@ pub struct Field {
     /// First output word.
     pub slot: usize,
 }
-#[derive(Debug, Clone, Default)]
+#[derive(Clone, Default)]
 pub struct Schema {
     pub name: String,
     pub fields: Vec<Field>,

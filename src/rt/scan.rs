@@ -127,6 +127,8 @@ pub struct Scanner {
     pub more: bool,
     /// Files still to read, last first, when used by a plain `for`.
     todo: Vec<Map>,
+    /// Fields that were read before, and the next row, instead of a source.
+    pub kept: Option<(super::share::Columns, usize)>,
     json: Parser<'static>,
     /// CSV: for each column of the file, the wanted column it fills, or -1.
     cols: Vec<i32>,
@@ -166,11 +168,14 @@ impl Scanner {
     pub fn new(plan: &'static Plan, words: usize, rec: Ty) -> Scanner {
         let mut buf = vec![0i64; words.max(2) + 8];
         let sch: &'static [Schema] = match plan { Plan::Json(s, _) => s, _ => &[] };
-        Scanner { out: buf.as_mut_ptr(), at: -1, buf, plan, p: std::ptr::null(), end: std::ptr::null(), todo: vec![], doc: false, sep: b',', more: false, json: Parser::new(sch), cols: vec![], want: vec![], rest: 0, ix: Index::none(), skipped: 0, first_skipped: std::ptr::null(), rec }
+        Scanner { out: buf.as_mut_ptr(), at: -1, buf, plan, p: std::ptr::null(), end: std::ptr::null(), todo: vec![], kept: None, doc: false, sep: b',', more: false, json: Parser::new(sch), cols: vec![], want: vec![], rest: 0, ix: Index::none(), skipped: 0, first_skipped: std::ptr::null(), rec }
     }
     pub fn files(&mut self, mut m: Vec<Map>) {
         m.reverse();
         self.todo = m;
+    }
+    pub fn at_byte(&self) -> *const u8 {
+        self.p
     }
     pub fn range(&mut self, p: *const u8, end: *const u8) {
         self.p = p;
@@ -211,6 +216,14 @@ impl Scanner {
     /// The next record's words into `out`. `Ok(false)` at the end.
     #[inline(always)]
     pub unsafe fn next<const L: u8>(&mut self, a: &mut Arena) -> Result<bool, (String, *const u8)> {
+        if let Some((c, i)) = &mut self.kept {
+            if *i == c.rows {
+                return Ok(false);
+            }
+            c.row(*i, self.out);
+            *i += 1;
+            return Ok(true);
+        }
         loop {
             // Blank lines are skipped everywhere but in `lines`.
             if !matches!(self.plan, Plan::Lines(_)) {
@@ -654,6 +667,8 @@ struct Step {
     direct: bool,
 }
 pub struct Pattern {
+    /// The pattern as it was written, to tell it from others.
+    pub source: String,
     prefix: Vec<u8>,
     steps: Vec<Step>,
     /// The pattern ends in text, which must end the line.
@@ -661,6 +676,7 @@ pub struct Pattern {
 }
 impl Pattern {
     fn new(p: &[PatPart], cols: &[(String, Ty, usize, bool)]) -> Pattern {
+        let source = format!("{:?}", p);
         let mut p = p;
         let mut prefix = vec![];
         if let Some((PatPart::Text(t), rest)) = p.split_first() {
@@ -677,7 +693,7 @@ impl Pattern {
             let direct = text.first().is_none_or(|c| !matches!(c, b'0'..=b'9' | b'.' | b'-' | b'+' | b'e' | b'E'));
             Step { ty, slot, head: u64::from_le_bytes(h), mask: if n == 8 { !0 } else { (1 << (n * 8)) - 1 }, text, direct }
         }).collect();
-        Pattern { prefix, steps, closed }
+        Pattern { source, prefix, steps, closed }
     }
     /// Does the text of `s` stand at `q`, inside the line? A line end is never part of it.
     #[inline(always)]

@@ -19,7 +19,7 @@ unsafe impl Sync for Map {}
 pub const SMALL: usize = 256 << 10;
 
 /// Zeroed memory that is never given back, from a block of its own for each thread.
-fn room(n: usize) -> &'static mut [u8] {
+pub fn room(n: usize) -> &'static mut [u8] {
     thread_local!(static LEFT: std::cell::RefCell<&'static mut [u8]> = const { std::cell::RefCell::new(&mut []) });
     LEFT.with_borrow_mut(|l| {
         if l.len() < n {
@@ -53,7 +53,7 @@ impl Map {
         v.resize(len + 128, 0);
         Ok((Map { ptr: v.leak().as_ptr(), len }, md))
     }
-    fn raw(path: &str) -> std::io::Result<(Map, std::fs::Metadata)> {
+    pub fn raw(path: &str) -> std::io::Result<(Map, std::fs::Metadata)> {
         let f = std::fs::File::open(path)?;
         let md = f.metadata()?;
         if !md.is_file() {

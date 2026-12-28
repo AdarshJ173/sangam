@@ -9,6 +9,7 @@ pub mod gzip;
 pub mod json;
 pub mod regex;
 pub mod scan;
+pub mod share;
 pub mod simd;
 pub mod time;
 pub mod value;
@@ -47,6 +48,8 @@ pub struct Shared {
     pub reused: std::sync::atomic::AtomicUsize,
     pub ran: std::sync::atomic::AtomicUsize,
     /// Chunks that the vector version finished.
+    /// Pieces whose fields came from what another program kept.
+    pub shared_used: std::sync::atomic::AtomicUsize,
     pub wide: std::sync::atomic::AtomicUsize,
     pub access: Mutex<Access>,
 }

@@ -86,9 +86,9 @@ fn start() {
             "cache" if cmd.is_empty() => {
                 let d = cache::dir().unwrap_or_default();
                 if a.pop_front().as_deref() == Some("clear") {
-                    let _ = std::fs::remove_dir_all(d.join("flows"));
-                    let _ = std::fs::remove_dir_all(d.join("files"));
-                    let _ = std::fs::remove_dir_all(d.join("unpacked"));
+                    for x in ["flows", "files", "unpacked", "fields", "asked"] {
+                        let _ = std::fs::remove_dir_all(d.join(x));
+                    }
                     exit(0)
                 }
                 println!("{}", d.display());
@@ -240,7 +240,7 @@ fn run_main(cx: &Cx, args: &[String]) {
     let r = pr.call(&mut c, m as usize, &args);
     c.flush();
     if cx.time {
-        eprintln!("compile {:.2} ms, total {:.2} ms, {} bytes of machine code; {} chunks run, {} reused, {} in vectors", t1.as_secs_f64() * 1e3, t0.elapsed().as_secs_f64() * 1e3, pr.image.bytes, pr.shared.ran.load(std::sync::atomic::Ordering::Relaxed), pr.shared.reused.load(std::sync::atomic::Ordering::Relaxed), pr.shared.wide.load(std::sync::atomic::Ordering::Relaxed));
+        eprintln!("compile {:.2} ms, total {:.2} ms, {} bytes of machine code; {} chunks run, {} reused, {} from kept fields, {} in vectors", t1.as_secs_f64() * 1e3, t0.elapsed().as_secs_f64() * 1e3, pr.image.bytes, pr.shared.ran.load(std::sync::atomic::Ordering::Relaxed), pr.shared.reused.load(std::sync::atomic::Ordering::Relaxed), pr.shared.shared_used.load(std::sync::atomic::Ordering::Relaxed), pr.shared.wide.load(std::sync::atomic::Ordering::Relaxed));
     }
     if let Err(f) = r {
         failed(cx, f, "");

@@ -284,7 +284,7 @@ struct Run {
 
 /// Runs chunks `from..n` and combines their results in order, after those in `start` if there are
 /// any. The outside variables aren't touched yet. None after a trap.
-unsafe fn drive(ctx: &mut Ctx, id: usize, from: usize, n: usize, start: Option<*mut i64>, env: i64, acc: *mut i64, quick: bool, keep: bool, arg: &(dyn Fn(&mut Ctx, usize, &mut Option<Box<Scanner>>) -> Result<(i64, i64), String> + Sync)) -> Option<Run> {
+unsafe fn drive(ctx: &mut Ctx, id: usize, from: usize, n: usize, start: Option<*mut i64>, env: i64, acc: *mut i64, quick: bool, keep: bool, turn: usize, arg: &(dyn Fn(&mut Ctx, usize, &mut Option<Box<Scanner>>) -> Result<(i64, i64), String> + Sync)) -> Option<Run> {
     let sh = ctx.shared;
     let fl = &sh.flows[id];
     let ops = Ops { t: &sh.types };
@@ -305,9 +305,13 @@ unsafe fn drive(ctx: &mut Ctx, id: usize, from: usize, n: usize, start: Option<*
         let mark = c.arena.ptr;
         let mut sc: Option<Box<Scanner>> = None;
         loop {
-            let i = next.fetch_add(1, Ordering::Relaxed);
-            if i >= n || i > stop.load(Ordering::Relaxed) {
+            let k = next.fetch_add(1, Ordering::Relaxed);
+            if k >= n {
                 break;
+            }
+            let i = from + (k - from + turn) % (n - from);
+            if i > stop.load(Ordering::Relaxed) {
+                continue;
             }
             let mine = c.acc.alloc(words * 8) as *mut i64;
             let mut o = 0;
@@ -442,7 +446,7 @@ pub unsafe extern "C" fn rt_flow_range(ctx: *mut Ctx, id: usize, lo: i64, hi: i6
         key = Some(k);
     }
     let t0 = on.then(std::time::Instant::now);
-    let r = drive(ctx, id, 0, chunks, None, env, acc, n <= 1, false, &|_, i, _| {
+    let r = drive(ctx, id, 0, chunks, None, env, acc, n <= 1, false, 0, &|_, i, _| {
         let a = lo + (i as u64 * size) as i64;
         Ok((a, a.saturating_add(size as i64).min(hi)))
     });
@@ -693,8 +697,9 @@ unsafe fn flow_src(ctx: *mut Ctx, id: usize, p: *const u8, len: usize, env: i64,
     let n = parts.len();
     let on = sh.cache && fl.cached && !ctx.worker;
     // keys[k] names the result of the first k parts.
+    let hashes: std::cell::OnceCell<Vec<Hash>> = Default::default();
     let keys = |ctx: &mut Ctx| {
-        let hs = part_hashes(ctx, &files, &parts);
+        let hs = hashes.get_or_init(|| part_hashes(ctx, &files, &parts));
         let mut v = vec![base_key(sh, fl, env as _, acc)];
         for (i, h) in hs.iter().enumerate() {
             let mut k = v[i];
@@ -729,9 +734,58 @@ unsafe fn flow_src(ctx: *mut Ctx, id: usize, p: *const u8, len: usize, env: i64,
     sh.ran.fetch_add(n - from, Ordering::Relaxed);
     let t0 = std::time::Instant::now();
     let maps: Vec<FMap> = files.iter().map(|f| f.1).collect();
-    let r = drive(ctx, id, from, n, start, env, acc, false, on, &|c, i, sc| {
+    // Fields that other programs have read, or want.
+    let share = if sh.cache && !ctx.worker {
+        let fs = sh.files.lock().unwrap();
+        let st: Vec<Option<cache::Stat>> = files.iter().map(|f| fs.get(&f.0).and_then(|x| x.1.clone())).collect();
+        drop(fs);
+        super::share::Share::new(fl.code, &sh.types, fl.rec, plan, &files, &st).map(|s| {
+            if s.wanted(plan) {
+                // Every piece will be asked for by its hash.
+                hashes.get_or_init(|| part_hashes(ctx, &files, &parts));
+            }
+            let mut at = 0;
+            let known: Vec<Option<Vec<Hash>>> = files.iter().enumerate().map(|(i, f)| {
+                let m = parts[at..].iter().take_while(|p| p.file == i).count();
+                at += m;
+                st[i].as_ref().filter(|_| m > 0).and_then(|s| cache::known(&f.0, s, m))
+            }).collect();
+            (s, known, hashes.get().cloned())
+        })
+    } else {
+        None
+    };
+    let begin: Vec<usize> = (0..files.len()).map(|f| parts.partition_point(|p| p.file < f)).collect();
+    // Programs that run at the same time start at different places.
+    let turn = if share.is_some() { std::process::id() as usize * 7 % (n - from).max(1) } else { 0 };
+    let r = drive(ctx, id, from, n, start, env, acc, false, on, turn, &|c, i, sc| {
         let p = parts[i];
         let s = sc.get_or_insert_with(|| Box::new(Scanner::new(plan, words, fl.rec)));
+        s.kept = None;
+        if let Some((share, known, all)) = &share {
+            let h = match (all, &known[p.file]) {
+                (Some(k), _) => k[i],
+                (_, Some(k)) => k[i - begin[p.file]],
+                _ => {
+                    populate(p.lo as *const u8, p.hi - p.lo);
+                    cache::digest(std::slice::from_raw_parts(p.lo as *const u8, p.hi - p.lo))
+                }
+            };
+            let h = h.word(heads[p.file].0).word(heads[p.file].1).word(p.doc as u64);
+            let go = |s: &mut Scanner| {
+                let ok = s.header(&maps[p.file]).is_ok();
+                s.doc = p.doc;
+                s.more = p.hi < maps[p.file].ptr as usize + maps[p.file].len;
+                s.range(p.lo as *const u8, p.hi as *const u8);
+                ok
+            };
+            if let Some(k) = share.piece(p.file, h, plan, fl.rec, words, &go, &mut c.arena) {
+                s.skipped = k.skipped;
+                s.first_skipped = (p.lo + k.first) as *const u8;
+                s.kept = Some((k, 0));
+                return Ok((&mut **s as *mut Scanner as i64, 0));
+            }
+        }
         s.header(&maps[p.file]).map_err(|e| locate(c, maps[p.file].ptr, &e))?;
         populate(p.lo as *const u8, p.hi - p.lo);
         s.doc = p.doc;
@@ -739,6 +793,10 @@ unsafe fn flow_src(ctx: *mut Ctx, id: usize, p: *const u8, len: usize, env: i64,
         s.range(p.lo as *const u8, p.hi as *const u8);
         Ok((&mut **s as *mut Scanner as i64, 0))
     });
+    if let Some((s, ..)) = &share {
+        sh.shared_used.fetch_add(s.used.load(Ordering::Relaxed) as usize, Ordering::Relaxed);
+        s.done();
+    }
     let Some(r) = r else {
         if ctx.msg.as_deref() == Some(super::scan::RECUT) {
             ctx.msg = None;

@@ -497,9 +497,15 @@ pub fn storable(m: &Merge) -> bool {
 
 /// Deletes the least recently written files until the rest fits.
 pub fn prune() {
-    let Some(d) = dir() else { return };
+    if let Some(d) = dir() {
+        trim(&d.join("flows"), MAX_TOTAL);
+        trim(&d.join("files"), MAX_TOTAL / 16);
+    }
+}
+/// Deletes the oldest files under `d` when they hold more than `most` bytes.
+pub fn trim(d: &std::path::Path, most: u64) {
     let mut v = vec![];
-    let mut dirs = vec![d.join("flows"), d.join("files")];
+    let mut dirs = vec![d.to_path_buf()];
     while let Some(d) = dirs.pop() {
         for e in std::fs::read_dir(d).into_iter().flatten().flatten() {
             match e.metadata() {
@@ -510,10 +516,10 @@ pub fn prune() {
         }
     }
     let mut total: u64 = v.iter().map(|x| x.1).sum();
-    if total > MAX_TOTAL {
+    if total > most {
         v.sort();
         for (_, n, p) in v {
-            if total <= MAX_TOTAL * 3 / 4 {
+            if total <= most * 3 / 4 {
                 break;
             }
             let _ = std::fs::remove_file(p);
