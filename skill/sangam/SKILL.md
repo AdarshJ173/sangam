@@ -148,6 +148,22 @@ flow e in json("data/app.jsonl", {service, ms: float, ts}) {
 for s, e in slowest.sorted(by: -it.ms) { print(s, e.ms, e.ts) }
 ```
 
+## Entries of several lines
+
+<!-- examples/crashes.sgm -->
+```rust
+// Entries of several lines (stack traces, `git log`, mail): `blocks` gives each as one text. Say what an entry's
+// first line starts with: a plain text such as "commit ", or a pattern.
+var top = {}
+flow entry in blocks("data/crashes.log", r"\d{4}-\d\d-\d\d ") {
+    if !entry.contains(" ERROR ") { continue }
+    let kind = entry.captures(r": (\w+): ")[1]
+    let at = entry.captures(r'File "([^"]+)", line (\d+)')
+    top["{kind} at {at[1]}:{at[2]}"] += 1
+}
+for where, n in top.most_common(10) { print("{n:>5}  {where}") }
+```
+
 ## Search a source tree
 
 <!-- examples/search_source.sgm -->
@@ -282,8 +298,8 @@ use `for`. Every `flow` above works with `for` too.
   `m.sorted()` by key, `m.top(n)` biggest values first and ties by key, `m.sorted(by: -it.n, key).first(10)` where
   `it` is the value. Reading a missing `m[k]` stops the program: use `get` or `has`. Outside a `flow`, `m[k].n` of a
   missing key is the default. Maps keep insertion order.
-- Files: `lines(path)`, `json(path, {fields})`, `csv(path, {fields})` (a struct's name works too), `scan(path, "pattern")`, `read(path)`,
-  `files(pattern)`, `write(path, text)`, `append(path, text)`. Loop over the first four;
+- Files: `lines(path)`, `json(path, {fields})`, `csv(path, {fields})` (a struct's name works too), `scan(path, "pattern")`, `blocks(path, "start")`, `read(path)`,
+  `files(pattern)`, `write(path, text)`, `append(path, text)`. Loop over the first five;
   `[r.x for r in json(path, R)]` makes an array. A path may hold `*`, `**`,
   `?`, `[a-z]` and `{c,h}`; it may end in `.gz`; `-` is standard input.
 - `json` reads objects one after another, or an array of them, indented or not. A field may be a struct, an

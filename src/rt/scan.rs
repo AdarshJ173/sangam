@@ -16,6 +16,12 @@ pub enum Plan {
     /// Only lines holding this text, unless it is empty.
     Lines(Needle),
     Scan(Pattern),
+    Blocks(Starts),
+}
+/// Where blocks of lines start: at a plain text, or at a pattern.
+pub enum Starts {
+    Text(Needle, Vec<u8>),
+    Like(String),
 }
 
 pub fn literal(e: &HExpr) -> Option<Vec<i64>> {
@@ -42,6 +48,16 @@ impl Plan {
     pub fn new(t: &Types, k: &SrcKind, rec: Ty, need: &[u8], skip: bool) -> Plan {
         match k {
             SrcKind::Lines => Plan::Lines(Needle::new(need)),
+            SrcKind::Blocks(p) => {
+                let t = p.strip_prefix('^').unwrap_or(p);
+                Plan::Blocks(if t.contains(['\\', '.', '*', '+', '?', '(', ')', '[', ']', '{', '}', '|', '^', '$']) {
+                    Starts::Like(format!("^(?:{})", t))
+                } else {
+                    let mut v = b"\n".to_vec();
+                    v.extend(t.as_bytes());
+                    Starts::Text(Needle::new(&v), v)
+                })
+            }
             SrcKind::Json => {
                 let mut v = vec![];
                 schema(t, rec, &mut v);
@@ -122,6 +138,8 @@ pub struct Scanner {
     end: *const u8,
     /// The values are separated by commas or take several lines.
     pub doc: bool,
+    /// The pattern that blocks start with, once it is needed.
+    like: Option<Box<super::regex::Regex>>,
     /// CSV: what separates columns, and whether the file goes on after `end`.
     sep: u8,
     pub more: bool,
@@ -180,7 +198,7 @@ impl Scanner {
     pub fn new(plan: &'static Plan, words: usize, rec: Ty) -> Scanner {
         let mut buf = vec![0i64; words.max(2) + 8];
         let sch: &'static [Schema] = match plan { Plan::Json(s, _) => s, _ => &[] };
-        Scanner { out: buf.as_mut_ptr(), at: -1, buf, plan, p: std::ptr::null(), end: std::ptr::null(), todo: vec![], own: None, path: (std::ptr::null(), 0), frame: 0, kept: None, doc: false, sep: b',', more: false, far: std::ptr::null(), json: Parser::new(sch), empty: 0, cols: vec![], want: vec![], want_id: vec![], absent: 0, rest: 0, ix: Index::none(), skipped: 0, first_skipped: std::ptr::null(), rec }
+        Scanner { out: buf.as_mut_ptr(), at: -1, buf, plan, p: std::ptr::null(), end: std::ptr::null(), todo: vec![], own: None, path: (std::ptr::null(), 0), frame: 0, kept: None, doc: false, like: None, sep: b',', more: false, far: std::ptr::null(), json: Parser::new(sch), empty: 0, cols: vec![], want: vec![], want_id: vec![], absent: 0, rest: 0, ix: Index::none(), skipped: 0, first_skipped: std::ptr::null(), rec }
     }
     pub fn files(&mut self, mut m: Vec<Map>) {
         m.reverse();
@@ -204,6 +222,11 @@ impl Scanner {
     pub fn header(&mut self, m: &Map) -> Result<*const u8, String> {
         let b = m.bytes();
         let b0 = if b.starts_with(&[0xEF, 0xBB, 0xBF]) { 3 } else { 0 };
+        if let Plan::Blocks(s) = self.plan {
+            // What stands before the first block belongs to none.
+            let (p, end) = unsafe { (m.ptr.add(b0), m.ptr.add(b.len())) };
+            return Ok(unsafe { if self.starts(s, p, end) { p } else { self.block_end(s, p, end) } });
+        }
         let Plan::Csv { cols, .. } = self.plan else { return Ok(unsafe { m.ptr.add(b0) }) };
         let e = b.iter().position(|c| *c == b'\n').unwrap_or(b.len());
         let line = String::from_utf8_lossy(&b[b0..e]);
@@ -242,6 +265,39 @@ impl Scanner {
         Ok(unsafe { m.ptr.add((e + 1).min(b.len())) })
     }
 
+    /// Whether the line at `p` starts a block.
+    unsafe fn starts(&mut self, s: &'static Starts, p: *const u8, end: *const u8) -> bool {
+        let e = find1(p, end, b'\n');
+        let line = std::slice::from_raw_parts(p, e.offset_from(p) as usize);
+        match s {
+            Starts::Text(_, t) => line.starts_with(&t[1..]),
+            Starts::Like(t) => self.like.get_or_insert_with(|| Box::new(super::regex::Regex::new(t).ok().unwrap())).matches(line),
+        }
+    }
+    /// Where the block that starts at `p` ends: the next line that starts one.
+    pub unsafe fn block_end(&mut self, s: &'static Starts, p: *const u8, end: *const u8) -> *const u8 {
+        match s {
+            Starts::Text(n, _) => {
+                let q = n.find(p, end);
+                if q < end { q.add(1) } else { end }
+            }
+            Starts::Like(t) => {
+                let r = self.like.get_or_insert_with(|| Box::new(super::regex::Regex::new(t).ok().unwrap()));
+                let mut q = p;
+                loop {
+                    q = find1(q, end, b'\n');
+                    if q >= end || q.add(1) >= end {
+                        return end;
+                    }
+                    q = q.add(1);
+                    let e = find1(q, end, b'\n');
+                    if r.matches(std::slice::from_raw_parts(q, e.offset_from(q) as usize)) {
+                        return q;
+                    }
+                }
+            }
+        }
+    }
     #[inline(always)]
     fn scans(&self) -> bool {
         matches!(self.plan, Plan::Scan(_))
@@ -271,7 +327,7 @@ impl Scanner {
                     }
                     self.p = q.add((q < self.end) as usize);
                 }
-            } else if !matches!(self.plan, Plan::Lines(_)) {
+            } else if !matches!(self.plan, Plan::Lines(_) | Plan::Blocks(_)) {
                 while self.p < self.end && (*self.p <= b' ' || self.doc && *self.p == b',') {
                     self.p = self.p.add(1);
                 }
@@ -337,6 +393,17 @@ impl Scanner {
                         *self.out = self.p as i64;
                         *self.out.add(1) = n as i64;
                         self.p = if e < self.end { e.add(1) } else { e };
+                        return Ok(true);
+                    }
+                    Plan::Blocks(s) => {
+                        let e = self.block_end(s, self.p, self.end);
+                        let mut n = e.offset_from(self.p) as usize;
+                        while n > 0 && matches!(*self.p.add(n - 1), b'\n' | b'\r') {
+                            n -= 1;
+                        }
+                        *self.out = self.p as i64;
+                        *self.out.add(1) = n as i64;
+                        self.p = e;
                         return Ok(true);
                     }
                     Plan::Csv { cols, defaults, skip } => {

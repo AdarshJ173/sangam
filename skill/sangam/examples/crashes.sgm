@@ -1,0 +1,10 @@
+// Entries of several lines (stack traces, `git log`, mail): `blocks` gives each as one text. Say what an entry's
+// first line starts with: a plain text such as "commit ", or a pattern.
+var top = {}
+flow entry in blocks("data/crashes.log", r"\d{4}-\d\d-\d\d ") {
+    if !entry.contains(" ERROR ") { continue }
+    let kind = entry.captures(r": (\w+): ")[1]
+    let at = entry.captures(r'File "([^"]+)", line (\d+)')
+    top["{kind} at {at[1]}:{at[2]}"] += 1
+}
+for where, n in top.most_common(10) { print("{n:>5}  {where}") }

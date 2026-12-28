@@ -227,6 +227,8 @@ pub enum SrcKind {
     Json,
     Csv,
     Lines,
+    /// Runs of lines: each starts at a line whose beginning matches this pattern.
+    Blocks(String),
     Scan(Vec<PatPart>),
 }
 #[derive(Clone, Debug)]

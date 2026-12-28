@@ -43,6 +43,7 @@ flow r in json(path, {name, n: int, score = 0.0, tags: [str] = [], user: {id: in
 flow r in csv(path, {region, qty: int, price: float = 0.0}) { .. }
 flow line in lines(path) { let m = line.captures(r"^(\S+) .*? (\d{3})$"); if m { codes[m[2]] += 1 } }
 flow r in scan(path, "{ip} - {} [{time}] \"{method} {path} {}\" {status:int} {}") { .. }    // `{}` skips a piece
+flow c in blocks(path, "commit ") { .. }            // entries of several lines, as one text each; a pattern works too: r"\d{4}-\d\d-"
 for i, line in lines(path) { .. }                   // in order, with a line number; for what depends on earlier lines
 flow p in files("src/**/*.{c,h}") { for i, line in lines(p) { if "TODO" in line { hits[p].append(i + 1) } } }
 ```

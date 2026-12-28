@@ -793,6 +793,8 @@ unsafe fn flow_src(ctx: *mut Ctx, id: usize, p: *const u8, len: usize, env: i64,
             let grid = base + grid(at - base);
             let e = if grid >= end {
                 end
+            } else if let Plan::Blocks(s) = plan {
+                Scanner::new(plan, words, fl.rec).block_end(s, (grid - 1) as _, end as _) as usize
             } else if careful.is_some() {
                 super::scan::row_end(at as _, grid as _, end as _) as usize
             } else { (find1((grid - 1) as *const u8, end as *const u8, b'\n') as usize + 1).min(end) };

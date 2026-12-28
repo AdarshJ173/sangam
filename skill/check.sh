@@ -22,6 +22,7 @@ one search_source
 one parse_text
 one convert
 one join_files
+one crashes
 "$S" test examples/tests.sgm || bad=1
 python3 ../build.py --check || bad=1
 exit $bad

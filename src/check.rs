@@ -1499,11 +1499,12 @@ impl<'a> Checker<'a> {
             return Ok(None);
         }
         let k = match n.as_str() {
-            "json" | "csv" | "lines" | "scan" => n.as_str(),
+            "json" | "csv" | "lines" | "scan" | "blocks" => n.as_str(),
             _ => return Ok(None),
         };
         let usage = match k {
             "lines" => "lines(path)",
+            "blocks" => "blocks(path, \"commit \")` with what a block's first line starts with, or a pattern such as `r\"\\d{4}-\"",
             "scan" => "scan(path, \"{ip} {} [{time}] {status:int}\")",
             "csv" => "csv(path, {name, n: int, price: float})` with the columns you need, or with `, skip: true` after them to pass over rows that don't fit",
             _ => "json(path, {name, n: int, user: {id: int}})` with the fields you need, or with `, skip: true` after them to pass over records that don't fit",
@@ -1523,6 +1524,18 @@ impl<'a> Checker<'a> {
         self.flows.iter_mut().for_each(|f| f.opens = true);
         match k {
             "lines" => Ok(Some(Source { kind: SrcKind::Lines, path, rec: STR, skip: false })),
+            "blocks" => {
+                let ExprKind::Str(ps, raw) = &a[1].e.k else {
+                    return Err(Diag::new("E023", a[1].e.span, "what a block starts with must be written out as a string").note(None, format!("usage: `{}`", usage)));
+                };
+                let text = match &ps[..] { [StrPieceX::Text(t)] => t, _ => raw };
+                if text.is_empty() || text.contains('\n') {
+                    return Err(Diag::new("E023", a[1].e.span, "a block starts with some text on its first line"));
+                }
+                let (h, _) = self.regex(&Expr { k: ExprKind::Str(vec![StrPieceX::Text(text.clone())], raw.clone()), span: a[1].e.span })?;
+                let HK::Str(p) = h.k else { unreachable!() };
+                Ok(Some(Source { kind: SrcKind::Blocks(p), path, rec: STR, skip: false }))
+            }
             "scan" => {
                 let ExprKind::Str(_, raw) = &a[1].e.k else {
                     return Err(Diag::new("E023", a[1].e.span, "the pattern must be written out as a string").note(None, format!("usage: `{}`", usage)));
@@ -2147,7 +2160,7 @@ impl<'a> Checker<'a> {
                 // The result's type is only known after the body, so its variable is patched.
                 let tmp = self.temp(ERR, sp);
                 // Over a file, the elements are independent by construction: run it as a `flow`.
-                let flow = self.flows.is_empty() && matches!(&it.k, ExprKind::Call(f, _) if matches!(&f.k, ExprKind::Name(n) if matches!(n.as_str(), "json"|"csv"|"lines"|"scan") && !self.fn_ids.contains_key(n)));
+                let flow = self.flows.is_empty() && matches!(&it.k, ExprKind::Call(f, _) if matches!(&f.k, ExprKind::Name(n) if matches!(n.as_str(), "json"|"csv"|"lines"|"scan"|"blocks") && !self.fn_ids.contains_key(n)));
                 let mut fail = None;
                 let k = self.for_stmt(flow, names, it, sp, |me| {
                     let mut inner = || -> R<Vec<HS>> {
@@ -2183,7 +2196,7 @@ impl<'a> Checker<'a> {
             }
             ExprKind::MapComp(kv, names, it, cond) => {
                 let tmp = self.temp(ERR, sp);
-                let flow = self.flows.is_empty() && matches!(&it.k, ExprKind::Call(f, _) if matches!(&f.k, ExprKind::Name(n) if matches!(n.as_str(), "json"|"csv"|"lines"|"scan") && !self.fn_ids.contains_key(n)));
+                let flow = self.flows.is_empty() && matches!(&it.k, ExprKind::Call(f, _) if matches!(&f.k, ExprKind::Name(n) if matches!(n.as_str(), "json"|"csv"|"lines"|"scan"|"blocks") && !self.fn_ids.contains_key(n)));
                 let hint = match want.map(|t| self.types.get(t)) {
                     Some(T::Map(k, v)) => (Some(k), Some(v)),
                     _ => (None, None),
@@ -2745,7 +2758,7 @@ impl<'a> Checker<'a> {
                 let v = self.args(n, a, &[STR], sp)?;
                 mk(Bi::Fail, v, VOID)
             }
-            "json" | "csv" | "lines" | "scan" => Err(Diag::new("E022", sp, format!("`{}` is a stream of records; loop over it", n)).note(None, "`flow r in json(path, Record) { ... }`, or `[r.field for r in json(path, Record)]` for an array")),
+            "json" | "csv" | "lines" | "scan" | "blocks" => Err(Diag::new("E022", sp, format!("`{}` is a stream of records; loop over it", n)).note(None, "`flow r in json(path, Record) { ... }`, or `[r.field for r in json(path, Record)]` for an array")),
             "range" => Err(Diag::new("E020", ns, "write a range as `a..b`").fix("use `a..b`", sp, match a.len() { 1 => format!("0..{}", self.text(a[0].e.span)), 2 => format!("{}..{}", self.text(a[0].e.span), self.text(a[1].e.span)), _ => "0..n".into() })),
             "println" => Err(Diag::new("E020", ns, "there is no `println`; `print` ends the line").fix("use `print`", ns, "print")),
             "sorted" | "sum" if !a.is_empty() => {
@@ -2941,7 +2954,7 @@ impl<'a> Checker<'a> {
     }
     fn no_method(&self, t: Ty, n: &Name) -> Diag {
         let list: &[&str] = match self.types.get(t) {
-            T::Str => &METHODS[..18],
+            T::Str => STR_METHODS,
             T::Array(_) => &ARR_METHODS[..],
             T::Map(..) => &["len", "get", "has", "keys", "values", "sorted", "top", "first", "remove", "clear"],
             _ => &[],
@@ -2972,6 +2985,7 @@ impl<'a> Checker<'a> {
 }
 
 const METHODS: &[&str] = &["len", "contains", "starts_with", "ends_with", "find", "split", "lines", "words", "trim", "lower", "upper", "replace", "repeat", "byte", "int_or", "float_or", "int", "float", "first", "last", "sum", "max", "min", "keys", "values", "pop", "sorted"];
+const STR_METHODS: &[&str] = &["len", "contains", "starts_with", "ends_with", "find", "rfind", "count", "split", "rsplit", "split_all", "lines", "words", "trim", "strip", "lower", "upper", "title", "replace", "replace_all", "repeat", "first", "last", "matches", "captures", "find_all", "join", "byte", "int_or", "float_or", "int", "float"];
 const ARR_METHODS: &[&str] = &["len", "push", "pop", "first", "last", "contains", "index_of", "join", "sum", "max", "min", "sort", "sorted", "reverse", "clear", "remove"];
 const BUILTINS: &[&str] = &["print", "eprint", "len", "int", "float", "str", "abs", "min", "max", "sqrt", "floor", "ceil", "round", "exp", "ln", "log10", "log2", "sin", "cos", "tan", "atan2", "pow", "hash", "to_json", "from_json", "json_parts", "time", "time_ms", "format_time", "now", "read", "files", "write", "append", "fail"];
 

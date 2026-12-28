@@ -1,0 +1,25 @@
+// `blocks`: runs of lines that start with a given text or pattern.
+test "blocks" {
+    let f = "/tmp/sangam-b1.txt"
+    write(f, "head\n\nerr 1\n  at a\n  at b\n\nok\nerr 2\r\n  at a\r\n\r\nerror\n")
+    let v = [b for b in blocks(f, "err ")]
+    assert v.len() == 2 and v[0] == "err 1\n  at a\n  at b\n\nok" and v[1] == "err 2\r\n  at a\r\n\r\nerror"
+    var n = 0
+    var lines = {}
+    flow b in blocks(f, r"err(or)?\b") {
+        n += 1
+        for l in b.lines()[1:] { lines[l.trim()] += 1 }
+    }
+    assert n == 3 and lines["at a"] == 2 and lines["at b"] == 1
+    assert [b for b in blocks(f, "nothing")] == []
+    write(f, "")
+    for b in blocks(f, "x") { assert false }
+    // Larger than one piece of work.
+    var s = ""
+    for i in 0..200000 { s += "rec {i}\n  v={i % 7}\n  rec in the text\n" }
+    write(f, s)
+    var sum = 0
+    var c = 0
+    flow b in blocks(f, "rec ") { c += 1  sum += b.lines()[1].trim()[2:].int() }
+    assert c == 200000 and sum == 599994
+}

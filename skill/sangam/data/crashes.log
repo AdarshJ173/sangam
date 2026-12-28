@@ -1,0 +1,9 @@
+2026-03-02 09:14:02 ERROR worker 3: ValueError: bad row
+  File "load.py", line 41, in parse
+  File "load.py", line 12, in main
+2026-03-02 09:14:05 INFO  worker 1: done
+2026-03-02 09:15:40 ERROR worker 3: ValueError: bad row
+  File "load.py", line 41, in parse
+  File "load.py", line 12, in main
+2026-03-03 11:02:19 ERROR worker 2: TimeoutError: no answer
+  File "net.py", line 88, in fetch
