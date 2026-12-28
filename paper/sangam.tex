@@ -12,7 +12,7 @@
 \maketitle
 
 \begin{abstract}
-People and coding agents often put a series of questions to one large raw file, and each question is a new program that knows nothing of the one before. \sys{} is a small compiled language for this case. Its parallel loop may touch outside state only by merging into it. That one checked rule allows multi-core and vector execution, gives the same result on any number of threads, and says what a result depends on, so that results and parsed fields can be left on disk for later processes, with no server and no lock. On two real files, \sys{} answered 35 questions of one kind in \val{fu.json.sangam.35}\,s (\val{crates.size}\,MB of JSON) and \val{fu.csv.sangam.35}\,s (\val{covid.size}\,MB of CSV). The fastest form of DuckDB, an open session that loads only the needed columns into memory, took \val{fu.json.partmem.35}\,s and \val{fu.csv.partmem.35}\,s: level on one file and slightly ahead on the other, and cheaper for every question after that. For the first 20 questions \sys{} was ahead of every form we tried, without a session, a load or a list of columns. In a small live test with three runs for each tool and file, agents with \sys{} had the lowest median time, but on JSON the runs overlapped with DuckDB's. We give as much room to what failed. An automated review found four ways to a wrong stored answer, all of them in the names of stored things and none in the rule; they are mended. On small files the same agents were nearly twice as fast in Python. And of 423 published runs of coding agents, one read a file of 50\,MB or more.
+People and coding agents often put a series of questions to one large raw file, and each question is a new program that knows nothing of the one before. \sys{} is a small compiled language for this case. Its parallel loop may touch outside state only by merging into it. That one checked rule allows multi-core and vector execution, gives the same result on any number of threads, and says what a result depends on, so that results and parsed fields can be left on disk for later processes, with no server and no lock. On two real files \sys{} was ahead of every form of DuckDB we tried for the first 20 questions of one kind, load included, and about level with the fastest at 35 (\val{fu.json.sangam.35} and \val{fu.json.partmem.35}\,s on \val{crates.size}\,MB of JSON). On harder questions DuckDB won on the JSON file and tied on the CSV. In \val{ag5.runs} runs, live agents with \sys{} were level with agents that had DuckDB: medians of \val{ag5.sangam.sec} and \val{ag5.duckdb.sec}\,s, a difference that chance explains. Their programs ran in about half the time, and more turns used up the gain. A smaller test before it had favoured \sys{} and didn't hold up. An automated review found four ways to a wrong stored answer, now mended, all of them in the names of stored things and none in the rule. On small files agents were nearly twice as fast in Python, and of 423 published runs of coding agents, one read a file of 50\,MB or more.
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -32,7 +32,7 @@ Coding agents work in this pattern too: in steps, each of them a new, short-live
 \begin{itemize}
 \item A language design in which \emph{one} statically checked rule carries four properties at once: parallel and vector execution, results that are the same on any number of threads, release of memory without a collector, and a complete account of what a result depends on, with no tracing (Section~\ref{sec:language}).
 \item A way for short-lived processes to share parsed fields of a raw file through the file system alone, with no server, lock or waiting, which also keeps fields that nobody has asked for yet, and an account of what that sharing assumes and how our implementation broke it (Sections~\ref{sec:system} and~\ref{sec:broke}).
-\item Measurements on public data against up to \val{job.covid.tools} other tools, losses included (Section~\ref{sec:eval}), and three comparisons with live agents (Section~\ref{sec:agents}).
+\item Measurements on public data against up to \val{job.covid.tools} other tools, losses included (Section~\ref{sec:eval}), and four comparisons with live agents (Section~\ref{sec:agents}).
 \item Negative results, most of them against marks written down before the data was read: on running agents' own scripts faster, on large files in coding work, and on remembering repeated steps (Section~\ref{sec:moved}).
 \end{itemize}
 
@@ -65,7 +65,9 @@ Are tests rerun for nothing? & 5\% of the wait beyond existing tools & borderlin
 Do coding agents read files of 50\,MB or more? & 10\% of runs or 5\% of the wait & \missed{missed}: \val{big.coding} runs \\\addlinespace[2pt]
 Do data analysis agents? & the same & \win{met}: \val{big.gene} and \val{big.kaggle} runs, mostly not text \\\addlinespace[2pt]
 Would remembering repeated steps help? & 10\% of the wait in two fields & \missed{missed}: \val{rep.store}\% in one, no clock for the other \\\addlinespace[2pt]
-Are agents better off with \sys{} on files of several GB? & as many right answers, lowest median time & \win{met}: Section~\ref{sec:agents} \\
+Are agents better off with \sys{} on big files? Round 4 & as many right answers, lowest median time & \win{met}, but didn't hold up \\\addlinespace[2pt]
+The same, round 5 & lowest mean as well & \win{met} by a margin that means little \\\addlinespace[2pt]
+Round 5, structured files alone & the same & \missed{missed}: Section~\ref{sec:agents} \\
 \bottomrule
 \end{tabularx}
 \end{table}
@@ -204,7 +206,16 @@ Other ways of using DuckDB take longer. With all columns in memory it needs \val
 
 \para{What this comes to} After question 35 DuckDB pulls away, since a query in an open session is cheaper than a new process: a median of \val{fu.json.med.partmem}\,ms on the JSON file, where \sys{} takes \val{fu.json.med.sangam}\,ms. At the pace of the last 15 questions the two meet at about question \val{fu.json.meet} on the JSON file and \val{fu.csv.meet} on the CSV, or \val{fu.json.meetall} and \val{fu.csv.meetall} with all columns loaded; what lies beyond 35 is an estimate. What \sys{} offers is not speed over a long session. It is a first answer without a load, no session to keep open, and no need to know the columns.
 
-\para{What it doesn't show} We wrote the questions, and their one kind suits kept fields: a few small columns and small results. Joins, distinct counts and percentiles, where a database's engine earns its keep, were not tried.
+\subsection{Twenty Questions of Other Kinds}\label{sec:harder}
+\begin{figure}[t]
+\centering\input{figs/harder}
+\caption{The same race with ten harder questions for each file: joins, distinct counts, percentiles, text and order in time. Medians and ranges of \val{fh.json.repeats} repeats. The grey line on the left leaves the frame at question~8; DuckDB's forms with a table on disk are left out.}
+\label{fig:harder}
+\end{figure}
+
+The one kind of the 35 questions suits kept fields: a few small columns and small results. So we wrote ten others for each file, and committed the list before there was a program or a time for any of them. They have joins, distinct counts, percentiles, filters on text, order in time and several figures in one answer. Both tools can express all twenty and gave the same answers.
+
+On the JSON file DuckDB wins (\fig\ref{fig:harder}). With only the needed columns in memory it passed \sys{} for good at question \val{fh.json.from} to \val{fh.json.to}, depending on the repeat, and after ten it had taken \val{fh.json.partmem.10}\,s against \val{fh.json.sangam.10}. The cause is a gap in what is kept: \sys{} doesn't keep fields that are lists, and half of the questions need one, so each of them reads the file again. Even so it stayed ahead of DuckDB with all columns loaded (\val{fh.json.mem.10}\,s) and with no load (\val{fh.json.raw.10}\,s). On the CSV file the two are level after ten, at \val{fh.csv.sangam.10} and \val{fh.csv.partmem.10}\,s. Query against query, with the load left out, DuckDB is faster on all twenty.
 
 \subsection{Single Jobs Against Other Tools}
 \begin{figure*}[t]
@@ -233,7 +244,7 @@ Job & ms & & best other & ms & & best other \\
 
 Running the same program again takes \val{job.crates.again}\,ms on the JSON file. On the CSV it takes between \val{job.covid.again.lo} and \val{job.covid.again.hi}\,ms, because a loop of about 15\,ms is at the limit below which no result is kept. Five further edits of the reading part of the JSON program, one after another, took \val{job.crates.series}\,ms, the first figure being the original program: from the third version on, kept fields are used.
 
-The search of the Linux source was our clearest loss for most of the project. Each file got memory of its own, and the kernel cleared it page by page. The compiler now reads file after file into the same block when a loop keeps no text, which took the job from \val{led.14.before}\,ms and \val{led.memb}\,MB to \val{led.14.after}\,ms and \val{led.mema}\,MB when it was changed. It is level with ripgrep now, not ahead.
+The search of the Linux source was our clearest loss for most of the project. Each file got memory of its own, which the kernel cleared page by page, and sixteen searches at once ran out of it. The compiler now reads file after file into the same block when a loop keeps no text, which took the job from \val{led.14.before}\,ms and \val{led.memb}\,MB to \val{led.14.after}\,ms and \val{led.mema}\,MB when it was changed. It is level with ripgrep now, not ahead.
 
 \subsection{Many Processes at Once}
 \begin{figure}[t]
@@ -260,56 +271,52 @@ Vector and scalar code must agree on every bit and every error. Random programs 
 \section{Live Agents}\label{sec:agents}
 \begin{figure*}[t]
 \centering\input{figs/agents}
-\caption{Every run of the three comparisons with live agents, one dot for each. Black bars are medians. The time axis is logarithmic. Runs that broke a rule or hit a fault of ours are included.}
+\caption{Every run of the four comparisons with live agents, one dot for each. Black bars are medians. The time axes are logarithmic. Runs that broke a rule or hit a fault of ours are included. DuckDB's agents had a guide only in round 5.}
 \label{fig:agents}
 \end{figure*}
 
-A fast engine helps an agent only if the agent finishes sooner. We ran four rounds with one Claude model in Claude Code. Every run is a fresh agent that has never seen \sys{} and gets one guide file. The plan, the tasks, the answers and the scoring were committed before the runs, and all transcripts are published. Answers were made with Python and confirmed byte for byte with other tools. Round~1 only looked for faults: three agents, nine tasks, nine right.
+A fast engine helps an agent only if the agent finishes sooner. We ran five rounds with one Claude model in Claude Code. Every run is a fresh agent that has never seen \sys{} and gets one guide file for it. The plan, the tasks, the answers and the scoring were committed before the runs, and all transcripts are published. Answers were made with Python and confirmed byte for byte with other tools. Round~1 only looked for faults: three agents, nine tasks, nine right.
+
+\para{Round 5, the main test: level with DuckDB} This round was planned to be trusted either way, and it removes the weak spots of the one before. The questions were written by an agent that had seen only the files and knew none of the tools' names, and answered a second time by others with other tools. DuckDB got a guide of the same size as ours, written by an agent told to do its best for DuckDB. There are three new files, five questions in a row on each, and five runs for each tool and file: \val{ag5.runs} runs, with \sys{} at \texttt{f54366f}, kept fields included. \sys{} had to have as many right answers as each rival and a lower median \emph{and} mean time, and the same was judged for the two structured files alone.
+
+Over all files the mark is met, by a margin that means little (Table~\ref{tab:round5}; \fig\ref{fig:agents}, left). The lead over DuckDB in the mean exists only because one DuckDB agent lost about 120\,s to a command that it typed by itself and that waited for input. Without those seconds DuckDB's mean is \val{ag5.duckdb.nocat}\,s and \sys{} fails. We count the run, as the plan says, and claim no win from it. On the structured files alone \sys{} fails: DuckDB's median is \val{ag5.duckdb.JK}\,s and ours \val{ag5.sangam.JK}\,s.
+
+Is any of this more than chance? We shuffled the tools' labels within each file 20{,}000 times and counted how often the gap came out as large. Between \sys{} and DuckDB over all files it often did ($p=\val{p.duck.all.med}$ for the median, \val{p.duck.all.mean} for the mean). DuckDB's lead on the CSV file is unlikely to be chance (\val{p.duck.K.med} and \val{p.duck.K.mean}), and so is its lower median on the two structured files (\val{p.duck.JK.med}), where the means are level (\val{p.duck.JK.mean}). So is \sys{}'s lead over Python on the structured files (\val{p.py.JK.med} and \val{p.py.JK.mean}), and it is borderline over all three (\val{p.py.all.med} and \val{p.py.all.mean}). On the log Python was no slower. We tested several gaps and made no correction for that.
+
+\begin{table}[t]
+\caption{Round 5: seconds for a whole run, lowest median in bold}
+\label{tab:round5}
+\centering\footnotesize
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Median (mean) & \textbf{\sys} & DuckDB & Python \\
+\midrule
+Vulnerabilities, 1.7\,GB JSON & \textbf{\val{ag5.sangam.J}} (\val{ag5.sangam.J.mean}) & \val{ag5.duckdb.J} (\val{ag5.duckdb.J.mean}) & \val{ag5.python.J} (\val{ag5.python.J.mean}) \\
+Uber pickups, 740\,MB CSV & \val{ag5.sangam.K} (\val{ag5.sangam.K.mean}) & \textbf{\val{ag5.duckdb.K}} (\val{ag5.duckdb.K.mean}) & \val{ag5.python.K} (\val{ag5.python.K.mean}) \\
+Chromium's log, 1.9\,GB text & \val{ag5.sangam.L} (\val{ag5.sangam.L.mean}) & \textbf{\val{ag5.duckdb.L}} (\val{ag5.duckdb.L.mean}) & \val{ag5.python.L} (\val{ag5.python.L.mean}) \\
+\addlinespace[2pt]
+All files & \textbf{\val{ag5.sangam.sec}} (\val{ag5.sangam.mean}) & \val{ag5.duckdb.sec} (\val{ag5.duckdb.mean}) & \val{ag5.python.sec} (\val{ag5.python.mean}) \\
+\quad without the 120\,s, mean & \val{ag5.sangam.mean} & \val{ag5.duckdb.nocat} & \val{ag5.python.mean} \\
+Structured files alone & \val{ag5.sangam.JK} (\val{ag5.sangam.JK.mean}) & \textbf{\val{ag5.duckdb.JK}} (\val{ag5.duckdb.JK.mean}) & \val{ag5.python.JK} (\val{ag5.python.JK.mean}) \\
+\midrule
+Right answers, of \val{ag5.python.of} & \val{ag5.sangam.right} & \val{ag5.duckdb.right} & \val{ag5.python.right} \\
+Seconds in programs, median & \val{ag5.sangam.inrun} & \val{ag5.duckdb.inrun} & \val{ag5.python.inrun} \\
+Turns, mean & \val{ag5.sangam.turns} & \val{ag5.duckdb.turns} & \val{ag5.python.turns} \\
+Thousand tokens, mean & \val{ag5.sangam.tokens} & \val{ag5.duckdb.tokens} & \val{ag5.python.tokens} \\
+Program runs that failed & \val{ag5.sangam.failed} of \val{ag5.sangam.programs} & \val{ag5.duckdb.failed} of \val{ag5.duckdb.programs} & \val{ag5.python.failed} of \val{ag5.python.programs} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\para{What decided the time} The agents, not the programs. The programs of a \sys{} run took a median of \val{ag5.sangam.inrun}\,s in all, about half of DuckDB's \val{ag5.duckdb.inrun}\,s and a seventh of Python's \val{ag5.python.inrun}\,s, out of runs of one to two minutes. The \sys{} agents took more turns, had more failed programs and spent more time outside them, and that used up the gain. A faster engine would change little here. Turns are also what goes with cost, according to a study of 600 runs~\cite{kumar2026turncost}. The transcripts show what would: whole division that was silently read as a comment (5 of 15 runs), a column with a slash in its name that couldn't be read by name, a date format that wasn't known, and a tool for looking at a new file that took 45 to 53\,s on the log. In other words, surprises in a language that the model had never seen.
+
+\para{Round 4, 1.3 and 7.2\,GB: a result that didn't hold up} Before that we had a test with three runs for each tool and file, and its mark was the median alone. It was met: \val{ag4.sangam.sec}\,s for \sys{}, \val{ag4.duckdb.sec}\,s for DuckDB and \val{ag4.python.sec}\,s for Python, all \val{ag4.python.of} answers right for each. File by file it said less. On 7.2\,GB of JSON \sys{} took \val{ag4.sangam.H.all}\,s and DuckDB \val{ag4.duckdb.H.all}\,s: the ranges overlap and \sys{}'s mean is worse. The pooled lead came from a log in free text, where \sys{} took \val{ag4.sangam.I.all}\,s, Python \val{ag4.python.I.all}\,s and DuckDB \val{ag4.duckdb.I.all}\,s. The DuckDB agents had no guide, and all \val{ag4.duckdb.failed} of their failed runs were attempts to load that log, which has 235 lines that are not valid UTF-8. With a guide and on other files, DuckDB was about as quick. (The \sys{} of round 4 was from before kept fields existed.)
 
 \para{Round 2, small files: Python is better} Twelve everyday tasks on logs, CSV, JSON and source code, none over 14\,MB. Right answers were level (\val{ag2.sangam.right} and \val{ag2.python.right} of \val{ag2.python.of}), but a run took a median of \val{ag2.sangam.sec}\,s in \sys{} and \val{ag2.python.sec}\,s in Python (\fig\ref{fig:agents}). The agents wrote about twice as much program in \sys{} (\val{ag2.sangam.chars} characters against \val{ag2.python.chars}) and took more turns (\val{ag2.sangam.turns} against \val{ag2.python.turns}). At this size the running time of a program hardly counts.
 
 \para{Round 3, up to 1.6\,GB: level} Nine tasks, all answers right on both sides, \val{ag3.sangam.sec}\,s and \val{ag3.python.sec}\,s. The final programs, timed alone, needed \val{ag3.sangam.alone}\,s in \sys{} and \val{ag3.python.alone}\,s in Python. Little of that difference reached the total. \sys{} was ahead where Python needs ten seconds or more, and behind on the source tree, where each Python agent answered all three tasks in one pass with one program.
 
-\para{Round 4, 1.3 and 7.2\,GB, with follow-up questions: the mark is met, the evidence is thin} Five questions in a row about each of two files, with DuckDB added. \sys{} had to have at least as many right answers as the better rival and the lowest median time over all runs. All three tools got \val{ag4.sangam.right} of \val{ag4.python.of}, and the medians were \val{ag4.sangam.sec}, \val{ag4.duckdb.sec} and \val{ag4.python.sec}\,s for \sys{}, DuckDB and Python, so the mark was met. The two files tell different stories (Table~\ref{tab:round4}). On 7.2\,GB of JSON \sys{} took \val{ag4.sangam.H.all}\,s and DuckDB \val{ag4.duckdb.H.all}\,s: the ranges overlap, \sys{}'s mean is worse, and three runs can't show a difference. On the log \sys{} took \val{ag4.sangam.I.all}\,s, Python \val{ag4.python.I.all}\,s and DuckDB \val{ag4.duckdb.I.all}\,s. That gap is clear and it carries the pooled result, but the log is free text, which SQL isn't made for.
-
-\begin{table}[t]
-\caption{Round 4: three runs for each tool and file}
-\label{tab:round4}
-\centering\footnotesize
-\begin{tabular}{@{}lrrr@{}}
-\toprule
- & \textbf{\sys} & DuckDB & Python \\
-\midrule
-\emph{Package index, 7.2\,GB of JSON} \\
-\quad median seconds & \textbf{\val{ag4.sangam.H}} & \val{ag4.duckdb.H} & \val{ag4.python.H} \\
-\quad mean seconds & \val{ag4.sangam.H.mean} & \textbf{\val{ag4.duckdb.H.mean}} & \val{ag4.python.H.mean} \\
-\emph{Kernel log, 1.3\,GB of free text} \\
-\quad median seconds & \textbf{\val{ag4.sangam.I}} & \val{ag4.duckdb.I} & \val{ag4.python.I} \\
-\quad mean seconds & \textbf{\val{ag4.sangam.I.mean}} & \val{ag4.duckdb.I.mean} & \val{ag4.python.I.mean} \\
-\addlinespace[2pt]
-\emph{Both files} \\
-\quad right answers, of \val{ag4.python.of} & \val{ag4.sangam.right} & \val{ag4.duckdb.right} & \val{ag4.python.right} \\
-\quad median seconds & \textbf{\val{ag4.sangam.sec}} & \val{ag4.duckdb.sec} & \val{ag4.python.sec} \\
-\quad median seconds in programs & \val{ag4.sangam.inrun} & \val{ag4.duckdb.inrun} & \val{ag4.python.inrun} \\
-\quad program runs that failed & \val{ag4.sangam.failed} of \val{ag4.sangam.programs} & \val{ag4.duckdb.failed} of \val{ag4.duckdb.programs} & \val{ag4.python.failed} of \val{ag4.python.programs} \\
-\quad turns, mean & \val{ag4.sangam.turns} & \val{ag4.duckdb.turns} & \val{ag4.python.turns} \\
-\quad thousand tokens, mean & \val{ag4.sangam.tokens} & \val{ag4.duckdb.tokens} & \val{ag4.python.tokens} \\
-\bottomrule
-\end{tabular}
-\end{table}
-
-What else speaks against reading much into it:
-\begin{itemize}
-\item One \sys{} run on the JSON file holds 120\,s of a command that the agent typed by itself and that waited for input until a time limit. It counts as it is, and it decides the mean.
-\item The compiler was one from before kept fields existed, so the round doesn't test them.
-\item All \val{ag4.duckdb.failed} failed DuckDB runs were attempts to load the log: 235 of its lines are not valid UTF-8.
-\item The \sys{} agents had a guide written by us. The others had none, because the model knows both tools.
-\item Tokens don't improve. The guide costs about what the shorter programs save. A study of 600 runs found that the number of turns, not the size of tool output, goes with cost~\cite{kumar2026turncost}, and turns were level with Python.
-\end{itemize}
-
-\para{Program length} Since writing dominates a run, the language was shortened after round~3: types come from use, records need no declaration, a script needs no \code{main}. Eight tasks of that round took the agents \val{short.python} characters in Python and \val{short.agents} in \sys{}; rewritten by us in the shorter form they take \val{short.now}. We knew the language and the answers, so this shows only what is possible. Whether agents write programs this short is untested.
-
-\para{Round 5, planned} The next round removes the weak spots above: questions by an agent that had seen only the files, a guide of the same size for DuckDB, five runs for each tool and file, and a mark on the median and the mean, also for the structured files alone. The plan is in the repository; no run is in this draft.
+\para{Program length} After round~3 the language was made shorter. Eight tasks of that round took the agents \val{short.python} characters in Python and \val{short.agents} in \sys{}; rewritten by us, who knew the language and the answers, they take \val{short.now}.
 
 \section{What Broke}\label{sec:broke}
 Faults found by agents, by fuzzing and by the benchmarks were first committed as small failing programs, \val{proj.found} so far, and are removed when fixed; \val{proj.foundleft} are left. A few say something beyond this project.
@@ -318,22 +325,20 @@ Faults found by agents, by fuzzing and by the benchmarks were first committed as
 
 Our tests had missed them because they mostly asked one program again, alone or many times at once. Each of these faults needs two different programs, two versions of a file or two builds. A script in the repository, \code{paper/check\_store.py}, tries all five cases on the present compiler and fills the last column of the table. At \texttt{\val{store.compiler}}, \val{store.open} of them gives a wrong answer. What is still missing is a test that asks random sequences of different programs about changing files and compares each answer with a fresh one.
 
-\para{Silent loss is the worst fault} A JSON line that was cut short could take the good line after it along, with no message. We now count records on 20{,}000 damaged lines against Python. In round~4, a pattern's \code{.}\ did not match a byte that isn't valid UTF-8, so 97 of 1.5 million authors went missing for two of three agents. They noticed. Someone else might not.
-
-\para{Keeping memory mapped or allocated for each file} A loop over a source tree kept the text of all files. Sixteen such searches at once ran out of memory. The compiler now knows when a loop keeps no text and reuses one block.
+\para{Silent loss is the worst fault} A JSON line that was cut short could take the good line after it along, with no message. We now count records on 20{,}000 damaged lines against Python. In round~4, a pattern's \code{.}\ did not match a byte that isn't valid UTF-8, so 97 of 1.5 million authors went missing for two of three agents. In round~5, \code{(a) // (b)} was read as \code{(a)} followed by a comment, and four agents printed wrong numbers before they saw it. In both cases all of them noticed. Someone else might not.
 
 \para{Our own comparisons} Two of them favoured \sys{} until someone looked. In the 35 questions, every DuckDB that loaded a table wrote it to disk, which a session that stays open has no reason to do. An earlier draft of this paper therefore said that \sys{} was ahead at every point of every repeat. The same review tried the table in memory, and with it the lead at 35 questions is gone (issue 6). And in the search of the Linux source, \sys{} skipped 477 hidden files that the other tools read. All tools now search the same files, and earlier times for that job are not used here for a comparison.
 
 Smaller slips: the recorder in round~3 could give two overlapping calls the same number, which made one Python agent repeat its work; the run is kept and its 104\,s are too high. The first report of that round gave 1.2\,s for \sys{}'s programs alone, because its store answered part of the repeats. The right figure is \val{ag3.sangam.alone}\,s. All timings before the change of purpose used logs that we had generated, whose block of 60{,}000 records repeats. The main results now use real files.
 
 \section{Threats to Validity}\label{sec:threats}
-\textbf{Few agents, one model.} \val{ag2.runs}, \val{ag3.runs} and \val{ag4.runs} runs, all with one model of one family in one harness. The medians can show a large difference and not a small one, and other models may do worse in a language that they have not seen.
+\textbf{Few agents, one model.} \val{ag2.runs}, \val{ag3.runs}, \val{ag4.runs} and \val{ag5.runs} runs, all with one model of one family in one harness. The medians can show a large difference and not a small one, and other models may do worse in a language that they have not seen.
 
-\textbf{Both sides by the same people.} We wrote \sys{}, its rivals' programs, the questions and the tasks. The rivals' code is public and was strengthened during the work, but an expert in any one of those tools could probably do better, as Section~\ref{sec:broke} shows for DuckDB.
+\textbf{Both sides by the same people.} We wrote \sys{}, its rivals' programs, the timed questions and the tasks for agents, except those of round~5. The rivals' code is public and was strengthened during the work, but an expert in any one of those tools could probably do better, as Section~\ref{sec:broke} shows for DuckDB.
 
-\textbf{Few files.} The main result rests on one JSON and one CSV file. The package index has short, regular records. The 35 questions are of one kind. Joins, distinct counts, percentiles, deep nesting or many distinct strings may look different.
+\textbf{Few files.} The main result rests on one JSON and one CSV file. The package index has short, regular records. Deep nesting or many distinct strings may look different.
 
-\textbf{Repeats.} The live agents ran three times for each tool and file, the timings of the speed log mostly once per version.
+\textbf{Repeats.} The live agents ran five times for each tool and file in the main test and fewer before, the timings of the speed log mostly once per version.
 
 \textbf{One machine.} A shared virtual machine with \val{bench.cores} cores and AVX-512, and files already in memory. We have not measured a cold disk, a machine with many cores, or another processor maker.
 
@@ -355,7 +360,7 @@ Smaller slips: the recorder in round~3 could give two overlapping calls the same
 \section{Conclusion}
 A loop that may only merge is an old idea with one more use: it says exactly what a result depends on, so results and parsed fields can be left in files for programs that have never heard of each other. Saying it exactly is not the same as storing it safely. What stands for the code and the bytes needs an argument of its own, and where we gave none, it was wrong.
 
-On two real files this was enough to stay ahead of a database, its load included, for 20 questions of one kind, and to be about level with its fastest form at 35. After that the database wins. What remains is a first answer at once, with no session and no choice of columns. On small files agents were better off with Python, and in ordinary coding work there is almost nothing for \sys{} to speed up. The next tests are a harder round with agents, questions of other kinds, a cold disk and more than four cores.
+On two real files this was enough to stay ahead of a database, its load included, for 20 questions of one kind, and to be about level with its fastest form at 35. After that the database wins, and on harder questions over JSON it wins sooner. What remains is a first answer at once, with no session and no choice of columns. For live agents on big files it made no difference that we could show against DuckDB: their programs ran faster, and the time went into turns. On small files agents were better off with Python, and in ordinary coding work there is almost nothing for \sys{} to speed up. What we would do next follows from the losses: keep fields that are lists, take surprises out of the language, and then test a cold disk and more than four cores.
 
 \section*{Repeating the Results}
 The repository, \url{https://github.com/AdarshJ173/sangam}, holds the compiler, all rivals' programs, raw timings, agent transcripts and this paper's source. It needs Linux on x86-64 and Rust; the comparisons need the rivals at the versions given above.
@@ -363,6 +368,7 @@ The repository, \url{https://github.com/AdarshJ173/sangam}, holds the compiler, 
 cargo build --release && cargo test --release
 python3 bench/real/fetch.py          # data, checked
 python3 bench/followups.py           # 35 questions
+python3 bench/followups.py --set harder --rounds 6
 python3 bench/run.py --set real --reps 5 --save R.json
 python3 bench/swarm.py --save S.json # many at once
 python3 paper/check_store.py         # Table II, last column
