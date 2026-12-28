@@ -10,5 +10,6 @@ case $lang in
     python) ln -s logged "$W/bin/python3"; real=$(command -v python3);;
     duckdb) ln -s logged "$W/bin/duckdb"; real=$(command -v duckdb);;
 esac
-printf 'AGENT_LOG=%s\nAGENT_REAL=%s\n' "$L" "$real" > "$W/bin/env"
+# Sangam stores results between runs: each agent gets a store of its own, empty at the start.
+printf 'AGENT_LOG=%s\nAGENT_REAL=%s\nexport SANGAM_CACHE=%s\n' "$L" "$real" "$W/.store" > "$W/bin/env"
 echo "$W"

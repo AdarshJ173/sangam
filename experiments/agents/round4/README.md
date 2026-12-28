@@ -25,7 +25,8 @@ different files: a Sangam run beside a DuckDB run, and a Python run beside a Pyt
 cores would slow the others. 4 cores, 15 GB of memory, files already in memory where they fit.
 
 **Tools.** Sangam with its skill file, at the commit named in the results. DuckDB 2.0.1, its own command line, no
-extra instructions; it may keep a database file, which suits follow-up questions. Python 3.13, standard library.
+extra instructions; it may keep a database file, which suits follow-up questions. Sangam's store of earlier
+results is its own for each run and empty at the start, as is DuckDB's folder. Python 3.13, standard library.
 The same wording and rules for all three.
 
 **Measures.** Right answers (line for line), time per run, turns, tokens as the harness reports them, failed
