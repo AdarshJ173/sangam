@@ -50,13 +50,13 @@ def need(pattern, text, what):
 
 
 # ---------------------------------------------------------------- the 35 questions
-WHO = {"sangam": ("sangam", "sangam_each_ms"), "proc": ("duckdb_cli", "duckdb_cli_each_ms"), "py": ("duckdb", "duckdb_process_each_ms"), "open": ("duckdb_kept_open", "duckdb_query_each_ms"),
-       "part": ("duckdb_columns", "duckdb_columns_each_ms"), "partopen": ("duckdb_columns_open", "duckdb_columns_query_each_ms"), "raw": ("duckdb_raw", "duckdb_raw_each_ms")}
+WHO = {"sangam": ("sangam", "sangam_each_ms"), "partmem": ("duckdb_columns_memory", "duckdb_columns_memory_query_each_ms"), "mem": ("duckdb_memory", "duckdb_memory_query_each_ms"), "partopen": ("duckdb_columns_open", "duckdb_columns_query_each_ms"),
+       "open": ("duckdb_kept_open", "duckdb_query_each_ms"), "part": ("duckdb_columns", "duckdb_columns_each_ms"), "proc": ("duckdb_cli", "duckdb_cli_each_ms"), "py": ("duckdb", "duckdb_process_each_ms"), "raw": ("duckdb_raw", "duckdb_raw_each_ms")}
 
 
 def followups():
     rows = [json.loads(l) for l in read("experiments/followups/results.jsonl").splitlines() if l.strip()]
-    rows = [r for r in rows if "repeat" in r]
+    rows = [r for r in rows if "duckdb_memory_load_ms" in r]  # older lines lack DuckDB's fastest form
     rows = [r for r in rows if r["compiler"] == rows[-1]["compiler"]]
     put("fu.compiler", rows[-1]["compiler"])
     page = read("experiments/followups/README.md")
@@ -77,16 +77,19 @@ def followups():
         write(f"fu-{n}.dat", out)
         t = {c: st.median(y[34] for y in x) for c, x in cols.items()}
         for c, x in cols.items():
-            for i in (1, 2, 5, 10, 35):
+            for i in (1, 2, 5, 10, 20, 35):
                 put(f"fu.{n}.{c}.{i}", num(st.median(y[i - 1] for y in x) / 1e3))
             put(f"fu.{n}.{c}.lo", num(min(y[34] for y in x) / 1e3)), put(f"fu.{n}.{c}.hi", num(max(y[34] for y in x) / 1e3))
             if c != "sangam":
                 put(f"fu.{n}.x{c}", num(t[c] / t["sangam"], 1))
             put(f"fu.{n}.med.{c}", num(st.median(x for r in rs for x in r[WHO[c][1]])))
-        best = min((c for c in t if c != "sangam"), key=t.get)
-        assert best == "partopen", "the text calls another one the closest rival"
-        ahead = sum(all(r["total_ms"][q]["sangam"] < v for q in r["total_ms"] for w, v in r["total_ms"][q].items() if w != "sangam") for r in rs)
-        assert ahead == len(rs), "the text says that Sangam was ahead at every point of every repeat"
+        rivals = [c for c in cols if c != "sangam"]
+        assert min(rivals, key=t.get) == "partmem", "the text calls another one the closest rival"
+        at = lambda c, i: st.median(y[i - 1] for y in cols[c])
+        assert all(at("sangam", i) < at(c, i) for c in rivals for i in range(1, 21)), "the text says that Sangam is ahead of all for 20 questions"
+        assert all(at("sangam", 35) < at(c, 35) for c in rivals if c != "partmem"), "the text says that at 35 only the closest rival has caught up"
+        for i in (20, 35):
+            put(f"fu.{n}.ahead.{i}", sum(a[i - 1] < b[i - 1] for a, b in zip(cols["sangam"], cols["partmem"])))
         assert not any(r["answers_that_differ"] for r in rs), "the text says that no answer differed"
         kept = {r["questions_from_kept_fields"] for r in rs}
         put(f"fu.{n}.kept", " to ".join(str(k) for k in sorted({min(kept), max(kept)})))
@@ -94,15 +97,15 @@ def followups():
             put(f"fu.{n}.{k}", num(st.median(r[c] for r in rs), 0))
         # One repeat in the order in which the questions were written, question by question.
         r = next(r for r in rs if r["question_order"] == list(range(35)))
-        write(f"fu-{n}-each.dat", "q ms open\n" + "".join(f"{i + 1} {a} {b}\n" for i, (a, b) in enumerate(zip(r["sangam_each_ms"], r["duckdb_query_each_ms"]))))
-    a, b, c, d = need(r"catch up after about (\d+) questions on the JSON file and (\d+) on the CSV; with all columns loaded, after about (\d+) and (\d+)", page, "where DuckDB catches up")
-    put("fu.json.evenpart", a), put("fu.csv.evenpart", b), put("fu.json.even", c), put("fu.csv.even", d)
+        write(f"fu-{n}-each.dat", "q ms mem\n" + "".join(f"{i + 1} {a} {b}\n" for i, (a, b) in enumerate(zip(r["sangam_each_ms"], r["duckdb_columns_memory_query_each_ms"]))))
+    a, b, c, d = need(r"the two meet at about question (\d+) on the JSON file and (\d+) on the CSV\. With all columns loaded into memory they would meet at about\s+(\d+) and (\d+)", page, "where DuckDB catches up")
+    put("fu.json.meet", a), put("fu.csv.meet", b), put("fu.json.meetall", c), put("fu.csv.meetall", d)
 
 
 # ---------------------------------------------------------------- jobs against other tools
 NAMES = {"sangam": "Sangam", "rust": "Rust", "sonic": "Rust, sonic-rs", "go": "Go", "blood": "Blood", "blooddev": "Blood, dev", "python": "Python", "pandas": "pandas", "duckdb": "DuckDB", "duckpy": "DuckDB, Python", "ducktab": "DuckDB, loaded",
          "polars": "Polars", "node": "Node", "bun": "Bun", "jq": "jq", "awk": "mawk", "rg": "ripgrep", "grep": "GNU grep", "gitgrep": "git grep"}
-JOBS = {"crates": "Package index, 936\\,MB JSON", "covid": "COVID table, 98\\,MB CSV", "weblog": "Web log, 2.4\\,MB", "tree": "Linux source, 98{,}264 files"}
+JOBS = {"crates": "Package index, 936\\,MB JSON", "covid": "COVID table, 98\\,MB CSV", "weblog": "Web log, 2.4\\,MB", "tree": "Linux source, 97{,}787 files"}
 
 SHORT = {"crates": "Package index", "covid": "COVID table", "weblog": "Web log", "tree": "Linux source"}
 
@@ -154,11 +157,15 @@ def jobs():
         for k, i in (("ans", 0), ("run", 1)):
             b = min(rest, key=lambda r: r[i])
             put(f"job.{j}.{k}.best", NAMES[b[4]].replace("DuckDB, Python", "DuckDB called from Python").replace("Blood, dev", "Blood"))
-            put(f"job.{j}.{k}.word", "ahead" if S[i] < b[i] else "behind")
+            # Level, as bench/RESULTS.md has it: some of the runs overlap, and the medians are within a quarter.
+            runs = [[y["s"] for y in (x["rows"][w[4]].get("loop") if k == "ans" and x["rows"][w[4]].get("loop") else x["rows"][w[4]]["run"]) if "failed" not in y] for w in (S, b)]
+            level = max(min(v) for v in runs) <= min(max(v) for v in runs) and max(S[i] / b[i], b[i] / S[i]) < 1.25
+            put(f"job.{j}.{k}.word", "level" if level else "ahead" if S[i] < b[i] else "behind")
             put(f"job.{j}.{k}.x", num(max(b[i] / S[i], S[i] / b[i]), 1))
             put(f"job.{j}.{k}.bestms", num(b[i]))
         if again := x["rows"]["sangam"].get("again"):
             put(f"job.{j}.again", num(med(again) * 1e3))
+            put(f"job.{j}.again.lo", num(min(y["s"] for y in again) * 1e3)), put(f"job.{j}.again.hi", num(max(y["s"] for y in again) * 1e3))
         if series := x["rows"]["sangam"].get("series"):
             put(f"job.{j}.series", ", ".join(num(y["s"] * 1e3, 0) for y in series))
         if ld := x["rows"].get("ducktab", {}).get("load"):
@@ -168,32 +175,34 @@ def jobs():
     write("jobs.tex", head)
     tab = ""
     for j in JOBS:
-        cell = lambda k: (f"\\win{{{V[f'job.{j}.{k}.x']}$\\times$}}" if V[f"job.{j}.{k}.word"] == "ahead" else f"\\loss{{{V[f'job.{j}.{k}.x']}$\\times$}}") + f" & {V[f'job.{j}.{k}.best'].replace(' called from Python', '')}"
+        def cell(k):
+            w, x = V[f"job.{j}.{k}.word"], V[f"job.{j}.{k}.x"]
+            c = {"ahead": f"\\win{{{x}$\\times$}}", "behind": f"\\loss{{{x}$\\times$}}", "level": "level"}[w]
+            return c + " & " + V[f"job.{j}.{k}.best"].replace(" called from Python", "")
+
         tab += f"{SHORT[j]} & {V[f'job.{j}.sangam.ans']} & {cell('ans')} & {V[f'job.{j}.sangam.run']} & {cell('run')} \\\\\n"
     write("jobs-table.tex", tab)
+    words = [V[f"job.{j}.{k}.word"] for k in ("ans", "run") for j in JOBS]
+    assert words == ["ahead"] * 3 + ["level", "ahead", "level", "behind", "level"], f"the text says otherwise: {words}"
 
 
 # ---------------------------------------------------------------- many processes at once
 def swarm():
     fs = sorted((json.load(open(p)) for p in glob.glob(f"{ROOT}/bench/results/*.json")), key=lambda d: d["when"])
-    d = [d for d in fs if "rows" in d][-1]
-    put("swarm.compiler", d["compiler"])
-    rows = [r for r in d["rows"] if r["job"] == "table" and not r["cores"]]
-    ns = sorted({r["n"] for r in rows})
-    out = "n sangam table polars duck awk\n"
-    who = {"sangam": "Sangam", "table": "DuckDB, loaded first", "polars": "Polars", "duck": "DuckDB", "awk": "mawk"}
-    for n in ns:
-        out += str(n)
-        for k, w in who.items():
-            s = next((r["samples"] for r in rows if r["n"] == n and r["tool"] == w), None)
-            ok = s and "failed" not in s[0]
-            m = st.median(x["total"] for x in s) if ok else float("nan")
-            out += f" {m:.4f}" if ok else " nan"
-            put(f"swarm.{k}.{n}", num(m) if ok else "failed")
-        out += "\n"
-    write("swarm.dat", out)
-    for k in ("sangam", "table", "polars", "duck"):  # where the labels at the ends of the lines go
-        put(f"raw.swarm.{k}", out.splitlines()[-1].split()[1 + list(who).index(k)])
+    for job, who in (("table", {"sangam": "Sangam", "loaded": "DuckDB, loaded first", "polars": "Polars", "duck": "DuckDB"}), ("tree", {"sangam": "Sangam", "rg": "ripgrep", "grep": "GNU grep", "git": "git grep"})):
+        d = [d for d in fs if any(r["job"] == job for r in d.get("rows", []))][-1]
+        put(f"swarm.{job}.compiler", d["compiler"])
+        rows = [r for r in d["rows"] if r["job"] == job and not r["cores"]]
+        out, ends = "n " + " ".join(who) + "\n", []
+        for n in (1, 4, 16, 64):
+            line = []
+            for k, w in who.items():
+                x = [y["total"] for y in next(r["samples"] for r in rows if r["n"] == n and r["tool"] == w)]
+                line.append(st.median(x))
+                put(f"swarm.{job}.{k}.{n}", num(line[-1]))
+            assert n == 1 or line[0] == min(line), "the text says that Sangam finishes first from 4 processes on"
+            out += f"{n} " + " ".join(f"{m:.4f}" for m in line) + "\n"
+        write(f"swarm-{job}.dat", out)
 
 
 # ---------------------------------------------------------------- live agents
@@ -228,8 +237,13 @@ def agents():
                 x = [float(r["seconds"]) for q, r in rs if q == s]
                 put(f"ag{n}.{t}.{s}", num(st.median(x), 0)), put(f"ag{n}.{t}.{s}.mean", num(st.mean(x), 0))
             out[n, t] = sec
-    order = [(2, "sangam"), (2, "python"), (3, "sangam"), (3, "python"), (4, "sangam"), (4, "duckdb"), (4, "python")]
-    y = {k: v for k, v in zip(order, (8.2, 7.2, 5.3, 4.3, 2.4, 1.4, 0.4))}
+            if n == 4:
+                for f_ in "HI":
+                    out[f"4{f_}", t] = [float(r["seconds"]) for q, r in rs if q == f_]
+                    put(f"ag4.{t}.{f_}.all", ", ".join(num(x, 0) for x in sorted(out[f"4{f_}", t])))
+    # Round 4 file by file: H is the package index, I the kernel's log.
+    order = [(2, "sangam"), (2, "python"), (3, "sangam"), (3, "python"), ("4H", "sangam"), ("4H", "duckdb"), ("4H", "python"), ("4I", "sangam"), ("4I", "duckdb"), ("4I", "python")]
+    y = dict(zip(order, (12.1, 11.1, 9.2, 8.2, 6.3, 5.3, 4.3, 2.4, 1.4, 0.4)))
     for t in ("sangam", "duckdb", "python"):
         write(f"agents-{t}.dat", "sec y\n" + "".join(f"{s} {y[k]}\n" for k in order if k[1] == t for s in out[k]))
         write(f"agents-{t}-med.dat", "sec y\n" + "".join(f"{st.median(out[k])} {y[k]}\n" for k in order if k[1] == t))
@@ -240,8 +254,7 @@ def agents():
     a, b, c = need(r"\| Sum \| (\d+) \| (\d+) \| (\d+) \|", t, "the program lengths")
     for k, x in (("python", a), ("agents", b), ("now", c)):
         put(f"short.{k}", num(int(x), 0))
-    bars = [l.split("|")[1:5] for l in t.splitlines() if re.match(r"\| [EG]\d", l)]
-    write("short.dat", "x task python agents now\n" + "".join(f"{i} {n.strip()} {p.strip()} {q.strip()} {r.strip()}\n" for i, (n, p, q, r) in enumerate(bars)))
+
 
 
 # ---------------------------------------------------------------- what published agent runs spend their time on
@@ -293,14 +306,14 @@ def ledger():
     put("led.tries", len(rows))
     put("led.dropped", sum(r[5] == "no" for r in rows))
     show = [r for r in rows if r[5] == "yes" and r[2] and r[0] not in (7,)]
-    label = {1: "text search", 2: "matrix product", 3: "Mandelbrot", 4: "Collatz", 5: "CSV, 510\\,MB", 6: "CSV, 67 columns", 8: "access log", 12: "sums, 60{,}000 keys", 13: "list source tree", 14: "search source tree"}
+    label = {1: "text search", 2: "matrix product", 3: "Mandelbrot", 4: "Collatz", 5: "CSV, 510\\,MB", 6: "CSV, 67 columns", 8: "access log", 12: "sums, 60{,}000 keys", 13: "list source tree", 14: "search source tree", 20: "JSON, 936\\,MB"}
     # The access log was made faster in several steps; show them as one.
     late = next(r for r in rows if r[0] == 15)
     show = [r[:3] + (late[3], late[4]) + r[5:] if r[0] == 8 else r for r in show if r[0] in label]
     d, riv = "y before after\n", "y ms\n"
     for i, r in enumerate(reversed(show)):
         d += f"{i} {r[2]} {r[3]}\n"
-        if r[4]:
+        if r[4] and r[0] not in (13, 14):  # those two compared unequal sets of files
             riv += f"{i} {r[4]}\n"
         put(f"led.{r[0]}.before", num(r[2], 0)), put(f"led.{r[0]}.after", num(r[3], 0))
         if r[4]:
@@ -313,7 +326,7 @@ def ledger():
     put("led.memb", need(r"673 ms, ([\d,]+) MB", t, "memory").replace(",", "{,}")), put("led.mema", need(r"190 ms, (\d+) MB", t, "memory"))
     c = read("docs/CACHE.md")
     rows = re.findall(r"^\| (\d+) \| ([\d,]+) ms \| ([\d,]+) ms \|", c, re.M)
-    write("share.dat", "n alone with\n" + "".join(f"{n} {int(a.replace(',', '')) / 1e3} {int(b.replace(',', '')) / 1e3}\n" for n, a, b in rows))
+
     for n, a, b in rows:
         put(f"share.{n}.alone", a.replace(",", "{,}")), put(f"share.{n}.with", b.replace(",", "{,}"))
 
@@ -321,7 +334,8 @@ def ledger():
 # ---------------------------------------------------------------- the project itself
 EVENTS = [("a93b5b7", "JSON reader tested before any language exists"), ("fe62152", "First programs run"), ("cb11c13", "First of the found faults is filed"), ("583be36", "Agents, round 1: usable from one page"),
           ("46372f3", "Round 2: Python is better on small files"), ("a2ac44d", "No-go: running agents' own Python"), ("96f0394", "New target: big raw files"), ("9b97d6d", "Round 3: level on big files"),
-          ("822d41d", "Fields shared between programs"), ("d55b9c1", "No-go: big files in coding runs"), ("55d0d27", "35 questions against DuckDB"), ("2b0354a", "No-go: remembering repeated steps"), ("202c459", "Round 4: passes its mark")]
+          ("822d41d", "Fields shared between programs"), ("d55b9c1", "No-go: big files in coding runs"), ("55d0d27", "35 questions against DuckDB"), ("2b0354a", "No-go: remembering repeated steps"), ("202c459", "Round 4: passes its mark"),
+          ("daf18a7", "Programs written as in Python"), ("1b9a336", "First wrong stored answers fixed"), ("b43676f", "Corrected: DuckDB in memory draws level"), ("9b117fa", "The last of five wrong stored answers fixed")]
 
 
 def project():
@@ -356,6 +370,12 @@ def project():
     c = json.load(open(f"{HERE}/data/compile.json"))
     ms = [st.median(x["ms"]) for x in c["programs"].values()]
     put("comp.n", len(ms)), put("comp.med", num(st.median(ms))), put("comp.lo", num(min(ms))), put("comp.hi", num(max(ms))), put("comp.reps", c["repeats"]), put("comp.commit", c["compiler"])
+    c = json.load(open(f"{HERE}/data/store.json"))
+    put("store.compiler", c["compiler"])
+    for k, x in c["cases"].items():
+        put(f"store.{k}", "fixed" if x["right"] else r"\emph{open}")
+    x = [k for k, x in c["cases"].items() if not x["right"]]
+    put("store.open", {0: "none", 1: "one", 2: "two", 3: "three", 4: "four", 5: "five"}[len(x)])
 
 
 for f in (followups, jobs, swarm, agents, traces, ledger, project):
