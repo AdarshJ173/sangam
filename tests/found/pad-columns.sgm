@@ -1,0 +1,7 @@
+// Expected: `{n:>6}` and `{name:<20}`, as in Python and Rust. Reports are the usual output of these jobs.
+// Got: error[E010]: `n:>6` isn't a valid expression, and the note talks about plain braces.
+fn main() {
+    let n = 42
+    let name = "api"
+    print("{n:>6} {name:<20}|")
+}
