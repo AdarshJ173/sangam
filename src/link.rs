@@ -490,6 +490,11 @@ impl<'a> Link<'a> {
     }
     /// `v` gets a new value.
     fn set(&mut self, s: &HS, v: VarId, e: &HExpr, st: &mut BTreeMap<VarId, Now>) {
+        let t = if let HK::B(Bi::Share, x) = &e.k { &x[0] } else { e };
+        if matches!(t.k, HK::Var(a) if a == v) {
+            // `x = x`
+            return;
+        }
         let old = st.remove(&v);
         // Whoever stood in the old `v` does no more.
         for x in st.values_mut() {
@@ -1031,6 +1036,8 @@ impl<'a> Link<'a> {
             // A new value, or a new list: nothing stands there any more.
             let set = match &s.k {
                 SK::Let(v, _) => Some(*v),
+                SK::Assign(p, AssignOp::Set, HExpr { k: HK::Var(a), .. }) if p.proj.is_empty() && *a == p.root => None,
+                SK::Assign(p, AssignOp::Set, HExpr { k: HK::B(Bi::Share, x), .. }) if p.proj.is_empty() && matches!(x[0].k, HK::Var(a) if a == p.root) => None,
                 SK::Assign(p, AssignOp::Set, _) if p.proj.is_empty() => Some(p.root),
                 _ => None,
             };
