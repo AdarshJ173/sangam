@@ -688,6 +688,11 @@ struct Part {
     hi: usize,
 }
 
+/// Where the parts of one file start and end in it.
+fn cut(m: &FMap, parts: &[Part]) -> Vec<(usize, usize)> {
+    parts.iter().map(|p| (p.lo - m.ptr as usize, p.hi - m.ptr as usize)).collect()
+}
+
 /// Hash of every part. Files that haven't changed since last time aren't read again.
 fn part_hashes(ctx: &mut Ctx, files: &[(String, FMap)], parts: &[Part]) -> Vec<Hash> {
     let sh = ctx.shared;
@@ -704,7 +709,7 @@ fn part_hashes(ctx: &mut Ctx, files: &[(String, FMap)], parts: &[Part]) -> Vec<H
         if n == 0 {
             continue;
         }
-        if let Some(h) = stats[i].as_ref().and_then(|st| cache::known(&f.0, st, n)) {
+        if let Some(h) = stats[i].as_ref().and_then(|st| cache::known(&f.0, st, &cut(&f.1, &parts[a..at]))) {
             for (k, h) in h.into_iter().enumerate() {
                 out[a + k] = Some(h);
             }
@@ -738,7 +743,7 @@ fn part_hashes(ctx: &mut Ctx, files: &[(String, FMap)], parts: &[Part]) -> Vec<H
         at += n;
         if let (Some(st), true) = (&stats[i], new) {
             let h: Vec<Hash> = out[at - n..at].to_vec();
-            cache::remember(&f.0, st, &h);
+            cache::remember(&f.0, st, &cut(&f.1, &parts[at - n..at]), &h);
         }
     }
     out
@@ -860,7 +865,7 @@ unsafe fn flow_src(ctx: *mut Ctx, id: usize, p: *const u8, len: usize, env: i64,
             let known: Vec<Option<Vec<Hash>>> = files.iter().enumerate().map(|(i, f)| {
                 let m = parts[at..].iter().take_while(|p| p.file == i).count();
                 at += m;
-                st[i].as_ref().filter(|_| m > 0).and_then(|s| cache::known(&f.0, s, m))
+                st[i].as_ref().filter(|_| m > 0).and_then(|s| cache::known(&f.0, s, &cut(&f.1, &parts[at - m..at])))
             }).collect();
             (s, known, hashes.get().cloned())
         })

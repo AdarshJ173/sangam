@@ -166,26 +166,29 @@ impl Stat {
         now < self.w[3].max(self.w[5]) + 2
     }
 }
-fn stat_path(path: &str) -> Option<PathBuf> {
+/// The same file can be cut in more than one way: `csv` leaves out the header that `lines` reads.
+fn stat_path(path: &str, cut: &[(usize, usize)]) -> Option<PathBuf> {
     let c = std::fs::canonicalize(path).ok()?;
     use std::os::unix::ffi::OsStrExt;
-    Some(dir()?.join("files").join(Hash(3, 4).bytes(c.as_os_str().as_bytes()).hex()))
+    let h = cut.iter().fold(Hash(3, 4).bytes(c.as_os_str().as_bytes()), |h, c| h.word(c.0 as u64).word(c.1 as u64));
+    Some(dir()?.join("files").join(h.hex()))
 }
-/// The hashes of a file's chunks, if the file is exactly as it was when they were computed.
-pub fn known(path: &str, st: &Stat, parts: usize) -> Option<Vec<Hash>> {
-    let b = std::fs::read(stat_path(path)?).ok()?;
+/// The hashes of a file's chunks, if the file is exactly as it was when they were computed. `cut` says
+/// where each chunk starts and ends in the file.
+pub fn known(path: &str, st: &Stat, cut: &[(usize, usize)]) -> Option<Vec<Hash>> {
+    let b = std::fs::read(stat_path(path, cut)?).ok()?;
     let w = words(&b)?;
     let n = *w.get(7)? as usize;
-    if w[..7] != st.w || n != parts || w.len() != 8 + n * 2 {
+    if w[..7] != st.w || n != cut.len() || w.len() != 8 + n * 2 {
         return None;
     }
     Some((0..n).map(|i| Hash(w[8 + i * 2], w[9 + i * 2])).collect())
 }
-pub fn remember(path: &str, st: &Stat, parts: &[Hash]) {
+pub fn remember(path: &str, st: &Stat, cut: &[(usize, usize)], parts: &[Hash]) {
     if st.fresh() || Stat::of(path).as_ref() != Some(st) {
         return;
     }
-    let Some(p) = stat_path(path) else { return };
+    let Some(p) = stat_path(path, cut) else { return };
     let mut w: Vec<u64> = st.w.to_vec();
     w.push(parts.len() as u64);
     w.extend(parts.iter().flat_map(|h| [h.0, h.1]));
