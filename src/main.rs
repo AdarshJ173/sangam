@@ -140,7 +140,13 @@ const OPT: lower::Options = lower::Options { inline: true, vector: false };
 
 fn frontend(src: &str) -> (Hir, Vec<Diag>) {
     let (p, e) = parse::parse(src);
-    if e.is_empty() { check::check(src, p) } else { (Hir::default(), e) }
+    // Mistakes the lexer read past don't hide the ones after them.
+    if e.iter().all(|d| d.code == "E001" && d.fix.is_some()) {
+        let (h, more) = check::check(src, p);
+        (h, e.into_iter().chain(more).collect())
+    } else {
+        (Hir::default(), e)
+    }
 }
 fn report(cx: &Cx, e: &[Diag]) {
     if cx.json {

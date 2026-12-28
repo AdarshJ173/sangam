@@ -32,6 +32,12 @@ const PUNCT: &[&str] = &[
 ];
 
 pub fn lex(src: &str, base: usize, end: usize) -> Result<Vec<Token>, Diag> {
+    let mut e = vec![];
+    let t = lex_all(src, base, end, &mut e)?;
+    if e.is_empty() { Ok(t) } else { Err(e.remove(0)) }
+}
+/// Like `lex`, but mistakes that can be read past go into `errs`.
+pub fn lex_all(src: &str, base: usize, end: usize, errs: &mut Vec<Diag>) -> Result<Vec<Token>, Diag> {
     let b = &src.as_bytes()[..end];
     let mut i = base;
     let mut out: Vec<Token> = Vec::with_capacity((end - base) / 4 + 4);
@@ -120,6 +126,23 @@ pub fn lex(src: &str, base: usize, end: usize) -> Result<Vec<Token>, Diag> {
                 let rest = &src[i..b.len()];
                 let Some(p) = PUNCT.iter().find(|p| rest.starts_with(**p)) else {
                     let ch = rest.chars().next().unwrap();
+                    if ch == '\'' {
+                        // Read it as a string and go on, so that other mistakes show in the same run.
+                        let line = rest.find('\n').unwrap_or(rest.len());
+                        let mut e = 1;
+                        while e < line && rest.as_bytes()[e] != b'\'' {
+                            e += if rest.as_bytes()[e] == b'\\' { 2 } else { 1 };
+                        }
+                        if e < line {
+                            let sp = Span::new(i, i + e + 1);
+                            let inner = &rest[1..e];
+                            let new = format!("\"{}\"", inner.replace("\\'", "'").replace('"', "\\\""));
+                            errs.push(Diag::new("E001", sp, "strings use double quotes").fix("use double quotes", sp, new));
+                            out.push(Token { tok: Tok::Str(vec![StrPart::Text(inner.to_string())]), span: sp });
+                            i += e + 1;
+                            continue;
+                        }
+                    }
                     return Err(Diag::new("E001", Span::new(i, i + ch.len_utf8()), format!("unexpected character `{}`", ch)));
                 };
                 match *p {

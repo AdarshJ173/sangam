@@ -3,7 +3,7 @@
 
 use crate::ast::*;
 use crate::diag::{Diag, Span};
-use crate::lex::{lex, StrPart, Tok, Token};
+use crate::lex::{lex, lex_all, StrPart, Tok, Token};
 
 pub struct Parser<'a> {
     src: &'a str,
@@ -17,11 +17,15 @@ pub struct Parser<'a> {
 type R<T> = Result<T, Diag>;
 
 pub fn parse(src: &str) -> (Program, Vec<Diag>) {
-    let t = match lex(src, 0, src.len()) {
+    let mut errs = vec![];
+    let t = match lex_all(src, 0, src.len(), &mut errs) {
         Ok(t) => t,
-        Err(d) => return (Program::default(), vec![d]),
+        Err(d) => {
+            errs.push(d);
+            return (Program::default(), errs);
+        }
     };
-    let mut p = Parser { src, t, p: 0, errs: vec![], no_struct: false, nest: 0 };
+    let mut p = Parser { src, t, p: 0, errs, no_struct: false, nest: 0 };
     let prog = p.program();
     (prog, p.errs)
 }
@@ -233,7 +237,7 @@ impl<'a> Parser<'a> {
             return Ok(());
         }
         if self.at("import") || self.at("use") || self.at("from") {
-            return Err(Diag::new("E011", sp, "there are no imports: everything built in is already in scope").note(None, "run `sangam skill` for the list of built-ins"));
+            return Err(Diag::new("E011", sp, "there are no imports: everything built in is already in scope").note(None, "files: `json`, `csv`, `lines`, `scan`, `read`, `write`; numbers: `sqrt`, `min`, `max` and others; arrays, maps and strings have methods"));
         }
         Err(Diag::new("E010", sp, format!("expected `fn`, `struct`, `test` or `const` here, found {}", self.found()))
             .note(None, "statements go inside a function; a program starts at `fn main()`"))
@@ -612,7 +616,7 @@ impl<'a> Parser<'a> {
             } else if self.at(".") {
                 self.bump();
                 if let Tok::Int(_) = self.cur() {
-                    return Err(Diag::new("E011", self.span(), "there are no tuples; use a struct with named fields"));
+                    return Err(Diag::new("E011", self.span(), "there are no tuples; use a struct with named fields, or two variables"));
                 }
                 let n = self.name("a field or method")?;
                 if self.at("(") {
@@ -673,7 +677,7 @@ impl<'a> Parser<'a> {
                 let e = self.expr()?;
                 self.no_struct = old;
                 if self.at(",") {
-                    return Err(Diag::new("E011", self.span(), "there are no tuples; use a struct with named fields"));
+                    return Err(Diag::new("E011", self.span(), "there are no tuples; use a struct with named fields, or two variables"));
                 }
                 self.expect(")", "to close the parenthesis")?;
                 Ok(Expr { k: e.k, span: s.to(self.prev()) })
