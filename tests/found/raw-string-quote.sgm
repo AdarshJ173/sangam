@@ -1,5 +1,0 @@
-// Expected: `\"` inside r"..." to work, as in Python, or an error that says to write r#"..."#.
-// Got: error[E001]: unexpected character `\`, pointing past the string. Log patterns nearly always hold quotes.
-fn main() {
-    print("x \"GET /a\"".captures(r"\"(\w+) (\S+)\""))
-}

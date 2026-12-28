@@ -36,3 +36,10 @@ test "the index is the line's number in its own file" {
     for i, l in lines("/tmp/sangam-tree/**/*.txt") { at["{i}={l}"] += 1 }
     assert at == {"0=1": 3, "1=2": 2, "2=3": 1}
 }
+test "patterns for names" {
+    let d = "/tmp/sangam-tree"
+    assert files(d + r"/**/*.{txt,md}").len() == 4
+    assert files(d + "/**/[x-y].txt").len() == 2 and files(d + "/**/[!x]*.txt").len() == 2
+    assert files(d + "/a/?.txt") == [d + "/a/x.txt"]
+    assert files(d + "/a/link.txt").len() == 1 and files(d + "/a/*.txt").len() == 2
+}

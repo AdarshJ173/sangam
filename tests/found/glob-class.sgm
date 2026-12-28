@@ -1,6 +1,0 @@
-// Run it from the repository: `sangam run tests/found/glob-class.sgm src`
-// Expected: the .rs and .toml files, or an error that says `[...]` isn't supported in a path.
-// Got: 0, with no message, so an agent saved an empty answer and only noticed by reading it.
-fn main(dir: str) reads dir {
-    print(files(dir + "/**/*.[rt][so]").len())
-}

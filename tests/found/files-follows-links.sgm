@@ -1,9 +1,0 @@
-// Expected: `files("DIR/**")` to skip symbolic links met on the way, as `grep -r`, ripgrep, `git grep` and `find
-// -type f` do, or to offer a way to. Got: a link to a file is listed like a file, so its text counts twice.
-// In the Linux kernel that made one search answer 21,370 lines in 3,672 files; six other tools say 21,369 in 3,671.
-//
-//     mkdir /tmp/links && echo hello > /tmp/links/a.txt && ln -s a.txt /tmp/links/b.txt
-//     sangam run tests/found/files-follows-links.sgm /tmp/links      # prints 2, expected 1
-fn main(dir: str) reads dir {
-    print(files(dir + "/**").len())
-}

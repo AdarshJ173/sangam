@@ -92,17 +92,56 @@ impl Access {
         Err(format!("`{}` isn't in the files that `main` declares: {}", path, if list.is_empty() { format!("it has no `{}`", w) } else { format!("{} {}", w, list.join(", ")) }))
     }
 }
-/// `*` matches any run of characters.
+/// The patterns that `a.{rs,toml}` stands for.
+pub fn braces(p: &str) -> Vec<String> {
+    if let (Some(a), Some(b)) = (p.find('{'), p.find('}')) {
+        if a < b && p[a..b].contains(',') {
+            return p[a + 1..b].split(',').flat_map(|x| braces(&format!("{}{}{}", &p[..a], x, &p[b + 1..]))).collect();
+        }
+    }
+    vec![p.to_string()]
+}
+/// `*` matches any run of characters, `?` one, `[a-z]` and `[!a-z]` one of a set.
 pub fn glob(p: &str, s: &str) -> bool {
-    let (p, s) = (p.as_bytes(), s.as_bytes());
+    if p.contains('{') && s != p {
+        let b = braces(p);
+        if b.len() > 1 {
+            return b.iter().any(|p| glob(p, s));
+        }
+    }
+    let (p, s): (Vec<char>, Vec<char>) = (p.chars().collect(), s.chars().collect());
+    // How much of the pattern one character uses, if it matches.
+    let one = |i: usize, c: char| -> Option<usize> {
+        match p.get(i)? {
+            '?' => Some(1),
+            '[' => {
+                let e = p[i + 1..].iter().skip(1).position(|c| *c == ']')? + i + 2;
+                let not = matches!(p[i + 1], '!' | '^');
+                let set = &p[i + 1 + not as usize..e];
+                let mut k = 0;
+                let mut hit = false;
+                while k < set.len() {
+                    if k + 2 < set.len() && set[k + 1] == '-' {
+                        hit |= set[k] <= c && c <= set[k + 2];
+                        k += 3;
+                    } else {
+                        hit |= set[k] == c;
+                        k += 1;
+                    }
+                }
+                (hit != not).then_some(e + 1 - i)
+            }
+            x => (*x == c).then_some(1),
+        }
+    };
     let (mut i, mut j, mut star, mut m) = (0, 0, usize::MAX, 0);
     while j < s.len() {
-        if i < p.len() && p[i] == b'*' {
+        if i < p.len() && p[i] == '*' {
             star = i;
             m = j;
             i += 1;
-        } else if i < p.len() && p[i] == s[j] {
-            i += 1;
+        } else if let Some(n) = one(i, s[j]) {
+            i += n;
             j += 1;
         } else if star != usize::MAX {
             i = star + 1;
@@ -112,7 +151,7 @@ pub fn glob(p: &str, s: &str) -> bool {
             return false;
         }
     }
-    p[i..].iter().all(|c| *c == b'*')
+    p[i..].iter().all(|c| *c == '*')
 }
 pub fn io_text(e: &std::io::Error) -> String {
     match e.kind() {

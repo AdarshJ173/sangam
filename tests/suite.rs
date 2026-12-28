@@ -21,6 +21,8 @@ fn ok() {
         std::fs::create_dir_all(std::path::Path::new(&p).parent().unwrap()).unwrap();
         std::fs::write(p, t).unwrap();
     }
+    // Not found by patterns with `**`, or the text would count twice.
+    let _ = std::os::unix::fs::symlink("x.txt", "/tmp/sangam-tree/a/link.txt");
     for f in files("ok") {
         for t in ["1", "4"] {
             let (c, o, e) = sangam(&["test", "--threads", t, &f]);

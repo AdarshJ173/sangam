@@ -115,7 +115,19 @@ pub fn lex_all(src: &str, base: usize, end: usize, errs: &mut Vec<Diag>) -> Resu
                 let n = src[i + 1..end].bytes().take_while(|c| *c == b'#').count();
                 let s = i + n + 2;
                 let close = format!("\"{}", "#".repeat(n));
-                let Some(e) = src[s..end].find(&close) else {
+                // As in Python, `\\"` doesn't end the string, and the backslash stays.
+                let find = || {
+                    let mut at = 0;
+                    loop {
+                        let e = at + src[s + at..end].find(&close)?;
+                        let slashes = src[s..s + e].bytes().rev().take_while(|c| *c == b'\\').count();
+                        if n > 0 || slashes % 2 == 0 {
+                            return Some(e);
+                        }
+                        at = e + 1;
+                    }
+                };
+                let Some(e) = find() else {
                     return Err(Diag::new("E002", Span::new(i, s), "this string has no closing quote"));
                 };
                 out.push(Token { tok: Tok::Str(vec![StrPart::Text(src[s..s + e].to_string())]), span: Span::new(i, s + e + close.len()) });

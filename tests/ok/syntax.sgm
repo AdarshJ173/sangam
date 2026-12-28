@@ -18,3 +18,7 @@ test "characters by number and raw strings" {
     assert r"two
 lines".lines().len() == 2
 }
+test "quotes in raw strings" {
+    assert "x \"GET /a\"".captures(r"\"(\w+) (\S+)\"")[2] == "/a"
+    assert r"a\\" == "a\\\\"
+}

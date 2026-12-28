@@ -469,15 +469,15 @@ pub fn expand(path: &str) -> std::io::Result<Vec<String>> {
     if path == "-" {
         return Ok(vec!["/dev/stdin".into()]);
     }
-    if !path.contains('*') {
+    if !path.contains(['*', '?', '[', '{']) || !path.contains('*') && std::path::Path::new(path).exists() {
         return Ok(vec![path.to_string()]);
     }
-    fn go(dir: &str, pat: &[&str], out: &mut Vec<String>) {
+    fn go(dir: &str, pat: &[&str], deep: bool, out: &mut Vec<String>) {
         let Some((p, rest)) = pat.split_first() else { return };
         if *p == "**" {
-            go(dir, if rest.is_empty() { &["*"] } else { rest }, out);
-        } else if !p.contains('*') && !rest.is_empty() {
-            return go(&format!("{}{}/", dir, p), rest, out);
+            go(dir, if rest.is_empty() { &["*"] } else { rest }, true, out);
+        } else if !p.contains(['*', '?', '[']) && !rest.is_empty() {
+            return go(&format!("{}{}/", dir, p), rest, deep, out);
         }
         let Ok(rd) = std::fs::read_dir(if dir.is_empty() { "." } else { dir }) else { return };
         for e in rd.flatten() {
@@ -485,16 +485,19 @@ pub fn expand(path: &str) -> std::io::Result<Vec<String>> {
             if n.starts_with('.') && !p.starts_with('.') || !super::glob(p, &n) && *p != "**" {
                 continue;
             }
-            // Links to directories aren't followed below `**`: they can lead in circles.
+            // Links aren't followed below `**`: they can lead in circles, and a file would count twice.
             let kind = e.file_type();
+            if deep && kind.as_ref().is_ok_and(|k| k.is_symlink()) {
+                continue;
+            }
             let is_dir = kind.as_ref().is_ok_and(|k| k.is_dir()) || *p != "**" && kind.is_ok_and(|k| k.is_symlink()) && e.path().is_dir();
             if *p == "**" {
                 if is_dir {
-                    go(&format!("{}{}/", dir, n), pat, out);
+                    go(&format!("{}{}/", dir, n), pat, true, out);
                 }
             } else if !rest.is_empty() {
                 if is_dir {
-                    go(&format!("{}{}/", dir, n), rest, out);
+                    go(&format!("{}{}/", dir, n), rest, deep, out);
                 }
             } else if !is_dir {
                 out.push(format!("{}{}", dir, n));
@@ -503,7 +506,9 @@ pub fn expand(path: &str) -> std::io::Result<Vec<String>> {
     }
     let (root, rel) = match path.strip_prefix('/') { Some(r) => ("/", r), None => ("", path) };
     let mut v = vec![];
-    go(root, &rel.split('/').collect::<Vec<_>>(), &mut v);
+    for p in super::braces(rel) {
+        go(root, &p.split('/').collect::<Vec<_>>(), false, &mut v);
+    }
     v.sort();
     v.dedup();
     if v.is_empty() {
