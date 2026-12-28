@@ -832,7 +832,7 @@ unsafe fn flow_src(ctx: *mut Ctx, id: usize, p: *const u8, len: usize, env: i64,
         let st: Vec<Option<cache::Stat>> = files.iter().map(|f| fs.get(&f.0).and_then(|x| x.1.clone())).collect();
         drop(fs);
         super::share::Share::new(fl.code, &sh.types, fl.rec, plan, &files, &st).map(|s| {
-            if s.wanted(plan) {
+            if s.wanted(plan, &files) {
                 // Every piece will be asked for by its hash.
                 hashes.get_or_init(|| part_hashes(ctx, &files, &parts));
             }
@@ -872,7 +872,7 @@ unsafe fn flow_src(ctx: *mut Ctx, id: usize, p: *const u8, len: usize, env: i64,
                 s.range(p.lo as *const u8, p.hi as *const u8);
                 ok
             };
-            if let Some(k) = share.piece(p.file, h, plan, fl.rec, words, &go, &mut c.arena) {
+            if let Some(k) = share.piece(p.file, &maps[p.file], h, plan, fl.rec, &go, &mut c.arena) {
                 s.skipped = k.skipped;
                 s.first_skipped = (p.lo + k.first) as *const u8;
                 s.kept = Some((k, 0));

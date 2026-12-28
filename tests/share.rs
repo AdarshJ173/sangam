@@ -4,7 +4,7 @@
 use std::process::{Command, Stdio};
 
 /// Six ways to read each kind of file. `$` is where the path goes.
-const ASK: [(&str, &str); 12] = [
+const ASK: [(&str, &str); 18] = [
     ("json", "struct R { k: str, n: int } { flow r in json(p, R) { a[r.k] += float(r.n) } }"),
     ("json", "struct R { n: int, v: float = 0.5, note: str = \"né\" } { flow r in json(p, R) { a[r.note] += r.v + float(r.n % 7) } }"),
     ("json", "struct R { k: str, u: U } struct U { id: int, tag: str = \"t\" } { flow r in json(p, R) { a[r.u.tag + r.k] += float(r.u.id) } }"),
@@ -15,6 +15,13 @@ const ASK: [(&str, &str); 12] = [
     ("csv", "struct R { n: int, v: float = 0.5 } { flow r in csv(p, R) { a[\"{r.n % 9}\"] += r.v } }"),
     ("csv", "struct R { note: str, k: str } { flow r in csv(p, R) { a[r.k] += float(r.note.len()) } }"),
     ("csv", "struct R { only: int, k: str } { flow r in csv(p, R, skip: true) { a[r.k] += float(r.only) } }"),
+    // Fields that some records lack, with other defaults and other types than the questions before.
+    ("json", "struct R { only: int = -7, k: str = \"?\" } { flow r in json(p, R) { a[r.k] += float(r.only) } }"),
+    ("json", "struct R { only: float = 0.25, n: float } { flow r in json(p, R) { a[\"x\"] += r.only + r.n } }"),
+    ("json", "struct R { only: str = \"none\", note: str = \"\" } { flow r in json(p, R) { a[r.note] += float(r.only.len()) } }"),
+    ("json", "struct R { pad: str, big: float = 1.5 } { flow r in json(p, R) { a[\"{r.pad.len() % 5}\"] += r.big } }"),
+    ("csv", "struct R { only: str = \"?\", n: float = 2.5 } { flow r in csv(p, R) { a[\"{r.only.len()}\"] += r.n } }"),
+    ("csv", "struct R { gone: int = 4, v: float } { flow r in csv(p, R) { a[\"{r.gone}\"] += r.v } }"),
     ("log", " { flow r in scan(p, \"{k} {n:int} {}\") { a[r.k] += float(r.n) } }"),
     ("log", " { flow r in scan(p, \"{k} {n:int} v={v:float} {}\") { a[r.k] += r.v } }"),
 ];
@@ -109,7 +116,7 @@ fn one_after_another() {
                 }
             }
         }
-        for i in (0..ASK.len()).chain([0, 1, 7, 11]) {
+        for i in (0..ASK.len()).chain([0, 1, 7, 17]) {
             // A new salt inside the loop would make another question; outside it, the stored result is used.
             let (a, m, _) = t.ask(i, round, true);
             let (b, n, k) = t.ask(i, round, false);
@@ -135,4 +142,35 @@ fn all_at_once() {
         }
         let _ = std::fs::remove_dir_all(format!("{}/cache/flows", t.0));
     }
+}
+
+/// A field that some records lack is an error for a program that needs it, kept or not.
+#[test]
+fn missing_stays_an_error() {
+    let t = T::new("missing");
+    t.write("json", &data("json", 0, 30_000));
+    t.write("csv", "a,b\n1,2\n,3\n4,5\n");
+    for i in [0, 1, 12, 3] {
+        t.ask(i, 0, false);
+    }
+    for (body, file) in [("struct R { only: int } { flow r in json(p, R) { a[\"x\"] += float(r.only) } }", "json"), ("struct R { a: int } { flow r in csv(p, R) { a[\"x\"] += float(r.a) } }", "csv")] {
+        if file == "csv" {
+            for b in ["struct R { a: int = 0 } { flow r in csv(p, R) { a[\"x\"] += float(r.a) } }", "struct R { b: int } { flow r in csv(p, R) { a[\"x\"] += float(r.b) } }", "struct R { a: int = 9, b: int } { flow r in csv(p, R) { a[\"x\"] += float(r.a) } }"] {
+                let o = run(&t, b, file, false);
+                assert!(o.0 && o == run(&t, b, file, true), "{:?}", o);
+            }
+        }
+        let (a, b) = (run(&t, body, file, true), run(&t, body, file, false));
+        assert!(!a.0, "{:?}", a);
+        assert_eq!(a, b);
+    }
+}
+fn run(t: &T, body: &str, file: &str, alone: bool) -> (bool, String) {
+    let mut c = Command::new(env!("CARGO_BIN_EXE_sangam"));
+    c.env("SANGAM_CACHE", format!("{}/cache", t.0));
+    if alone {
+        c.arg("--no-cache");
+    }
+    let o = c.args(["-e", &program(body, 0), &format!("{}/f.{}", t.0, file)]).output().unwrap();
+    (o.status.success(), String::from_utf8_lossy(&o.stdout).to_string() + &String::from_utf8_lossy(&o.stderr))
 }

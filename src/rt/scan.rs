@@ -130,11 +130,16 @@ pub struct Scanner {
     /// Fields that were read before, and the next row, instead of a source.
     pub kept: Option<(super::share::Columns, usize)>,
     json: Parser<'static>,
+    /// CSV: numbers that were left empty in the last row, by column of the plan.
+    empty: u64,
     /// CSV: for each column of the file, the wanted column it fills, or -1.
     cols: Vec<i32>,
     /// The wanted ones in file order: how many columns to skip before each, its type, its slot and
     /// whether it may be empty. Then the number of columns after the last one.
     want: Vec<(u32, Ty, usize, bool)>,
+    /// Their numbers in the plan, and which columns of the plan the file doesn't have.
+    want_id: Vec<u8>,
+    absent: u64,
     rest: u32,
     ix: Index,
     pub skipped: u64,
@@ -168,11 +173,18 @@ impl Scanner {
     pub fn new(plan: &'static Plan, words: usize, rec: Ty) -> Scanner {
         let mut buf = vec![0i64; words.max(2) + 8];
         let sch: &'static [Schema] = match plan { Plan::Json(s, _) => s, _ => &[] };
-        Scanner { out: buf.as_mut_ptr(), at: -1, buf, plan, p: std::ptr::null(), end: std::ptr::null(), todo: vec![], kept: None, doc: false, sep: b',', more: false, json: Parser::new(sch), cols: vec![], want: vec![], rest: 0, ix: Index::none(), skipped: 0, first_skipped: std::ptr::null(), rec }
+        Scanner { out: buf.as_mut_ptr(), at: -1, buf, plan, p: std::ptr::null(), end: std::ptr::null(), todo: vec![], kept: None, doc: false, sep: b',', more: false, json: Parser::new(sch), empty: 0, cols: vec![], want: vec![], want_id: vec![], absent: 0, rest: 0, ix: Index::none(), skipped: 0, first_skipped: std::ptr::null(), rec }
     }
     pub fn files(&mut self, mut m: Vec<Map>) {
         m.reverse();
         self.todo = m;
+    }
+    /// Fields of the plan that the last record didn't have, one bit each.
+    pub fn missing(&self) -> u64 {
+        match self.plan {
+            Plan::Json(..) => !self.json.seen,
+            _ => self.empty | self.absent,
+        }
     }
     pub fn at_byte(&self) -> *const u8 {
         self.p
@@ -194,8 +206,18 @@ impl Scanner {
         let names: Vec<String> = split_csv(line, self.sep as char);
         self.cols = names.iter().map(|n| cols.iter().position(|c| c.0 == *n || c.0 == n.trim().replace([' ', '-', '.'], "_")).map(|i| i as i32).unwrap_or(-1)).collect();
         self.want.clear();
+        self.want_id.clear();
+        self.absent = 0;
+        for i in 0..cols.len().min(64) {
+            if !self.cols.contains(&(i as i32)) {
+                self.absent |= 1 << i;
+            }
+        }
         self.rest = 0;
         for k in &self.cols {
+            if *k >= 0 {
+                self.want_id.push(*k as u8);
+            }
             if *k < 0 {
                 self.rest += 1;
                 continue;
@@ -360,6 +382,7 @@ impl Scanner {
         let end = self.end;
         let mut q = self.p;
         let n = self.want.len();
+        self.empty = 0;
         let mut last = false;
         for i in 0..n {
             let (skip, ty, slot, opt) = *self.want.get_unchecked(i);
@@ -396,6 +419,7 @@ impl Scanner {
                 if !opt {
                     return false;
                 }
+                self.empty |= 1 << (self.want_id[i] & 63);
             } else if ty == INT {
                 match int_in(s, len) { Some(v) => *o = v, None => return false }
             } else if ty == FLOAT {
@@ -423,6 +447,7 @@ impl Scanner {
     #[inline(never)]
     unsafe fn csv(&mut self, cols: &[(String, Ty, usize, bool)], defaults: &[i64], a: &mut Arena) -> Result<bool, (String, *const u8)> {
         std::ptr::copy_nonoverlapping(defaults.as_ptr(), self.out, defaults.len());
+        self.empty = 0;
         let mut q = self.p;
         let sep = self.sep;
         let n = self.cols.len();
@@ -509,6 +534,7 @@ impl Scanner {
                         if c.3 {
                             return Err((format!("column `{}` is empty here, and the field has no default", c.0), start));
                         }
+                        self.empty |= 1 << (k & 63);
                     } else {
                         match number(t, c.1) {
                             Some(v) => *o = v,
@@ -866,7 +892,7 @@ pub fn number(t: &[u8], ty: Ty) -> Option<i64> {
         },
     }
 }
-fn split_csv(s: &str, sep: char) -> Vec<String> {
+pub fn split_csv(s: &str, sep: char) -> Vec<String> {
     let mut v = vec![];
     let mut cur = String::new();
     let mut q = false;

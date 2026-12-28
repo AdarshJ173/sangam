@@ -54,6 +54,8 @@ struct Pred {
 pub struct Parser<'a> {
     pub schemas: &'a [Schema],
     pred: Vec<Vec<Pred>>,
+    /// Which fields the last whole record had.
+    pub seen: u64,
 }
 
 #[derive(Debug)]
@@ -284,7 +286,7 @@ pub unsafe fn layout(s: &[u8], split: Option<&dyn Fn(usize) -> usize>) -> R<Layo
 
 impl<'a> Parser<'a> {
     pub fn new(schemas: &'a [Schema]) -> Parser<'a> {
-        Parser { schemas, pred: vec![vec![]; schemas.len()] }
+        Parser { schemas, pred: vec![vec![]; schemas.len()], seen: 0 }
     }
 
     /// Reads one value of kind `k` at `p` into `out`.
@@ -552,6 +554,9 @@ impl<'a> Parser<'a> {
         if schema.required & !seen != 0 {
             let f = &schema.fields[(schema.required & !seen).trailing_zeros() as usize];
             return bad(p, format!("this record has no `{}`, and `{}.{}` has no default", f.name, schema.name, f.name));
+        }
+        if id == 0 {
+            self.seen = seen;
         }
         Ok(q)
     }
