@@ -63,6 +63,9 @@ pub fn build(u: &mut Unit, wide: bool) -> Image {
     let mut c = emit_all(&mut u.funcs, wide);
     let (enter, unwind) = thunk(&mut c.asm);
     let n = c.asm.b.len();
+    if let Some(f) = std::env::var_os("SANGAM_DUMP") {
+        let _ = std::fs::write(f, &c.asm.b);
+    }
     unsafe {
         let p = mmap(std::ptr::null_mut(), n.max(4096), 3, 0x22, -1, 0);
         assert!(p as isize != -1, "can't map memory for code");

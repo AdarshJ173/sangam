@@ -138,9 +138,11 @@ fn func(a: &mut Asm, f: &Func, r: Alloc, unwind: u32) {
             _ => unreachable!(),
         }
     }
-    for i in 0..f.order.len() {
-        let b = f.order[i];
-        let next = f.order.get(i + 1).copied();
+    // Blocks that only jump on are never entered: jumps to them go to where they lead.
+    let order: Vec<B> = f.order.iter().copied().filter(|b| *b == f.order[0] || e.target(*b) == *b).collect();
+    for i in 0..order.len() {
+        let b = order[i];
+        let next = order.get(i + 1).copied();
         e.a.bind(e.labels[b as usize]);
         for &v in &f.blocks[b as usize].insts {
             e.inst(v);
@@ -457,7 +459,7 @@ impl Em<'_> {
                 }
                 let cc = self.cond(c);
                 let (lt, le) = (self.labels[tt as usize], self.labels[te as usize]);
-                if Some(tt) == next || Some(t) == next {
+                if Some(tt) == next {
                     self.a.jcc(cc ^ 1, le);
                     if Some(tt) != next {
                         self.a.jmp(lt);

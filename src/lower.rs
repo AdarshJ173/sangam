@@ -95,6 +95,8 @@ pub struct Lower<'h> {
     sizes: &'h [usize],
     /// Which functions might allocate.
     allocs: &'h [bool],
+    /// Remainders by powers of two: what was divided, and by what.
+    rems: HashMap<V, (V, i64)>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -438,7 +440,7 @@ impl<'h> Lower<'h> {
     fn new(h: &'h Hir, u: &'h mut Unit, opt: &'h Options, sizes: &'h [usize], allocs: &'h [bool]) -> Lower<'h> {
         Lower {
             h, u, opt, f: Func::default(), cur: 0, dead: false, env: vec![], frames: vec![], gvn: HashMap::new(), log: vec![], epoch: [0; 6], epochs: 0, depth: 0,
-            loops: vec![], in_flow: false, sizes, allocs,
+            loops: vec![], in_flow: false, sizes, allocs, rems: HashMap::new(),
         }
     }
     fn t(&self) -> &'h Types {
@@ -566,10 +568,21 @@ impl<'h> Lower<'h> {
             }
             (Div, _, Some(1)) => Some(a),
             (Div, _, Some(d)) if d > 1 => Some(self.div_const(a, d)),
+            (ICmp(CC::Eq | CC::Ne), _, Some(0)) if self.rems.contains_key(&a) => {
+                // Whether a power of two divides a number shows in its low bits.
+                let (x, d) = self.rems[&a];
+                let m = self.int(d - 1);
+                let l = self.emit(And, Cl::I, x, m, NONE, 0);
+                Some(self.emit(op, Cl::I, l, b, NONE, 0))
+            }
             (Rem, _, Some(d)) if d > 1 => {
                 let q = self.div_const(a, d);
                 let m = self.emit(Mul, Cl::I, q, b, NONE, 0);
-                Some(self.emit(Sub, Cl::I, a, m, NONE, 0))
+                let r = self.emit(Sub, Cl::I, a, m, NONE, 0);
+                if (d as u64).is_power_of_two() {
+                    self.rems.insert(r, (a, d));
+                }
+                Some(r)
             }
             (Select, Some(x), _) => Some(if x != 0 { b } else { c }),
             (I2F, Some(x), _) if imm == 0 => Some(self.float(x as f64)),
@@ -1921,7 +1934,9 @@ impl<'h> Lower<'h> {
         }
         let rets = self.ret_classes(id as usize);
         let nret = self.t().words(f.ret);
-        let recursive = self.frames.iter().any(|x| x.fun == id as usize);
+        // A small recursive function is unrolled into itself a little, which saves most of its calls.
+        let again = self.frames.iter().filter(|x| x.fun == id as usize).count();
+        let recursive = again > 0 && (again > 2 || self.sizes[id as usize] > 25);
         let out = if self.opt.inline && self.sizes[id as usize] <= 60 && self.frames.len() < 5 && !recursive && !has_heap_locals(self.h, f, self.allocs) {
             let j = self.new_block();
             let ps: Vec<V> = rets.iter().map(|c| self.f.param(j, *c)).collect();
