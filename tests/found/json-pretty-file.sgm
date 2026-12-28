@@ -1,8 +1,0 @@
-// Expected: one record, as from package.json or any indented config or report.
-// Got: error[R004]: pretty.json:1:2: expected a key in quotes (at ``)
-// The empty quotes in that message don't say what's wrong: the reader takes one object per line.
-struct R { name: str }
-fn main() reads "/tmp/pretty.json" writes "/tmp/pretty.json" {
-    write("/tmp/pretty.json", "\{\n  \"name\": \"x\"\n\}\n")
-    for r in json("/tmp/pretty.json", R) { print(r.name) }
-}

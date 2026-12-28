@@ -1,7 +1,0 @@
-// Expected: `{str: str}` to hold package.json's dependencies, labels, headers and so on.
-// Got: error[E022]: maps can't be read from JSON yet
-struct Pkg { deps: {str: str} }
-fn main() reads "/tmp/pkg.json" writes "/tmp/pkg.json" {
-    write("/tmp/pkg.json", "\{\"deps\":\{\"a\":\"1.0\"\}\}\n")
-    for p in json("/tmp/pkg.json", Pkg) { for k, v in p.deps { print("{k} {v}") } }
-}

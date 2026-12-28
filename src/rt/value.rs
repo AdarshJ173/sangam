@@ -238,14 +238,55 @@ impl Ops<'_> {
                 let mut o = 0;
                 for f in &self.t.structs[s as usize].fields {
                     let n = self.t.words(f.ty);
-                    match f.default.as_ref().and_then(super::scan::literal) {
-                        Some(d) if !self.t.has_container(f.ty) => std::ptr::copy_nonoverlapping(d.as_ptr(), w.add(o), n),
-                        _ => self.init(f.ty, w.add(o), a),
+                    match &f.default {
+                        Some(d) => self.constant(f.ty, d, w.add(o), a),
+                        None => self.init(f.ty, w.add(o), a),
                     }
                     o += n;
                 }
             }
             _ => *w = 0,
+        }
+    }
+    /// Builds a default written in the program. The checker lets only constants through.
+    pub unsafe fn constant(&self, ty: Ty, e: &HExpr, w: *mut i64, a: *mut Arena) {
+        match (&e.k, self.t.get(ty)) {
+            (HK::Str(s), _) => {
+                *w = s.as_ptr() as i64;
+                *w.add(1) = s.len() as i64;
+            }
+            (HK::Array(v), T::Array(el)) => {
+                let st = self.t.stride(el);
+                let n = new_arr(a, v.len(), v.len(), st);
+                let mut tmp = vec![0i64; self.t.words(el)];
+                for (i, x) in v.iter().enumerate() {
+                    self.constant(el, x, tmp.as_mut_ptr(), a);
+                    std::ptr::copy_nonoverlapping(tmp.as_ptr() as *const u8, (*n).data.add(i * st), st);
+                }
+                *w = n as i64;
+            }
+            (HK::Map(v), T::Map(k, val)) => {
+                let m = new_map(a);
+                let kw = self.t.words(k);
+                let mut key = [0i64; 2];
+                for (x, y) in v {
+                    self.constant(k, x, key.as_mut_ptr(), a);
+                    let (p, _) = (*m).slot(k == STR, key[0], key[1], self.entry_words(k, val), true);
+                    self.constant(val, y, p.add(1 + kw) as *mut i64, a);
+                }
+                *w = m as i64;
+            }
+            (HK::Struct(v), T::Struct(s)) => {
+                let mut o = 0;
+                for (x, f) in v.iter().zip(&self.t.structs[s as usize].fields) {
+                    self.constant(f.ty, x, w.add(o), a);
+                    o += self.t.words(f.ty);
+                }
+            }
+            _ => match super::scan::literal(e) {
+                Some(d) => std::ptr::copy_nonoverlapping(d.as_ptr(), w, d.len()),
+                None => self.init(ty, w, a),
+            },
         }
     }
     /// What a new map entry holds before it is first written: defaults, or in a flow's private map

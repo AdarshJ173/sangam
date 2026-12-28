@@ -514,6 +514,7 @@ pub fn open(ctx: &mut Ctx, path: &str) -> Result<Vec<(String, FMap)>, String> {
 #[derive(Clone, Copy)]
 struct Part {
     file: usize,
+    doc: bool,
     lo: usize,
     hi: usize,
 }
@@ -585,10 +586,24 @@ pub unsafe extern "C" fn rt_flow_src(ctx: *mut Ctx, id: usize, p: *const u8, len
             Err(e) => return ctx.trap(locate(ctx, m.ptr, &e)),
         };
         heads.push(cache::digest(&m.bytes()[..at - base]));
+        if let Plan::Json(_) = plan {
+            let l = match super::json::layout(m.bytes(), Some(&|at| grid(at))) {
+                Ok(l) => l,
+                Err(b) => return ctx.trap(locate(ctx, b.at, &b.what)),
+            };
+            if l.doc {
+                let mut at = l.lo;
+                for c in l.cuts.into_iter().chain([l.hi]).filter(|c| *c > l.lo) {
+                    parts.push(Part { file: fi, doc: true, lo: base + at, hi: base + c });
+                    at = c;
+                }
+                continue;
+            }
+        }
         while at < end {
             let grid = base + grid(at - base);
             let e = if grid >= end { end } else { (find1((grid - 1) as *const u8, end as *const u8, b'\n') as usize + 1).min(end) };
-            parts.push(Part { file: fi, lo: at, hi: e });
+            parts.push(Part { file: fi, doc: false, lo: at, hi: e });
             at = e;
         }
     }
@@ -640,6 +655,7 @@ pub unsafe extern "C" fn rt_flow_src(ctx: *mut Ctx, id: usize, p: *const u8, len
         let s = sc.get_or_insert_with(|| Box::new(Scanner::new(plan, words, fl.rec)));
         s.header(&maps[p.file]).map_err(|e| locate(c, maps[p.file].ptr, &e))?;
         populate(p.lo as *const u8, p.hi - p.lo);
+        s.doc = p.doc;
         s.range(p.lo as *const u8, p.hi as *const u8);
         Ok((&mut **s as *mut Scanner as i64, 0))
     });

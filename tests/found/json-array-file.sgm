@@ -1,7 +1,0 @@
-// Expected: the array's elements as records. Exports, API answers and test reports look like this.
-// Got: error[R004]: arr.json:1:1: expected an object for `R`
-struct R { a: int }
-fn main() reads "/tmp/arr.json" writes "/tmp/arr.json" {
-    write("/tmp/arr.json", "[\{\"a\":1\},\{\"a\":2\}]")
-    for r in json("/tmp/arr.json", R) { print(r.a) }
-}

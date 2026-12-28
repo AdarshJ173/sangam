@@ -9,3 +9,12 @@ test "what agents write" {
     assert xs.last(2) == ["b", "c"]
     assert [[1, 2], [3]].last().first() == 3
 }
+test "characters by number and raw strings" {
+    assert "\u{e9}" == "é"
+    let r = 1
+    let j = r#"{"a": "\n", "b": {r}}"#
+    assert j == "\{\"a\": \"\\n\", \"b\": \{r\}\}"
+    assert r"C:\new" == "C:\\new" and r == 1
+    assert r"two
+lines".lines().len() == 2
+}

@@ -93,7 +93,8 @@ impl<'a> Parser<'a> {
     fn name(&mut self, what: &str) -> R<Name> {
         if let Tok::Ident(s) = self.cur() {
             let n = Name { s: s.clone(), span: self.span() };
-            if KEYWORDS.contains(&n.s.as_str()) {
+            // Fields are often named after someone else's JSON, and nothing else can stand there.
+            if KEYWORDS.contains(&n.s.as_str()) && !what.starts_with("a field") {
                 return Err(Diag::new("E010", n.span, format!("`{}` is a keyword and can't name {}", n.s, what)).fix("use another name", n.span, format!("{}_", n.s)));
             }
             self.bump();
@@ -663,7 +664,10 @@ impl<'a> Parser<'a> {
             }
             Tok::Str(parts) => {
                 self.bump();
-                let raw = self.src[s.lo as usize + 1..s.hi as usize - 1].to_string();
+                let mut raw = self.src[s.lo as usize + 1..s.hi as usize - 1].to_string();
+                if self.src[s.lo as usize..].starts_with('r') {
+                    raw = raw.trim_matches('#').trim_matches('"').replace('\\', "\\\\");
+                }
                 let mut out = vec![];
                 for p in parts {
                     match p {

@@ -13,6 +13,10 @@ pub struct Arena {
     pub ptr: *mut u8,
     pub base: *mut u8,
     pub end: *mut u8,
+    /// Strings with room to grow, newest first: start, length, room. See `rt_concat`.
+    pub grow: [(usize, usize, usize); 4],
+    /// End of the highest of them. Handing out memory below it means they were given back.
+    pub guard: *mut u8,
 }
 unsafe impl Send for Arena {}
 
@@ -23,7 +27,7 @@ impl Arena {
         loop {
             let p = unsafe { mmap(std::ptr::null_mut(), size, 3, 0x2 | 0x20 | 0x4000, -1, 0) };
             if p as isize != -1 {
-                return Arena { ptr: p, base: p, end: unsafe { p.add(size) } };
+                return Arena { ptr: p, base: p, end: unsafe { p.add(size) }, grow: Default::default(), guard: p };
             }
             size /= 2;
             if size < 1 << 24 {
@@ -40,8 +44,16 @@ impl Arena {
             eprintln!("sangam: out of memory: one step asked for {} bytes", n);
             std::process::exit(70);
         }
+        if p < self.guard {
+            self.forget();
+        }
         self.ptr = unsafe { p.add(n) };
         p
+    }
+    #[cold]
+    fn forget(&mut self) {
+        self.grow = Default::default();
+        self.guard = self.base;
     }
     pub fn copy(&mut self, s: &[u8]) -> *mut u8 {
         let p = self.alloc(s.len());

@@ -98,6 +98,22 @@ pub unsafe extern "C" fn rt_concat(c: C, a: *const u8, an: usize, b: *const u8, 
         c.tail = c.tail.add(bn);
         return a;
     }
+    if an >= 64 {
+        // Something was made after `a`, as in `s += "{i},"`. Move it once to a place with room, so
+        // that building a long string stays linear. Shorter views of it never see the difference.
+        if let Some(g) = c.arena.grow.iter_mut().find(|g| g.0 == a as usize && g.1 == an && g.2 >= n) {
+            g.1 = n;
+            std::ptr::copy(b, a.add(an) as *mut u8, bn);
+            return a;
+        }
+        let p = c.arena.alloc(2 * n);
+        std::ptr::copy_nonoverlapping(a, p, an);
+        std::ptr::copy_nonoverlapping(b, p.add(an), bn);
+        c.arena.grow.rotate_right(1);
+        c.arena.grow[0] = (p as usize, n, 2 * n);
+        c.arena.guard = c.arena.guard.max(p.add(2 * n));
+        return p;
+    }
     let p = c.arena.alloc(n);
     std::ptr::copy_nonoverlapping(a, p, an);
     std::ptr::copy_nonoverlapping(b, p.add(an), bn);
@@ -611,6 +627,21 @@ pub unsafe extern "C" fn rt_builtin(c: C, b: i64, ty: Ty, a: *const i64, o: *mut
             let mut v = vec![];
             op.show(ty, a, &mut v);
             out_str!(v)
+        }
+        Bi::FromJson => {
+            let want = *a.add(2) as Ty;
+            let i = c.readers.iter().position(|r| r.0 == want).unwrap_or_else(|| {
+                let mut v = vec![];
+                let k = super::scan::kind(op.t, want, &mut v);
+                c.readers.push((want, k, super::json::Parser::new(Box::leak(v.into_boxed_slice()))));
+                c.readers.len() - 1
+            });
+            let (_, k, p) = &mut c.readers[i];
+            if let Err((m, at)) = p.whole(k, str1(), o, &mut c.arena) {
+                let s = str1();
+                let near = String::from_utf8_lossy(&s[at..s.len().min(at + 40)]).to_string();
+                c.trap(if at == s.len() { format!("{} (at the end of the text)", m) } else { format!("{} (at byte {}: `{}`)", m, at, near) });
+            }
         }
         Bi::Read => {
             let p = String::from_utf8_lossy(str1()).to_string();

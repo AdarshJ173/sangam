@@ -1,0 +1,41 @@
+// Growing strings share memory with older views of themselves; none of that may show.
+test "two strings growing side by side" {
+    var a = ""
+    var b = ""
+    var olds: [str] = []
+    for i in 0..5000 {
+        a += "{i},"
+        if i % 1000 == 0 { olds.push(a) }
+        b += "{i * 2};"
+        let c = a + "!"
+        let d = a + "?"
+        assert c.ends_with("!") and d.ends_with("?") and !a.ends_with("!")
+    }
+    assert a.split(",").len() == 5001 and b.split(";").len() == 5001
+    assert a.split(",")[4321] == "4321" and b.split(";")[4321] == "8642"
+    for o in olds { assert a.starts_with(o) }
+}
+test "memory handed back and used again" {
+    var total = 0
+    for round in 0..300 {
+        var s = "x".repeat(70)
+        for i in 0..round { s += "{i} " }
+        var xs: [int] = []
+        for i in 0..50 { xs.push(i * round) }
+        var t = "y".repeat(70)
+        for i in 0..20 { t += "{xs[i]} " }
+        s += "end"
+        assert s.ends_with("end") and s.starts_with("xxx") and t.starts_with("yyy")
+        assert xs.sum() == 1225 * round
+        total += s.len() + t.len()
+    }
+    assert total > 0
+}
+test "linear time" {
+    var s = ""
+    for i in 0..400_000 {
+        if i > 0 { s += ",\n" }
+        s += "{i}"
+    }
+    assert s.len() == 3_088_888
+}

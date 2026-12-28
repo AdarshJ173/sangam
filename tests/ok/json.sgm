@@ -1,0 +1,61 @@
+struct Inner { x: int = -7, names: [str] = ["a", "b"] }
+struct R {
+    a: int
+    tags: [str] = []
+    by: {str: int} = {}
+    neg: int = -1
+    in: Inner = Inner{}
+}
+struct Pkg { name: str, dependencies: {str: str} = {}, dev_dependencies: {str: str} = {}, scripts: {str: str} = {} }
+
+fn both(path: str) -> int {
+    var one = 0
+    for r in json(path, R) { one += r.a * 3 + r.tags.len() }
+    var all = 0
+    flow r in json(path, R) { all += r.a * 3 + r.tags.len() }
+    assert one == all
+    return one
+}
+
+test "fields left out get their defaults" {
+    write("/tmp/sangam-j1.json", "\{\"a\":1\}\n\{\"a\":2,\"tags\":[\"x\"],\"by\":\{\"k\":3\},\"in\":\{\"x\":5\}\}\n")
+    var seen: [R] = []
+    for r in json("/tmp/sangam-j1.json", R) { seen.push(r) }
+    assert seen[0].tags == [] and seen[0].by.len() == 0 and seen[0].neg == -1
+    assert seen[0].in.x == -7 and seen[0].in.names == ["a", "b"]
+    assert seen[1].tags == ["x"] and seen[1].by["k"] == 3 and seen[1].in.x == 5
+    assert seen[1].in.names == ["a", "b"]
+}
+test "arrays, indented objects and byte order marks" {
+    write("/tmp/sangam-j2.json", "[\n  \{\n    \"a\": 1\n  \},\n  \{ \"a\": 2, \"tags\": [ \"x\",\n \"y\" ] \}\n]\n")
+    assert both("/tmp/sangam-j2.json") == 11
+    write("/tmp/sangam-j2.json", "[]")
+    assert both("/tmp/sangam-j2.json") == 0
+    write("/tmp/sangam-j2.json", "\{\n \"a\": 4\n\}\n\{\n \"a\": 5\n\}")
+    assert both("/tmp/sangam-j2.json") == 27
+    write("/tmp/sangam-j2.json", "\u{feff}\{\"a\": 4\}\n\n\{\"a\": 5\}")
+    assert both("/tmp/sangam-j2.json") == 27
+}
+test "an array bigger than one piece of work" {
+    var s = "["
+    for i in 0..300_000 {
+        if i > 0 { s += ",\n " }
+        s += "\{\"a\": {i}, \"tags\": [\"],[\", \"\\\"\"]\}"
+    }
+    write("/tmp/sangam-j3.json", s + "]")
+    assert both("/tmp/sangam-j3.json") == 300_000 * 299_999 / 2 * 3 + 600_000
+}
+test "text to values" {
+    let line = "2026-12-01 INFO \{\"a\":1,\"tags\":[\"é\\n\"]\}"
+    let r = from_json(line[line.find("\{")..], R)
+    assert r.a == 1 and r.tags[0] == "é\n"
+    assert from_json("[1, 2]", [int]) == [1, 2]
+    let m = from_json("\{\"b\": [true], \"a\": []\}", {str: [bool]})
+    assert m["b"] == [true] and m.len() == 2
+    let p = from_json("\{\"name\": \"x\", \"dependencies\": \{\"serde\": \"1\"\}, \"dev-dependencies\": \{\"t\": \"2\"\}, \"other\": \{\"y\": null\}\}", Pkg)
+    assert p.dependencies == {"serde": "1"} and p.dev_dependencies["t"] == "2" and p.scripts.len() == 0
+    var n = 0
+    for i in 0..1000 { n += from_json("\{\"a\": {i}\}", R).a }
+    assert n == 499_500
+    assert from_json(" 2.5 ", float) == 2.5
+}

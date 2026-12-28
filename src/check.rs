@@ -46,6 +46,25 @@ pub struct Checker<'a> {
     effects: Vec<(u32, char, Span, Option<String>, bool)>,
 }
 
+/// A type written where a value could stand, as in `from_json(text, [Record])`.
+fn type_arg(e: &Expr) -> Option<TyX> {
+    let k = match &e.k {
+        ExprKind::Name(n) => TyKind::Named(n.clone()),
+        ExprKind::Array(v) if v.len() == 1 => TyKind::Array(Box::new(type_arg(&v[0])?)),
+        ExprKind::Map(v) if v.len() == 1 => TyKind::Map(Box::new(type_arg(&v[0].0)?), Box::new(type_arg(&v[0].1)?)),
+        _ => return None,
+    };
+    Some(TyX { k, span: e.span })
+}
+fn constant(e: &HExpr) -> bool {
+    match &e.k {
+        HK::Int(_) | HK::Float(_) | HK::Bool(_) | HK::Str(_) => true,
+        HK::Neg(x) => matches!(x.k, HK::Int(_) | HK::Float(_)),
+        HK::Array(v) | HK::Struct(v) => v.iter().all(constant),
+        HK::Map(v) => v.iter().all(|(a, b)| constant(a) && constant(b)),
+        _ => false,
+    }
+}
 fn closest<'b>(name: &str, options: impl Iterator<Item = &'b str>) -> Option<String> {
     let dist = |a: &str, b: &str| {
         let (a, b): (Vec<char>, Vec<char>) = (a.to_lowercase().chars().collect(), b.to_lowercase().chars().collect());
@@ -150,6 +169,9 @@ impl<'a> Checker<'a> {
                     let t = fd.ty;
                     let r = self.expr_as(d, t);
                     if let Some(e) = self.err(r) {
+                        if !constant(&e) {
+                            self.errs.push(Diag::new("E022", d.span, "a field's default must be a constant").note(None, "leave the default out, and give the value where the struct is made"));
+                        }
                         self.types.structs[i].fields[j].default = Some(e);
                     }
                 }
@@ -891,10 +913,10 @@ impl<'a> Checker<'a> {
                 Ok(Some(Source { kind: SrcKind::Scan(parts), path, rec }))
             }
             _ => {
-                let t = match &a[1].e.k {
-                    ExprKind::Name(n) => self.ty(&TyX { k: TyKind::Named(n.clone()), span: a[1].e.span })?,
-                    _ => return Err(Diag::new("E023", a[1].e.span, format!("name the record's struct: `{}`", usage))),
+                let Some(t) = type_arg(&a[1].e) else {
+                    return Err(Diag::new("E023", a[1].e.span, format!("name the record's struct: `{}`", usage)));
                 };
+                let t = self.ty(&t)?;
                 let T::Struct(s) = self.types.get(t) else {
                     return Err(Diag::new("E022", a[1].e.span, "records are read into a struct").note(None, format!("usage: `{}`", usage)));
                 };
@@ -912,7 +934,7 @@ impl<'a> Checker<'a> {
     }
     fn no_json(&self, t: Ty) -> Option<String> {
         match self.types.get(t) {
-            T::Map(..) => Some("maps can't be read from JSON yet; name the keys you need as fields".into()),
+            T::Map(k, v) => if k == STR { self.no_json(v) } else { Some(format!("a JSON object's keys are strings, so use `{{str: {}}}`", self.types.name(v))) },
             T::Array(e) => self.no_json(e),
             T::Struct(s) => self.types.structs[s as usize].fields.iter().find_map(|f| self.no_json(f.ty)),
             _ => None,
@@ -1618,6 +1640,21 @@ impl<'a> Checker<'a> {
                 }
                 mk(Bi::ToJson, vec![h], STR)
             }
+            "from_json" => {
+                let t = match a {
+                    [_, t] => type_arg(&t.e),
+                    _ => None,
+                };
+                let Some(t) = t else {
+                    return Err(Diag::new("E023", sp, "usage: `from_json(text, Record)`; the second part is a type, such as `[Record]` or `{str: int}`"));
+                };
+                let t = self.ty(&t)?;
+                if let Some(m) = self.no_json(t) {
+                    return Err(Diag::new("E022", a[1].e.span, m));
+                }
+                let h = self.expr_as(&a[0].e, STR)?;
+                mk(Bi::FromJson, vec![h, HExpr { k: HK::Int(t as i64), ty: INT, span: sp }], t)
+            }
             "read" => {
                 let v = self.args(n, a, &[STR], sp)?;
                 self.effects.push((self.cur, 'r', sp, Some(self.text(a[0].e.span).to_string()), inflow));
@@ -1787,7 +1824,7 @@ impl<'a> Checker<'a> {
 
 const METHODS: &[&str] = &["len", "contains", "starts_with", "ends_with", "find", "split", "lines", "words", "trim", "lower", "upper", "replace", "repeat", "byte", "int_or", "float_or", "int", "float", "first", "last", "sum", "max", "min", "keys", "values", "pop", "sorted"];
 const ARR_METHODS: &[&str] = &["len", "push", "pop", "first", "last", "contains", "index_of", "join", "sum", "max", "min", "sort", "sorted", "reverse", "clear", "remove"];
-const BUILTINS: &[&str] = &["print", "eprint", "len", "int", "float", "str", "abs", "min", "max", "sqrt", "floor", "ceil", "round", "exp", "ln", "log10", "log2", "sin", "cos", "tan", "atan2", "pow", "hash", "to_json", "read", "files", "write", "append", "fail"];
+const BUILTINS: &[&str] = &["print", "eprint", "len", "int", "float", "str", "abs", "min", "max", "sqrt", "floor", "ceil", "round", "exp", "ln", "log10", "log2", "sin", "cos", "tan", "atan2", "pow", "hash", "to_json", "from_json", "read", "files", "write", "append", "fail"];
 
 fn join(a: &Merge, b: &Merge) -> Option<Merge> {
     use Merge::*;

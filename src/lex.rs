@@ -110,6 +110,17 @@ pub fn lex_all(src: &str, base: usize, end: usize, errs: &mut Vec<Diag>) -> Resu
                     out.push(Token { tok: Tok::Int(v), span: sp });
                 }
             }
+            b'r' if src[i + 1..end].trim_start_matches('#').starts_with('"') && b.get(i + 1).is_some_and(|c| matches!(c, b'#' | b'"')) => {
+                // `r"..."` and `r#"..."#`: no escapes, no `{values}`, and new lines are allowed.
+                let n = src[i + 1..end].bytes().take_while(|c| *c == b'#').count();
+                let s = i + n + 2;
+                let close = format!("\"{}", "#".repeat(n));
+                let Some(e) = src[s..end].find(&close) else {
+                    return Err(Diag::new("E002", Span::new(i, s), "this string has no closing quote"));
+                };
+                out.push(Token { tok: Tok::Str(vec![StrPart::Text(src[s..s + e].to_string())]), span: Span::new(i, s + e + close.len()) });
+                i = s + e + close.len();
+            }
             b'a'..=b'z' | b'A'..=b'Z' | b'_' => {
                 let s = i;
                 while i < b.len() && (b[i].is_ascii_alphanumeric() || b[i] == b'_') {
@@ -184,6 +195,16 @@ fn lex_str(src: &str, start: usize, end: usize) -> Result<(Vec<StrPart>, usize),
             }
             b'\\' => {
                 let e = *b.get(i + 1).unwrap_or(&b' ');
+                if e == b'u' {
+                    // `\u{e9}`
+                    let z = src[i..end].find('}').unwrap_or(0);
+                    let Some(c) = src[i..end].get(3..z).filter(|_| b.get(i + 2) == Some(&b'{')).and_then(|h| u32::from_str_radix(h, 16).ok()).and_then(char::from_u32) else {
+                        return Err(Diag::new("E002", Span::new(i, i + 2), "write a character's number as `\\u{e9}`"));
+                    };
+                    cur.extend_from_slice(c.encode_utf8(&mut [0; 4]).as_bytes());
+                    i += z + 1;
+                    continue;
+                }
                 let c = match e {
                     b'n' => b'\n',
                     b't' => b'\t',
@@ -191,7 +212,7 @@ fn lex_str(src: &str, start: usize, end: usize) -> Result<(Vec<StrPart>, usize),
                     b'0' => 0,
                     b'\\' | b'"' | b'{' | b'}' | b'\'' => e,
                     _ => {
-                        return Err(Diag::new("E002", Span::new(i, i + 2), "unknown escape").note(None, "known escapes: \\n \\t \\r \\0 \\\\ \\\" \\{ \\}")
+                        return Err(Diag::new("E002", Span::new(i, i + 2), "unknown escape").note(None, "known escapes: \\u{e9} \\n \\t \\r \\0 \\\\ \\\" \\{ \\}")
                             .fix("escape the backslash", Span::new(i, i + 1), "\\\\"))
                     }
                 };

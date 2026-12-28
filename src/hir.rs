@@ -155,7 +155,7 @@ pub enum Bi {
     ArrFirst, ArrLast, ArrContains, ArrIndexOf, ArrJoin, ArrSum, ArrMax, ArrMin,
     MapGetOr, MapHas, MapKeys, MapValues,
     StrContains, StrStarts, StrEnds, StrFind, StrSplit, StrTrim, StrLower, StrUpper, StrReplace, StrByte, StrLines, StrWords, StrRepeat, StrFirst, StrLast,
-    ToJson, Read, Files, Print, Eprint, Write, Append, Fail,
+    ToJson, FromJson, Read, Files, Print, Eprint, Write, Append, Fail,
 }
 
 #[derive(Clone, Debug)]

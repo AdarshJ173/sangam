@@ -7,6 +7,8 @@
 
 use super::arena::Arena;
 use super::simd::*;
+use super::value::{new_map, Ops};
+use crate::hir::{HExpr, Ty, Types};
 
 #[derive(Debug, Clone)]
 pub enum Kind {
@@ -18,6 +20,8 @@ pub enum Kind {
     Obj(usize),
     /// Array of a scalar or object, with the element's words and whether elements are one byte.
     Arr(Box<Kind>, usize, bool),
+    /// Map from strings to a kind, with the value's words.
+    Map(Box<Kind>, usize),
 }
 #[derive(Debug, Clone)]
 pub struct Field {
@@ -34,6 +38,9 @@ pub struct Schema {
     /// Fields without a default: all must be present.
     pub required: u64,
     pub defaults: Vec<i64>,
+    /// Defaults that need memory of their own: field number, first word, type and value.
+    pub late: Vec<(usize, usize, Ty, HExpr)>,
+    pub types: Option<&'static Types>,
 }
 
 #[derive(Clone, Copy)]
@@ -67,7 +74,7 @@ fn bad<T>(at: *const u8, what: impl Into<String>) -> R<T> {
 
 #[inline(always)]
 unsafe fn ws(mut p: *const u8) -> *const u8 {
-    while *p <= b' ' && *p != b'\n' && *p != 0 {
+    while *p <= b' ' && *p != 0 {
         p = p.add(1);
     }
     p
@@ -171,6 +178,95 @@ pub fn unescape(s: &[u8], a: &mut Arena) -> Result<(*const u8, usize), usize> {
     Ok((o, n))
 }
 
+#[inline(never)]
+unsafe fn fill(s: &Schema, seen: u64, out: *mut i64, a: &mut Arena) {
+    for (i, slot, ty, e) in &s.late {
+        if seen >> i & 1 == 0 {
+            Ops { t: s.types.unwrap() }.constant(*ty, e, out.add(*slot), a);
+        }
+    }
+}
+
+/// How the values of a file are laid out.
+pub struct Layout {
+    /// Where the first value starts, and the end of the last.
+    pub lo: usize,
+    pub hi: usize,
+    /// One array, or values that take several lines, rather than one value on each line.
+    pub doc: bool,
+    /// For a `doc`: where it can be cut, about `step(offset)` apart. In order, `lo` not included.
+    pub cuts: Vec<usize>,
+}
+/// Looks at how a JSON file starts. An array, and with `split` also several-line values, are walked to
+/// their end, so an array that was cut short is an error and never a shorter list.
+pub unsafe fn layout(s: &[u8], split: Option<&dyn Fn(usize) -> usize>) -> R<Layout> {
+    let base = s.as_ptr();
+    let end = base.add(s.len());
+    let skip = |mut p: *const u8| {
+        while p < end && (*p <= b' ') {
+            p = p.add(1);
+        }
+        p
+    };
+    let mut p = skip(if s.starts_with(b"\xEF\xBB\xBF") { base.add(3) } else { base });
+    let off = |p: *const u8| p as usize - base as usize;
+    let mut l = Layout { lo: off(p), hi: s.len(), doc: false, cuts: vec![] };
+    if p >= end {
+        return Ok(l);
+    }
+    let arr = *p == b'[';
+    if arr {
+        let open = p;
+        p = skip(p.add(1));
+        l.lo = off(p);
+        l.doc = true;
+        if p < end && *p == b']' {
+            l.hi = l.lo;
+            return Ok(l);
+        }
+        let mut next = split.map(|f| f(l.lo)).unwrap_or(usize::MAX);
+        while p < end {
+            let q = skip(skip_value(p, end)?);
+            if q < end && *q == b',' {
+                p = skip(q.add(1));
+                if off(p) >= next {
+                    l.cuts.push(off(p));
+                    next = split.unwrap()(off(p));
+                }
+            } else if q < end && *q == b']' {
+                l.hi = off(q);
+                let r = skip(q.add(1));
+                return if r < end { bad(r, "something follows the array") } else { Ok(l) };
+            } else if q < end {
+                return bad(q, "expected `,` or `]`");
+            } else {
+                break;
+            }
+        }
+        return bad(open, "this array is never closed");
+    }
+    if *p != b'{' {
+        return Ok(l);
+    }
+    let Some(split) = split else { return Ok(l) };
+    let line = find1(p, end, b'\n');
+    // Most logs: the first line ends the first value.
+    match skip_nested(p, end) {
+        Ok(q) if q > line => {}
+        _ => return Ok(l),
+    }
+    l.doc = true;
+    let mut next = split(l.lo);
+    while p < end && *p == b'{' {
+        if off(p) >= next {
+            l.cuts.push(off(p));
+            next = split(off(p));
+        }
+        p = skip(skip_nested(p, end)?);
+    }
+    Ok(l)
+}
+
 impl<'a> Parser<'a> {
     pub fn new(schemas: &'a [Schema]) -> Parser<'a> {
         Parser { schemas, pred: vec![vec![]; schemas.len()] }
@@ -237,6 +333,7 @@ impl<'a> Parser<'a> {
             }
             Kind::Obj(id) => self.nested(*id, p, end, out, a),
             Kind::Arr(e, w, byte) => self.array(&**e, *w, *byte, p, end, out, a),
+            Kind::Map(e, w) => self.map(&**e, *w, p, end, out, a),
         }
     }
     #[inline(never)]
@@ -286,6 +383,61 @@ impl<'a> Parser<'a> {
         *h.add(3) = a as *mut Arena as i64;
         *out = h as i64;
         Ok(q)
+    }
+    #[inline(never)]
+    unsafe fn map(&mut self, e: *const Kind, w: usize, p: *const u8, end: *const u8, out: *mut i64, a: &mut Arena) -> R<*const u8> {
+        if *p != b'{' {
+            return bad(p, "expected an object");
+        }
+        let m = new_map(a);
+        let mut v = vec![0i64; w];
+        let mut q = ws(p.add(1));
+        if *q == b'}' {
+            q = q.add(1);
+        } else {
+            loop {
+                if *q != b'"' {
+                    return bad(q, "expected a key in quotes");
+                }
+                let mut k = [0i64; 2];
+                q = ws(self.value_dyn(&Kind::Str, q, end, k.as_mut_ptr(), a)?);
+                if *q != b':' {
+                    return bad(q, "expected `:` after a key");
+                }
+                q = ws(q.add(1));
+                q = match self.value_dyn(e, q, end, v.as_mut_ptr(), a) {
+                    Ok(q) => ws(q),
+                    Err(mut b) => {
+                        if !b.what.contains(" for `") {
+                            b.what = format!("{} for `{}`", b.what, String::from_utf8_lossy(super::value::str_of(k.as_ptr())));
+                        }
+                        return Err(b);
+                    }
+                };
+                let (s, _) = (*m).slot(true, k[0], k[1], 3 + w, false);
+                std::ptr::copy_nonoverlapping(v.as_ptr(), s.add(3) as *mut i64, w);
+                match *q {
+                    b',' => q = ws(q.add(1)),
+                    b'}' => {
+                        q = q.add(1);
+                        break;
+                    }
+                    _ => return bad(q, "expected `,` or `}`"),
+                }
+            }
+        }
+        *out = m as i64;
+        Ok(q)
+    }
+    /// Reads `s`, which must hold one value of kind `k` and nothing else.
+    pub unsafe fn whole(&mut self, k: &Kind, s: &[u8], out: *mut i64, a: &mut Arena) -> Result<(), (String, usize)> {
+        // The reader looks ahead, so the text needs room after it. The result's strings point here.
+        let p = a.alloc(s.len() + 64);
+        std::ptr::copy_nonoverlapping(s.as_ptr(), p, s.len());
+        std::ptr::write_bytes(p.add(s.len()), 0, 64);
+        let end = p.add(s.len()) as *const u8;
+        let r = self.value_dyn(k, ws(p), end, out, a).and_then(|q| if ws(q) < end { bad(ws(q), "something follows the value") } else { Ok(()) });
+        r.map_err(|b| (b.what, (b.at as usize - p as usize).min(s.len())))
     }
     #[inline(never)]
     unsafe fn value_dyn(&mut self, k: *const Kind, p: *const u8, end: *const u8, out: *mut i64, a: &mut Arena) -> R<*const u8> {
@@ -349,6 +501,7 @@ impl<'a> Parser<'a> {
                 } else {
                     q = skip_value(q, end)?;
                 }
+                let was = q;
                 if *q <= b' ' {
                     q = ws(q);
                 }
@@ -363,8 +516,12 @@ impl<'a> Parser<'a> {
                     q = q.add(1);
                     break;
                 }
-                return bad(q, "expected `,` or `}`");
+                // A line that was cut short: point at its end, not at the next line.
+                return bad(was, "expected `,` or `}`");
             }
+        }
+        if !schema.late.is_empty() {
+            fill(schema, seen, out, a);
         }
         if schema.required & !seen != 0 {
             let f = &schema.fields[(schema.required & !seen).trailing_zeros() as usize];
@@ -387,7 +544,12 @@ impl<'a> Parser<'a> {
             return bad(c, "expected `:` after a key");
         }
         let after = c.add(1);
-        let idx = |k: &[u8]| self.schemas[id].fields.iter().position(|f| f.name.as_bytes() == k).map(|i| i as i32).unwrap_or(-1);
+        // `dev_dependencies` also takes `dev-dependencies`: not every key can be a field's name.
+        let idx = |k: &[u8]| {
+            let f = &self.schemas[id].fields;
+            let plain = || k.iter().map(|c| if c.is_ascii_alphanumeric() { *c } else { b'_' });
+            f.iter().position(|f| f.name.as_bytes() == k).or_else(|| f.iter().position(|f| f.name.bytes().eq(plain()))).map(|i| i as i32).unwrap_or(-1)
+        };
         let field = if esc {
             let mut tmp = Arena::new_small(raw.len() + 16);
             match unescape(raw, &mut tmp) {
@@ -418,6 +580,6 @@ impl Arena {
     fn new_small(n: usize) -> Arena {
         let b = Box::leak(vec![0u64; n / 8 + 2].into_boxed_slice());
         let p = b.as_mut_ptr() as *mut u8;
-        Arena { ptr: p, base: p, end: unsafe { p.add(b.len() * 8) } }
+        Arena { ptr: p, base: p, end: unsafe { p.add(b.len() * 8) }, grow: Default::default(), guard: p }
     }
 }

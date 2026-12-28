@@ -37,6 +37,8 @@ pub struct Ctx {
     pub worker: bool,
     /// Where the text being padded starts.
     pub pad: usize,
+    /// One reader for each type that `from_json` makes.
+    pub readers: Vec<(crate::hir::Ty, super::json::Kind, super::json::Parser<'static>)>,
     pub scanners: Vec<Box<super::scan::Scanner>>,
 }
 
@@ -63,7 +65,7 @@ impl Ctx {
         Box::new(Ctx {
             arena: Arena::new(), acc: Arena::new(), entry_rsp: 0, unwind: shared.unwind, stack_limit: here.saturating_sub(shared.stack), trapped: 0, inner_site: 0, trap_site: 0, trap_a: 0, trap_b: 0,
             bailed: 0, flag: 0, ret: 0, tmp: 0, args: [0; 64], rets: [0; 64], shared, msg: None, notes: vec![], sinks: vec![], out: vec![], to_err: false,
-            tail: std::ptr::null_mut(), worker, scanners: vec![], pad: 0,
+            tail: std::ptr::null_mut(), worker, readers: vec![], scanners: vec![], pad: 0,
         })
     }
     /// Forgets one run's memory and half-built text before the next.

@@ -3,7 +3,7 @@
 use super::arena::Arena;
 use super::ctx::Ctx;
 use super::file::Map;
-use super::json::{Field, Kind, Parser, Schema};
+use super::json::{layout, Field, Kind, Parser, Schema};
 use super::simd::*;
 use super::value::*;
 use crate::hir::*;
@@ -22,6 +22,11 @@ pub fn literal(e: &HExpr) -> Option<Vec<i64>> {
         HK::Int(i) => vec![*i],
         HK::Float(f) => vec![f.to_bits() as i64],
         HK::Bool(b) => vec![*b as i64],
+        HK::Neg(x) => match &x.k {
+            HK::Int(i) => vec![i.wrapping_neg()],
+            HK::Float(f) => vec![(-f).to_bits() as i64],
+            _ => return None,
+        },
         HK::Str(s) => {
             let b: &'static [u8] = Box::leak(s.clone().into_bytes().into_boxed_slice());
             vec![b.as_ptr() as i64, b.len() as i64]
@@ -59,7 +64,7 @@ impl Plan {
         }
     }
 }
-fn kind(t: &Types, ty: Ty, out: &mut Vec<Schema>) -> Kind {
+pub fn kind(t: &Types, ty: Ty, out: &mut Vec<Schema>) -> Kind {
     match t.get(ty) {
         T::Int => Kind::Int,
         T::Float => Kind::Float,
@@ -68,6 +73,10 @@ fn kind(t: &Types, ty: Ty, out: &mut Vec<Schema>) -> Kind {
         T::Array(e) => {
             let k = kind(t, e, out);
             Kind::Arr(Box::new(k), t.words(e), e == BOOL)
+        }
+        T::Map(_, v) => {
+            let k = kind(t, v, out);
+            Kind::Map(Box::new(k), t.words(v))
         }
         T::Struct(_) => Kind::Obj(schema(t, ty, out)),
         _ => unreachable!(),
@@ -81,17 +90,22 @@ fn schema(t: &Types, ty: Ty, out: &mut Vec<Schema>) -> usize {
     }
     let id = out.len();
     out.push(Schema { name: sd.name.clone(), ..Default::default() });
-    let (mut fields, mut slot, mut req, mut defaults) = (vec![], 0, 0u64, vec![]);
+    let (mut fields, mut slot, mut req, mut defaults, mut late) = (vec![], 0, 0u64, vec![], vec![]);
     for (i, f) in sd.fields.iter().enumerate() {
         let k = kind(t, f.ty, out);
         fields.push(Field { name: f.name.clone(), kind: k, slot });
         if f.default.is_none() {
             req |= 1 << i;
         }
-        defaults.extend(f.default.as_ref().and_then(literal).unwrap_or(vec![0; t.words(f.ty)]));
+        let lit = f.default.as_ref().and_then(literal).filter(|_| !t.has_container(f.ty));
+        if let (Some(d), None) = (&f.default, &lit) {
+            late.push((i, slot, f.ty, d.clone()));
+        }
+        defaults.extend(lit.unwrap_or(vec![0; t.words(f.ty)]));
         slot += t.words(f.ty);
     }
-    out[id] = Schema { name: sd.name.clone(), fields, words: slot, required: req, defaults };
+    let types = if late.is_empty() { None } else { Some(&*Box::leak(Box::new(t.clone()))) };
+    out[id] = Schema { name: sd.name.clone(), fields, words: slot, required: req, defaults, late, types };
     id
 }
 
@@ -105,6 +119,8 @@ pub struct Scanner {
     pub plan: &'static Plan,
     p: *const u8,
     end: *const u8,
+    /// The values are separated by commas or take several lines.
+    pub doc: bool,
     /// Files still to read, last first, when used by a plain `for`.
     todo: Vec<Map>,
     json: Parser<'static>,
@@ -119,7 +135,7 @@ impl Scanner {
     pub fn new(plan: &'static Plan, words: usize, rec: Ty) -> Scanner {
         let mut buf = vec![0i64; words.max(2) + 8];
         let sch: &'static [Schema] = match plan { Plan::Json(s) => s, _ => &[] };
-        Scanner { out: buf.as_mut_ptr(), at: -1, buf, plan, p: std::ptr::null(), end: std::ptr::null(), todo: vec![], json: Parser::new(sch), cols: vec![], skipped: 0, first_skipped: std::ptr::null(), rec }
+        Scanner { out: buf.as_mut_ptr(), at: -1, buf, plan, p: std::ptr::null(), end: std::ptr::null(), todo: vec![], doc: false, json: Parser::new(sch), cols: vec![], skipped: 0, first_skipped: std::ptr::null(), rec }
     }
     pub fn files(&mut self, mut m: Vec<Map>) {
         m.reverse();
@@ -131,9 +147,9 @@ impl Scanner {
     }
     /// Reads a CSV header and says which columns are wanted. Returns the first byte after it.
     pub fn header(&mut self, m: &Map) -> Result<*const u8, String> {
-        let Plan::Csv { cols, .. } = self.plan else { return Ok(m.ptr) };
         let b = m.bytes();
         let b0 = if b.starts_with(&[0xEF, 0xBB, 0xBF]) { 3 } else { 0 };
+        let Plan::Csv { cols, .. } = self.plan else { return Ok(unsafe { m.ptr.add(b0) }) };
         let e = b.iter().position(|c| *c == b'\n').unwrap_or(b.len());
         let line = String::from_utf8_lossy(&b[b0..e]);
         let names: Vec<String> = split_csv(line.trim_end_matches('\r'));
@@ -152,7 +168,7 @@ impl Scanner {
         loop {
             // Blank lines are skipped everywhere but in `lines`.
             if !matches!(self.plan, Plan::Lines(_)) {
-                while self.p < self.end && *self.p <= b' ' {
+                while self.p < self.end && (*self.p <= b' ' || self.doc && *self.p == b',') {
                     self.p = self.p.add(1);
                 }
             }
@@ -163,7 +179,7 @@ impl Scanner {
                         match self.json.object(0, self.p, self.end, self.out, a) {
                             Ok(q) => {
                                 self.p = q;
-                                if q < self.end && *q != b'\n' {
+                                if q < self.end && *q != b'\n' && !self.doc {
                                     let r = q;
                                     let mut q = q;
                                     while q < self.end && *q <= b' ' && *q != b'\n' {
@@ -220,9 +236,14 @@ impl Scanner {
             }
             match self.todo.pop() {
                 Some(m) => {
-                    let p = self.header(&m).map_err(|e| (e, m.ptr))?;
-                    self.p = p;
+                    self.p = self.header(&m).map_err(|e| (e, m.ptr))?;
                     self.end = m.ptr.add(m.len);
+                    if let Plan::Json(_) = self.plan {
+                        let l = layout(m.bytes(), None).map_err(|b| (b.what, b.at))?;
+                        self.p = m.ptr.add(l.lo);
+                        self.end = m.ptr.add(l.hi);
+                        self.doc = l.doc;
+                    }
                     self.at = -1;
                 }
                 None => return Ok(false),

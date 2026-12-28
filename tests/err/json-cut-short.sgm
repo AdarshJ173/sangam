@@ -1,0 +1,9 @@
+//! R004 7
+struct R { a: int }
+fn main() reads "/tmp" writes "/tmp" {
+    // A list that lost its end must not read as a shorter list.
+    write("/tmp/sangam-j4.json", "[\{\"a\":1\},\{\"a\":2\}")
+    var n = 0
+    flow r in json("/tmp/sangam-j4.json", R) { n += 1 }
+    print(n)
+}
