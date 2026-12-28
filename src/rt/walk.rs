@@ -89,6 +89,8 @@ struct Walk {
     /// A plain name after a `*` leads to a directory without its parent being listed, so the parts of
     /// the result can overlap.
     mixed: std::sync::atomic::AtomicBool,
+    /// Files and directories that would fit but for the dot in front of their name.
+    left: [std::sync::atomic::AtomicUsize; 2],
 }
 
 const LINK: u8 = 10;
@@ -191,6 +193,15 @@ impl Walk {
             hit |= !dir && last;
         }
         if !hit && below.is_empty() {
+            if name[0] == b'.' && !self.hidden {
+                let dir = kind == DIR || kind == LINK && at.iter().any(|a| !a.1) && full().is_dir();
+                let fits = at.iter().any(|(i, deep)| {
+                    let (p, last) = (&self.pat[*i], *i + 1 == self.pat.len());
+                    let way = if matches!(p, Part::Deep) { dir || last } else { dir != last };
+                    way && (kind != LINK || !*deep && !matches!(p, Part::Deep)) && p.fits(name, true)
+                });
+                self.left[dir as usize].fetch_add(fits as usize, std::sync::atomic::Ordering::Relaxed);
+            }
             return;
         }
         let a = out.names.len() as u32;
@@ -259,6 +270,7 @@ pub fn find(ctx: Option<&mut Ctx>, path: &str, hidden: bool) -> Paths {
     let mut all = Paths::default();
     let pats = super::braces(rel);
     let mut mixed = pats.len() > 1;
+    let mut left = [0, 0];
     let mut ctx = ctx.filter(|c| !c.worker);
     for p in pats {
         // Plain names at the front need no reading.
@@ -272,7 +284,7 @@ pub fn find(ctx: Option<&mut Ctx>, path: &str, hidden: bool) -> Paths {
             dir += "/";
             rest = b;
         }
-        let walk = Walk { pat: rest.split('/').map(Part::new).collect(), hidden, mixed: false.into() };
+        let walk = Walk { pat: rest.split('/').map(Part::new).collect(), hidden, mixed: false.into(), left: Default::default() };
         let w = Mutex::new(Work { todo: vec![Dir { path: dir.into(), at: vec![(0, false)], id: 0 }], busy: 0, dirs: 0 });
         let (more, lists) = (Condvar::new(), Mutex::new(vec![]));
         walk.work(&w, &more, &lists, if ctx.is_some() { 8 } else { 0 });
@@ -311,6 +323,15 @@ pub fn find(ctx: Option<&mut Ctx>, path: &str, hidden: bool) -> Paths {
             }
         }
         mixed |= walk.mixed.into_inner();
+        for (n, l) in left.iter_mut().zip(walk.left) {
+            *n += l.into_inner();
+        }
+    }
+    static TOLD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if left != [0, 0] && !TOLD.swap(true, std::sync::atomic::Ordering::Relaxed) {
+        let say = |n: usize, w: &str| if n == 0 { None } else { Some(format!("{} hidden {}{}", n, w, if n == 1 { "" } else { "s" })) };
+        let what = [say(left[0], "file"), say(left[1], "folder")].into_iter().flatten().collect::<Vec<_>>().join(" and ");
+        eprintln!("note: `{}` leaves out {}; `files(pattern, hidden: true)` gives them too", path, what);
     }
     if mixed {
         let mut v: Vec<&[u8]> = all.iter().collect();
