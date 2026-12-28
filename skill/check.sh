@@ -20,4 +20,5 @@ one parse_text ../data/shop.py
 one convert ../data/app.jsonl /tmp/sangam-skill.csv
 one join_files ../data/names.txt ../data/app.jsonl
 "$S" test tests.sgm || bad=1
+python3 ../../build.py --check || bad=1
 exit $bad
