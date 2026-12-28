@@ -12,7 +12,7 @@
 \maketitle
 
 \begin{abstract}
-People and coding agents often put a series of questions to one large raw file, and each question is a new program that knows nothing of the one before. A database answers fast once the file is loaded; a script starts at once and reads everything again. \sys{} is a small compiled language for this case. Its parallel loop may touch outside state only by merging into it, and that one checked rule gives multi-core execution, vector code, results that don't depend on the number of threads, and a sound name under which a result can be kept. From the second question on, the parsed fields of the file are kept on disk too, where any later process finds them, with no server and no lock. On two real files, \sys{} answered 35 different questions in \val{fu.json.sangam.35}\,s (\val{crates.size}\,MB of JSON) and \val{fu.csv.sangam.35}\,s (\val{covid.size}\,MB of CSV), medians of \val{fu.json.repeats} repeats. DuckDB, in one session kept open, needed \val{fu.json.open.35}\,s and \val{fu.csv.open.35}\,s with its load, and \val{fu.json.partopen.35}\,s and \val{fu.csv.partopen.35}\,s if it loaded only the columns that the questions would turn out to need. In a live test on files of 1.3 and 7.2\,GB, agents with \sys{} finished in a median of \val{ag4.sangam.sec}\,s, against \val{ag4.duckdb.sec}\,s with DuckDB and \val{ag4.python.sec}\,s with Python, all with every answer right, in six runs for each tool. We give as much room to what failed. On small files the same agents were nearly twice as fast in Python; in \val{py.scripts} scripts from \val{py.runs} published agent runs, making every suitable script free would have saved under half a percent of the wait; and single jobs on warm, already compiled programs are still faster elsewhere.
+People and coding agents often put a series of questions to one large raw file, and each question is a new program that knows nothing of the one before. \sys{} is a small compiled language for this case. Its parallel loop may touch outside state only by merging into it. That one checked rule allows multi-core and vector execution, gives the same result on any number of threads, and says what a result depends on, so that results and parsed fields can be left on disk for later processes, with no server and no lock. On two real files, \sys{} answered 35 questions of one kind in \val{fu.json.sangam.35}\,s (\val{crates.size}\,MB of JSON) and \val{fu.csv.sangam.35}\,s (\val{covid.size}\,MB of CSV). The fastest form of DuckDB, an open session that loads only the needed columns into memory, took \val{fu.json.partmem.35}\,s and \val{fu.csv.partmem.35}\,s: level on one file and slightly ahead on the other, and cheaper for every question after that. For the first 20 questions \sys{} was ahead of every form we tried, without a session, a load or a list of columns. In a small live test with three runs for each tool and file, agents with \sys{} had the lowest median time, but on JSON the runs overlapped with DuckDB's. We give as much room to what failed. An automated review found four ways to a wrong stored answer, all of them in the names of stored things and none in the rule; they are mended. On small files the same agents were nearly twice as fast in Python. And of 423 published runs of coding agents, one read a file of 50\,MB or more.
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -22,16 +22,16 @@ raw data processing, domain-specific languages, incremental computation, data-pa
 \section{Introduction}
 Someone has a log of a few gigabytes and a question. The usual choices are to load the file into a database, which takes longer than the answer is worth, or to write a script, which reads the whole file on one core. Then comes the second question, and the third. The database has now paid off its load. The script starts from nothing each time.
 
-Coding agents have made this pattern common. They work in steps, and each step is a new, short-lived process~\cite{marthen2026agenttax}. On one production cluster, agents scanned shared storage 41 times as often as people did for each active day~\cite{marthen2026agenttax}. Queries that agents issue while exploring overlap heavily, and data systems have been asked to exploit that~\cite{liu2026overlords}. But systems that do so are servers to which every query must be sent, and a script is not.
+Coding agents work in this pattern too: in steps, each of them a new, short-lived process~\cite{marthen2026agenttax}. Queries that agents issue while exploring overlap heavily, and data systems have been asked to exploit that~\cite{liu2026overlords}. But systems that do so are servers to which every query must be sent, and a script is not. How often a big raw file is involved depends on the work. By our own count it is \val{big.coding} runs of coding agents, and \val{big.kaggle} runs of agents that analyse data (Section~\ref{sec:moved}).
 
-\sys{} is a small language with its own compiler for questions of this kind over JSON, CSV, logs and source trees. We ask whether separate processes that never talk to each other can get most of the benefit of a loaded database through files alone, starting from the first question.
+\sys{} is a small language with its own compiler for questions of this kind over JSON, CSV, logs and source trees. We ask whether separate processes that never talk to each other can get much of the benefit of a loaded database through files alone, starting from the first question.
 
 \para{What is not new} Nearly every ingredient. Loops whose shared state can only be added to are in Dex~\cite{paszke2021dex} and, for whole programs, in Sawzall~\cite{pike2005sawzall}. Asking questions of raw files without loading them, and keeping what earlier queries parsed, is a line of database research that includes NoDB~\cite{alagiannis2012nodb}, RAW~\cite{karpathiotakis2014raw}, invisible loading~\cite{abouzied2013invisible} and ReCache~\cite{azim2017recache}. Reusing earlier runs of unmodified programs is what IncPy~\cite{guo2011incpy} and Incr~\cite{xie2026incr} do, and compiling in well under a millisecond is known from database engines and fast back ends~\cite{neumann2011compiling,xu2021copypatch,schwarz2025tpde}.
 
 \para{What we contribute}
 \begin{itemize}
-\item A language design in which \emph{one} statically checked rule carries four properties at once: parallel and vector execution, results that are the same on any number of threads, release of memory without a collector, and a cache key that needs no tracing (Section~\ref{sec:language}).
-\item A way for short-lived processes to share parsed fields of a raw file through the file system alone, with no server, lock or waiting, which also keeps fields that nobody has asked for yet (Section~\ref{sec:system}).
+\item A language design in which \emph{one} statically checked rule carries four properties at once: parallel and vector execution, results that are the same on any number of threads, release of memory without a collector, and a complete account of what a result depends on, with no tracing (Section~\ref{sec:language}).
+\item A way for short-lived processes to share parsed fields of a raw file through the file system alone, with no server, lock or waiting, which also keeps fields that nobody has asked for yet, and an account of what that sharing assumes and how our implementation broke it (Sections~\ref{sec:system} and~\ref{sec:broke}).
 \item Measurements on public data against up to \val{job.covid.tools} other tools, losses included (Section~\ref{sec:eval}), and three comparisons with live agents (Section~\ref{sec:agents}).
 \item Negative results, most of them against marks written down before the data was read: on running agents' own scripts faster, on large files in coding work, and on remembering repeated steps (Section~\ref{sec:moved}).
 \end{itemize}
@@ -43,7 +43,7 @@ Coding agents have made this pattern common. They work in steps, and each step i
 \end{figure*}
 
 \section{How the Target Moved}\label{sec:moved}
-\sys{} did not start as a tool for big files. It started as a general language for the small programs that agents write, on the belief that fast compilation, all cores and reuse of earlier runs would save them time. The first \val{proj.minutes} minutes of the project, \val{proj.commits} commits in the repository, contain the measurements that ended that belief (\fig\ref{fig:timeline}). About a quarter of those commits (\val{proj.transcripts}) only add transcripts of agent runs. Table~\ref{tab:marks} lists the marks that were set in advance and what came of them.
+\sys{} did not start as a tool for big files. It started as a general language for the small programs that agents write, on the belief that fast compilation, all cores and reuse of earlier runs would save them time. The measurements that ended that belief are part of its first \val{proj.minutes} minutes and \val{proj.commits} commits (\fig\ref{fig:timeline}), \val{proj.transcripts} of which only add transcripts of agent runs. Table~\ref{tab:marks} lists the marks that were set in advance and what came of them.
 
 \begin{figure*}[t]
 \centering\input{figs/timeline}
@@ -87,17 +87,17 @@ Are agents better off with \sys{} on files of several GB? & as many right answer
 \para{What was left} Speed counts only where the read itself takes seconds. That is rare in coding and common in work on logs and tables: in \val{big.kaggle} Kaggle runs, agents read text files of 275\,MB to 5.7\,GB, and in each of those all three agents of a team read the same file. The purpose was narrowed to that case, and everything else in the language waits.
 
 \section{The Language and Its One Rule}\label{sec:language}
-A \sys{} program is ordinary imperative code with braces, inferred types and value semantics. Studies of agents in languages new to them argue for the familiar syntax: agents spend 1.28 to 1.69 times the tokens in OCaml that they spend in Python, while the final file is only 5 to 8\% of the output~\cite{wu2026tokenmaxxing}, so terse notation would save little and errors cost much. More detail in type errors helps repair~\cite{krishnamurthi2026typeerror}, and working code helps weaker agents where advice does not~\cite{sharma2026metaprogramming}; the guide that agents get is therefore built from programs that the test suite runs.
+A \sys{} program is imperative code that reads like Python, with inferred types. Assignment copies, so no two names share a value. Blocks were written with braces until after the fourth round with agents (Section~\ref{sec:agents}), and still can be. Studies of agents in languages new to them argue for the familiar syntax: agents spend 1.28 to 1.69 times the tokens in OCaml that they spend in Python, while the final file is only 5 to 8\% of the output~\cite{wu2026tokenmaxxing}, so terse notation would save little and errors cost much. More detail in type errors helps repair~\cite{krishnamurthi2026typeerror}. In a related setting, where agents write helper libraries for a language that they don't know, working code helped the weaker ones and advice did not~\cite{sharma2026metaprogramming}. The guide that agents get is built from programs that the test suite runs.
 
 \begin{lstlisting}
-var by = {}
-flow r in json("crates.jsonl", {name, yanked = false}) {
+by = {}
+flow r in json("crates.jsonl", {name, yanked = false}):
     by[r.name].versions += 1
-    if r.yanked { by[r.name].yanked += 1 }
-}
-for name, v in by.sorted(by: -it.yanked, key).first(10) {
+    if r.yanked:
+        by[r.name].yanked += 1
+for name, v in sorted(by.items(),
+                      key=lambda kv: (-kv[1].yanked, kv[0]))[:10]:
     print(name, v.yanked, v.versions)
-}
 \end{lstlisting}
 
 \para{The merge rule} \code{flow} is the only parallel construct, and it has one restriction, checked before anything runs:
@@ -113,12 +113,13 @@ Merging means \code{+=}, \code{max=}, \code{min=}, \code{|=}, \code{\&=}, \code{
 \item \emph{The same on any number of threads.} Floating-point addition is not associative, but the grouping in~\eqref{eq:merge} is fixed by the grid. Sums and the order of map entries come out bit for bit the same. The test suite checks this on one and on four threads; we have not tested more.
 \item \emph{Vector code.} Iterations are independent, so a numeric body runs on up to 32 of them at once with masks for branches and inner loops, in the manner of ispc~\cite{pharr2012ispc}. If a lane meets an overflow or a bad index, the chunk is dropped and the scalar version runs it again, which is safe because nothing has been merged yet.
 \item \emph{Memory.} Nothing that an iteration allocates can escape except through a merge, so its memory is released in one step.
-\item \emph{A sound name.} $A_n$ is a function of the code, $e$, $a_0$ and the bytes. With a hash $H$,
+\item \emph{A complete name.} $A_n$ is a function of the code, $e$, $a_0$ and the bytes. With a hash $H$,
 \begin{equation}
   K_j \;=\; H\bigl(\mathrm{code}(f),\, e,\, a_0,\, H(c_1),\dots,H(c_j)\bigr)\label{eq:key}
 \end{equation}
 names $A_j$ for every prefix of the file, and nothing has to be traced to find what the result depends on.
 \end{enumerate}
+The fifth point is about the rule. A store that reuses results never looks at the code or the bytes themselves, only at something that stands for them, and that takes assumptions of its own. Section~\ref{sec:names} states them, and Section~\ref{sec:broke} reports how we broke them.
 
 In one case the implementation departs from~\eqref{eq:merge}. Where the order of merging can't show, as in integer sums, maxima and flags, the chunks of one thread share a map instead of having one each, and the first chunk of each key is noted so that the order of keys is preserved. If an addition comes near overflow, where the order could show, the loop is redone chunk by chunk.
 
@@ -141,14 +142,34 @@ Keeping results helps only the same question. For different questions about one 
 \end{equation}
 A later program that needs only kept fields maps those files and leaves the raw bytes alone.
 
-\para{No coordination} There is no server, lock or waiting. Files are written under a temporary name and renamed, carry a checksum, and are ignored if damaged. Two processes that read the same chunk at once do the work twice and write the same bytes. Processes that start together begin at different chunks, so they meet each other's work half way. All of this is safe for one reason: the name covers everything that the values depend on.
+\para{No coordination} There is no server, lock or waiting. Files are written under a temporary name and renamed, carry a checksum, and are ignored if damaged. Two processes that read the same chunk at once do the work twice and write the same bytes. Processes that start together begin at different chunks, so they meet each other's work half way. All of this is safe if the name covers everything that the values depend on, which is the subject of Section~\ref{sec:names}.
 
 \para{Guessing ahead} The second question also keeps fields that nobody has named yet, the smallest first, up to about a third of the file's size. A field is stored without regard to its default: records that lack it are marked, and each program fills in its own.
 
 \para{When not to keep} CSV and logs are read so fast that kept fields only pay for files over 256\,MB, and below that nothing is kept. We first kept them always; 35 questions on the CSV file of Section~\ref{sec:eval} then took 2.1\,s instead of about half a second. The store is cut back, oldest first, above 2\,GB.
 
+\subsection{What the Names Assume}\label{sec:names}
+Reading a file to find out that it needn't be read would gain little. So the store works with things that stand for the code and the bytes, and each of the four kinds of stored thing is right only under an assumption of its own (Table~\ref{tab:names}). Two more hold for all of them. Names are 128-bit hashes that are fast and not cryptographic: chance collisions can be neglected, but someone who sets out to make two inputs collide might succeed, so the store must not be shared with people one doesn't trust; its files can be read and written by their owner only. And a build of the compiler is recognised by the size and time of its executable. \code{-{}-no-cache} runs a program with nothing from the store.
+
+\begin{table*}[t]
+\caption{What is stored, the assumption that makes it right, and how it was broken}
+\label{tab:names}
+\centering\footnotesize
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{0.13\textwidth}>{\raggedright\arraybackslash}p{0.21\textwidth}>{\raggedright\arraybackslash}p{0.235\textwidth}>{\raggedright\arraybackslash}Xl@{}}
+\toprule
+Stored & Found again by & Right if & Broken by & At \texttt{\val{store.compiler}} \\
+\midrule
+Result of a loop & hash of its code and all that it names, outside values, chunk hashes, compiler build & the code that is hashed settles what the loop means & a pattern compiled outside the loop was left out & \val{store.pattern} \\\addlinespace[3pt]
+Chunk hashes of a file & path and the places of the cuts; used while device, inode, size and times are unchanged & unchanged times mean unchanged bytes, and the name fixes where each chunk starts and ends & the places were left out. A CSV loop starts after the header and a loop over lines before it, so a changed header went unseen & \val{store.header} \\\addlinespace[3pt]
+Kept fields of a chunk & hash of the chunk, field, type, reader, compiler build & the name says which records were kept and how they were read & types were left out for logs, so a list of lines that fit an integer was used for a decimal field & \val{store.types} \\
+& & & the build was left out, so fields that an older version had read wrongly stayed in use & \val{store.build} \\\addlinespace[3pt]
+Unpacked text of a gzip file & device, inode, size and times & each text is written under its own name & threads shared one temporary name, and texts ended up under other files' names, with no checksum to notice & \val{store.gzip} \\
+\bottomrule
+\end{tabularx}
+\end{table*}
+
 \section{Evaluation}\label{sec:eval}
-\para{Machine and method} All timings are from \val{bench.cores} virtual cores of an \val{bench.cpu} under Linux, with input files already in memory. Every tool gets the same input, and answers are compared. Unless marked otherwise a time is the median of \val{bench.reps} runs, or of \val{bench.loops} after an edit. Compared versions are DuckDB~\val{ver.duckdb}~\cite{raasveldt2019duckdb}, Polars~\val{ver.polars}, pandas~\val{ver.pandas}, Rust~\val{ver.rust}, Go~\val{ver.go}, Blood~\val{ver.blood}~\cite{blood2026}, Python~\val{ver.python}, Node~\val{ver.node}, Bun~\val{ver.bun}, jq~\val{ver.jq} and ripgrep~\val{ver.rg}. The data is public and real (Table~\ref{tab:data}) except where the text says \emph{generated}. \sys{} was developing during the measurements, so each result names its compiler commit.
+\para{Machine and method} All timings are from \val{bench.cores} virtual cores of an \val{bench.cpu} under Linux, with input files already in memory. Every tool gets the same input, and answers are compared. Unless marked otherwise a time is the median of \val{bench.reps} runs. Compared versions are DuckDB~\val{ver.duckdb}~\cite{raasveldt2019duckdb}, Polars~\val{ver.polars}, pandas~\val{ver.pandas}, Rust~\val{ver.rust}, Go~\val{ver.go}, Blood~\val{ver.blood}~\cite{blood2026}, Python~\val{ver.python}, Node~\val{ver.node}, Bun~\val{ver.bun}, jq~\val{ver.jq} and ripgrep~\val{ver.rg}. The data is public and real (Table~\ref{tab:data}) except where the text says \emph{generated}. \sys{} was developing during the measurements, so each result names its compiler commit.
 
 \begin{table}[t]
 \caption{Real inputs, at fixed versions}
@@ -162,7 +183,7 @@ Rust's package index, every eighth crate & 936\,MB & crates.io-index \texttt{e53
 The whole index (agents only) & 7.2\,GB & the same \\
 COVID-19 table, 67 columns & 98\,MB & owid/covid-19-data \texttt{dc00e72} \\
 Web server log, 10{,}000 lines & 2.4\,MB & elastic/examples \texttt{6d86454} \\
-Linux kernel, 98{,}264 files & 1.9\,GB & torvalds/linux \texttt{a79543c} \\
+Linux kernel, 97{,}787 files & 1.9\,GB & torvalds/linux \texttt{a79543c} \\
 Its log as text (agents only) & 1.3\,GB & the same \\
 \bottomrule
 \end{tabularx}
@@ -175,22 +196,24 @@ Its log as text (agents only) & 1.3\,GB & the same \\
 \label{fig:followups}
 \end{figure*}
 
-We wrote 35 different questions for each of two files: counts, sums and maxima by a key, most with a condition. \sys{} starts with an empty store and runs each question as a new process. DuckDB runs in six ways. It loads the file into a table, which counts, and answers from its command line, from a new Python process, or from one session that stays open, where only the query counts. It loads only the columns that the 35 questions use, with their types given, and answers from its command line or an open session, which supposes that someone knows all questions beforehand. Or it never loads and reads the raw file each time, again with the types given. Each series was repeated \val{fu.json.repeats} times, twice in the order in which the questions were written and then shuffled, with the contenders taking turns. No answer differed.
+We wrote 35 questions for each of two files. They are of one kind: group by one field, count, add up or take the largest, and print the top five, most with a condition. \sys{} starts with an empty store and runs each question as a new process. DuckDB runs in eight ways. It loads all columns, or only those that the questions use with their types given, which supposes that someone knows all questions beforehand. It loads them into memory or into a file. It then answers from the session that stays open, or from a new process for each question, its command line or Python. Or it never loads and reads the raw file each time. Loads count, the start of an open session doesn't. Each series was repeated \val{fu.json.repeats} times, twice in the order in which the questions were written and then shuffled, with the contenders taking turns. No answer differed.
 
-\sys{} was ahead of every other line in \fig\ref{fig:followups} at all six points we compare, from the first question to the last, in every repeat. On the JSON file it needs \val{fu.json.sangam.35}\,s (\val{fu.json.sangam.lo} to \val{fu.json.sangam.hi}) for all 35. A loaded DuckDB kept open needs \val{fu.json.open.35}\,s, \val{fu.json.xopen} times as long, and one started for each question \val{fu.json.proc.35}\,s from its command line and \val{fu.json.py.35}\,s from Python. The closest rival is an open session with only the needed columns, at \val{fu.json.partopen.35}\,s (\val{fu.json.partopen.lo} to \val{fu.json.partopen.hi}): \val{fu.json.xpartopen} times as long. With no load at all DuckDB comes closest on the first question, \val{fu.json.raw.1}\,s against \val{fu.json.sangam.1}, and takes \val{fu.json.raw.35}\,s for all.
+\fig\ref{fig:followups} shows the result. By the medians \sys{} was ahead of every form of DuckDB through question 20. At 35 the fastest form has caught up: a session kept open with only the needed columns in memory took \val{fu.json.partmem.35}\,s (\val{fu.json.partmem.lo} to \val{fu.json.partmem.hi}) on the JSON file against \val{fu.json.sangam.35}\,s (\val{fu.json.sangam.lo} to \val{fu.json.sangam.hi}) for \sys{}, which is level, and \val{fu.csv.partmem.35}\,s against \val{fu.csv.sangam.35}\,s on the CSV, where \sys{} is slightly behind. At 20 questions \sys{} was ahead of it in all \val{fu.json.repeats} repeats on both files, at 35 in \val{fu.json.ahead.35} and in \val{fu.csv.ahead.35}.
 
-On the CSV file the order is the same: \val{fu.csv.sangam.35}\,s, against \val{fu.csv.partopen.35}\,s for the closest rival and \val{fu.csv.open.35}\,s for the open session with everything loaded. Nothing is kept at this size, and \sys{} reads the raw file in a median of \val{fu.csv.med.sangam}\,ms a question. On the JSON file \val{fu.json.kept} of the 35 questions were answered from kept fields. Those take \val{fu.json.disk}\,MB, more than DuckDB's table with all fields (\val{fu.json.duckdisk}\,MB) or with the needed ones (\val{fu.json.partdisk}\,MB).
+Other ways of using DuckDB take longer. With all columns in memory it needs \val{fu.json.mem.35}\,s and \val{fu.csv.mem.35}\,s, with a table on disk and a new process for each question \val{fu.json.proc.35}\,s and \val{fu.csv.proc.35}\,s, and with no load \val{fu.json.raw.35}\,s and \val{fu.csv.raw.35}\,s. On the JSON file \val{fu.json.kept} of the 35 questions were answered from kept fields. Those take \val{fu.json.disk}\,MB, more than DuckDB's table with all fields (\val{fu.json.duckdisk}\,MB) or with the needed ones (\val{fu.json.partdisk}\,MB). On the CSV file nothing is kept, and \sys{} reads it in a median of \val{fu.csv.med.sangam}\,ms a question.
 
-\para{What this doesn't show} A query alone is faster in an open DuckDB session: a median of \val{fu.json.med.open}\,ms on the JSON file, where a new \sys{} process takes \val{fu.json.med.sangam}\,ms. At that pace DuckDB would catch up, by our estimate after about \val{fu.json.even} questions on the JSON file and \val{fu.csv.even} on the CSV, and after only \val{fu.json.evenpart} and \val{fu.csv.evenpart} with just the needed columns loaded. We wrote the questions, all are of one shape, and none has a join, which is what a database is made for.
+\para{What this comes to} After question 35 DuckDB pulls away, since a query in an open session is cheaper than a new process: a median of \val{fu.json.med.partmem}\,ms on the JSON file, where \sys{} takes \val{fu.json.med.sangam}\,ms. At the pace of the last 15 questions the two meet at about question \val{fu.json.meet} on the JSON file and \val{fu.csv.meet} on the CSV, or \val{fu.json.meetall} and \val{fu.csv.meetall} with all columns loaded; what lies beyond 35 is an estimate. What \sys{} offers is not speed over a long session. It is a first answer without a load, no session to keep open, and no need to know the columns.
+
+\para{What it doesn't show} We wrote the questions, and their one kind suits kept fields: a few small columns and small results. Joins, distinct counts and percentiles, where a database's engine earns its keep, were not tried.
 
 \subsection{Single Jobs Against Other Tools}
 \begin{figure*}[t]
 \centering\input{figs/jobs}
-\caption{Four real jobs in every tool, sorted by the time to an answer after an edit (filled marks). Open marks leave building out. The grey line between them is the build, which a program that runs once has to pay. \emph{DuckDB, loaded} works on a table and leaves out the load. We can't explain yet why \sys{}'s two marks for the CSV file differ. Medians; compiler \val{bench.compilers}.}
+\caption{Four real jobs in every tool, sorted by the time to an answer after an edit (filled marks). Open marks leave building out. The grey line between them is the build, which a program that runs once has to pay. \emph{DuckDB, loaded} works on a table and leaves out the load. Medians; compiler \val{bench.compilers}.}
 \label{fig:jobs}
 \end{figure*}
 
-\fig\ref{fig:jobs} compares single jobs in two ways. The first is what someone waits for after changing a program: building it again, where the language needs that, and running it. The second leaves building out. The two rank the tools very differently (Table~\ref{tab:jobs}). \sys{} gives the first answer after an edit soonest on three of four jobs. On run time alone it leads on none: Blood, once compiled, reads the CSV file \val{job.covid.run.x} times and the JSON file \val{job.crates.run.x} times as fast. DuckDB's program for the CSV file has been given a faster form since, 195\,ms instead of 300, which would make it the best rival there; the comparison has not been rerun yet.
+\fig\ref{fig:jobs} compares single jobs in two ways. The first is what someone waits for after changing a program: building it again, where the language needs that, and running it. The second leaves building out. The two rank the tools differently (Table~\ref{tab:jobs}). After an edit \sys{} answers first on three of four jobs and is level with ripgrep on the fourth. On run time alone, against programs that are already compiled, it leads on the JSON file, is level on two jobs, and loses the small web log to Blood. The JSON result is new: with an earlier compiler Blood was ahead there, until nested values were stepped over 64 bytes at a time.
 
 \begin{table}[t]
 \caption{\sys{} against the best other tool that starts from the raw file}
@@ -205,21 +228,23 @@ Job & ms & & best other & ms & & best other \\
 \rawinput gen/jobs-table.tex \bottomrule
 \end{tabular}
 
-\smallskip\raggedright\scriptsize Blue: \sys{} is faster by this factor. Grey, with a minus: slower.
+\smallskip\raggedright\scriptsize Blue: \sys{} is faster by this factor. Grey, with a minus: slower. Level: some of the runs overlap and the medians are within a quarter.
 \end{table}
 
-Running the same program again takes \val{job.crates.again}\,ms on the JSON file and \val{job.covid.again}\,ms on the CSV. Five further edits of the reading part of the JSON program, one after another, took \val{job.crates.series}\,ms, the first figure being the original program: the third version already starts from kept fields.
+Running the same program again takes \val{job.crates.again}\,ms on the JSON file. On the CSV it takes between \val{job.covid.again.lo} and \val{job.covid.again.hi}\,ms, because a loop of about 15\,ms is at the limit below which no result is kept. Five further edits of the reading part of the JSON program, one after another, took \val{job.crates.series}\,ms, the first figure being the original program: from the third version on, kept fields are used.
 
-The search of the Linux source was the clearest loss, \val{job.tree.sangam.ans}\,ms against ripgrep's \val{job.tree.rg.ans}. The cause was memory: each file got its own, and the kernel cleared it page by page. A later compiler reads file after file into the same block when a loop keeps no text. That took the job from \val{led.14.before}\,ms and \val{led.memb}\,MB to \val{led.14.after}\,ms and \val{led.mema}\,MB, with ripgrep at 230\,ms in the same minutes. The full comparison has not been rerun with it, so Table~\ref{tab:jobs} keeps the loss.
+The search of the Linux source was our clearest loss for most of the project. Each file got memory of its own, and the kernel cleared it page by page. The compiler now reads file after file into the same block when a loop keeps no text, which took the job from \val{led.14.before}\,ms and \val{led.memb}\,MB to \val{led.14.after}\,ms and \val{led.mema}\,MB when it was changed. It is level with ripgrep now, not ahead.
 
 \subsection{Many Processes at Once}
 \begin{figure}[t]
 \centering\input{figs/many}
-\caption{Left: processes that start together and ask different questions of one \emph{generated} 200\,MB JSON log, with sharing of fields off and on. Right: a different column of the 98\,MB CSV for each process, with an older compiler (\texttt{\val{swarm.compiler}}) and before kept fields; DuckDB's load is left out of its loaded line. Both axes are logarithmic.}
+\caption{Processes that start together and each ask something different, on 4 cores, until the last has answered. Left: a different column of the 98\,MB CSV; DuckDB's load is left out of its loaded line. Right: a different word in the Linux source. Both axes are logarithmic; compiler \texttt{\val{swarm.table.compiler}}.}
 \label{fig:many}
 \end{figure}
 
-If agents on one machine ask different things of the same file at the same time, the reads overlap. Sharing gains nothing for four processes (\val{share.4.with}\,ms against \val{share.4.alone}), and more as their number grows: \val{share.16.with} against \val{share.16.alone}\,ms for 16, and \val{share.64.with} against \val{share.64.alone}\,ms for 64 (\fig\ref{fig:many}, left). These are the best of three runs on generated data. On the CSV file with an earlier compiler, 64 processes finished in \val{swarm.sangam.64}\,s, before every tool that reads the raw file but well behind DuckDB on a loaded table, at \val{swarm.table.64}\,s.
+If agents on one machine ask different things of the same file at the same time, the reads overlap (\fig\ref{fig:many}). On the CSV file, 64 \sys{} processes finished in \val{swarm.table.sangam.64}\,s, against \val{swarm.table.loaded.64}\,s for DuckDB on a table loaded beforehand and \val{swarm.table.polars.64}\,s for the best other tool on the raw file. Nothing is shared at that size: \sys{} simply starts and reads faster. On the Linux source it finished 64 searches in \val{swarm.tree.sangam.64}\,s and ripgrep in \val{swarm.tree.rg.64}.
+
+Kept fields help processes that start together only when there are many of them. On a \emph{generated} JSON log of 200\,MB they gained nothing for four processes (\val{share.4.with}\,ms with sharing, \val{share.4.alone} without) and more for 16 (\val{share.16.with} and \val{share.16.alone}\,ms) and 64 (\val{share.64.with} and \val{share.64.alone}\,ms), best of three runs with an earlier compiler.
 
 \subsection{What Made It Faster, and What Didn't}
 \begin{figure}[t]
@@ -228,7 +253,7 @@ If agents on one machine ask different things of the same file at the same time,
 \label{fig:ledger}
 \end{figure}
 
-The repository holds a log of \val{led.tries} attempts, with \val{led.dropped} that were measured and thrown away (\fig\ref{fig:ledger}). The largest gains came from not doing work: searching for text before cutting lines, jumping over columns by counting bits, listing each directory once. The access log trailed Rust through several of these attempts. Its fields are now found by machine code made for the pattern, three of them in each 64-byte load, and it is level: \val{led.8.after}\,ms against \val{led.8.rival}. The numeric loops were written to exercise the vector code and are no reason to use \sys{}.
+The repository holds a log of \val{led.tries} attempts, with \val{led.dropped} that were measured and thrown away (\fig\ref{fig:ledger}). The largest gains came from not doing work: searching for text before cutting lines, jumping over columns by counting bits, listing each directory once. Not all rows of the log are in the figure. The access log trailed Rust through several of these attempts. Its fields are now found by machine code made for the pattern, three of them in each 64-byte load, and it is level: \val{led.8.after}\,ms against \val{led.8.rival}. The numeric loops were written to exercise the vector code and are no reason to use \sys{}.
 
 Vector and scalar code must agree on every bit and every error. Random programs check that: \val{fuzz.flows} ran without a difference before the vector code went in. The same treatment of the CSV reader found \val{fuzz.csvfound} differences in its first \val{fuzz.csv} files, all from one mistake with stray quotes.
 
@@ -245,69 +270,79 @@ A fast engine helps an agent only if the agent finishes sooner. We ran four roun
 
 \para{Round 3, up to 1.6\,GB: level} Nine tasks, all answers right on both sides, \val{ag3.sangam.sec}\,s and \val{ag3.python.sec}\,s. The final programs, timed alone, needed \val{ag3.sangam.alone}\,s in \sys{} and \val{ag3.python.alone}\,s in Python. Little of that difference reached the total. \sys{} was ahead where Python needs ten seconds or more, and behind on the source tree, where each Python agent answered all three tasks in one pass with one program.
 
-\para{Round 4, up to 7.2\,GB, with follow-up questions: \sys{} passes} Five questions in a row about each of two files, with DuckDB added. \sys{} had to have at least as many right answers as the better rival and the lowest median time. All three tools got \val{ag4.python.of} of \val{ag4.python.of}, and the medians were \val{ag4.sangam.sec}, \val{ag4.duckdb.sec} and \val{ag4.python.sec}\,s for \sys{}, DuckDB and Python (Table~\ref{tab:round4}). This was a compiler from before kept fields existed.
+\para{Round 4, 1.3 and 7.2\,GB, with follow-up questions: the mark is met, the evidence is thin} Five questions in a row about each of two files, with DuckDB added. \sys{} had to have at least as many right answers as the better rival and the lowest median time over all runs. All three tools got \val{ag4.sangam.right} of \val{ag4.python.of}, and the medians were \val{ag4.sangam.sec}, \val{ag4.duckdb.sec} and \val{ag4.python.sec}\,s for \sys{}, DuckDB and Python, so the mark was met. The two files tell different stories (Table~\ref{tab:round4}). On 7.2\,GB of JSON \sys{} took \val{ag4.sangam.H.all}\,s and DuckDB \val{ag4.duckdb.H.all}\,s: the ranges overlap, \sys{}'s mean is worse, and three runs can't show a difference. On the log \sys{} took \val{ag4.sangam.I.all}\,s, Python \val{ag4.python.I.all}\,s and DuckDB \val{ag4.duckdb.I.all}\,s. That gap is clear and it carries the pooled result, but the log is free text, which SQL isn't made for.
 
 \begin{table}[t]
-\caption{Round 4: six runs for each tool, five questions a run}
+\caption{Round 4: three runs for each tool and file}
 \label{tab:round4}
 \centering\footnotesize
 \begin{tabular}{@{}lrrr@{}}
 \toprule
  & \textbf{\sys} & DuckDB & Python \\
 \midrule
-Right answers, of \val{ag4.python.of} & \val{ag4.sangam.right} & \val{ag4.duckdb.right} & \val{ag4.python.right} \\
-Median seconds, all runs & \textbf{\val{ag4.sangam.sec}} & \val{ag4.duckdb.sec} & \val{ag4.python.sec} \\
-Mean seconds, all runs & \textbf{\val{ag4.sangam.mean}} & \val{ag4.duckdb.mean} & \val{ag4.python.mean} \\
+\emph{Package index, 7.2\,GB of JSON} \\
+\quad median seconds & \textbf{\val{ag4.sangam.H}} & \val{ag4.duckdb.H} & \val{ag4.python.H} \\
+\quad mean seconds & \val{ag4.sangam.H.mean} & \textbf{\val{ag4.duckdb.H.mean}} & \val{ag4.python.H.mean} \\
+\emph{Kernel log, 1.3\,GB of free text} \\
+\quad median seconds & \textbf{\val{ag4.sangam.I}} & \val{ag4.duckdb.I} & \val{ag4.python.I} \\
+\quad mean seconds & \textbf{\val{ag4.sangam.I.mean}} & \val{ag4.duckdb.I.mean} & \val{ag4.python.I.mean} \\
 \addlinespace[2pt]
-Package index, median & \textbf{\val{ag4.sangam.H}} & \val{ag4.duckdb.H} & \val{ag4.python.H} \\
-Package index, mean & \val{ag4.sangam.H.mean} & \textbf{\val{ag4.duckdb.H.mean}} & \val{ag4.python.H.mean} \\
-Kernel log, median & \textbf{\val{ag4.sangam.I}} & \val{ag4.duckdb.I} & \val{ag4.python.I} \\
-Kernel log, mean & \textbf{\val{ag4.sangam.I.mean}} & \val{ag4.duckdb.I.mean} & \val{ag4.python.I.mean} \\
-\addlinespace[2pt]
-Median seconds in programs & \val{ag4.sangam.inrun} & \val{ag4.duckdb.inrun} & \val{ag4.python.inrun} \\
-Program runs that failed & \val{ag4.sangam.failed} of \val{ag4.sangam.programs} & \val{ag4.duckdb.failed} of \val{ag4.duckdb.programs} & \val{ag4.python.failed} of \val{ag4.python.programs} \\
-Turns, mean & \val{ag4.sangam.turns} & \val{ag4.duckdb.turns} & \val{ag4.python.turns} \\
-Thousand tokens, mean & \val{ag4.sangam.tokens} & \val{ag4.duckdb.tokens} & \val{ag4.python.tokens} \\
+\emph{Both files} \\
+\quad right answers, of \val{ag4.python.of} & \val{ag4.sangam.right} & \val{ag4.duckdb.right} & \val{ag4.python.right} \\
+\quad median seconds & \textbf{\val{ag4.sangam.sec}} & \val{ag4.duckdb.sec} & \val{ag4.python.sec} \\
+\quad median seconds in programs & \val{ag4.sangam.inrun} & \val{ag4.duckdb.inrun} & \val{ag4.python.inrun} \\
+\quad program runs that failed & \val{ag4.sangam.failed} of \val{ag4.sangam.programs} & \val{ag4.duckdb.failed} of \val{ag4.duckdb.programs} & \val{ag4.python.failed} of \val{ag4.python.programs} \\
+\quad turns, mean & \val{ag4.sangam.turns} & \val{ag4.duckdb.turns} & \val{ag4.python.turns} \\
+\quad thousand tokens, mean & \val{ag4.sangam.tokens} & \val{ag4.duckdb.tokens} & \val{ag4.python.tokens} \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-The mark was met, and the sample is small. Several things speak against reading much into it.
+What else speaks against reading much into it:
 \begin{itemize}
-\item There are three runs for each tool and file. On the package index the ranges of \sys{} and DuckDB overlap, and by the \emph{mean} \sys{} is behind. One \sys{} run holds 120\,s of a command that the agent typed by itself and that waited for input until a time limit. It counts as it is.
-\item The kernel log is free text, a poor fit for SQL, and is half of the test. All \val{ag4.duckdb.failed} failed DuckDB runs were attempts to load it: 235 of its lines are not valid UTF-8.
+\item One \sys{} run on the JSON file holds 120\,s of a command that the agent typed by itself and that waited for input until a time limit. It counts as it is, and it decides the mean.
+\item The compiler was one from before kept fields existed, so the round doesn't test them.
+\item All \val{ag4.duckdb.failed} failed DuckDB runs were attempts to load the log: 235 of its lines are not valid UTF-8.
 \item The \sys{} agents had a guide written by us. The others had none, because the model knows both tools.
 \item Tokens don't improve. The guide costs about what the shorter programs save. A study of 600 runs found that the number of turns, not the size of tool output, goes with cost~\cite{kumar2026turncost}, and turns were level with Python.
 \end{itemize}
 
 \para{Program length} Since writing dominates a run, the language was shortened after round~3: types come from use, records need no declaration, a script needs no \code{main}. Eight tasks of that round took the agents \val{short.python} characters in Python and \val{short.agents} in \sys{}; rewritten by us in the shorter form they take \val{short.now}. We knew the language and the answers, so this shows only what is possible. Whether agents write programs this short is untested.
 
+\para{Round 5, planned} The next round removes the weak spots above: questions by an agent that had seen only the files, a guide of the same size for DuckDB, five runs for each tool and file, and a mark on the median and the mean, also for the structured files alone. The plan is in the repository; no run is in this draft.
+
 \section{What Broke}\label{sec:broke}
-Faults found by agents, by fuzzing and by the benchmarks were first committed as small failing programs, \val{proj.found} so far, and removed when fixed. A few say something beyond this project.
+Faults found by agents, by fuzzing and by the benchmarks were first committed as small failing programs, \val{proj.found} so far, and are removed when fixed; \val{proj.foundleft} are left. A few say something beyond this project.
+
+\para{A stored answer that was wrong} We had written that the name of a stored result covers everything that it depends on. Then the author had the repository reviewed by an agent that was told nothing about it and asked to doubt everything. It found four ways to a wrong stored answer, each with commands that show it (issues 2, 3, 4 and 8 of the repository). We repeated three; the fourth, the missing build, had been mended by then, and so had a fifth that the repository's history shows. Table~\ref{tab:names} places all five. None breaks the merge rule. All are in the step from the code and the bytes to what stands for them, which we had treated as an optimisation and given no argument for. The simplest case is a folder of 24 compressed logs: with four questions in a row, whole files went missing from the third answer on, others counted twice, and nothing was printed.
+
+Our tests had missed them because they mostly asked one program again, alone or many times at once. Each of these faults needs two different programs, two versions of a file or two builds. A script in the repository, \code{paper/check\_store.py}, tries all five cases on the present compiler and fills the last column of the table. At \texttt{\val{store.compiler}}, \val{store.open} of them gives a wrong answer. What is still missing is a test that asks random sequences of different programs about changing files and compares each answer with a fresh one.
 
 \para{Silent loss is the worst fault} A JSON line that was cut short could take the good line after it along, with no message. We now count records on 20{,}000 damaged lines against Python. In round~4, a pattern's \code{.}\ did not match a byte that isn't valid UTF-8, so 97 of 1.5 million authors went missing for two of three agents. They noticed. Someone else might not.
 
 \para{Keeping memory mapped or allocated for each file} A loop over a source tree kept the text of all files. Sixteen such searches at once ran out of memory. The compiler now knows when a loop keeps no text and reuses one block.
 
-\para{Our own measurements} The recorder in round~3 could give two overlapping calls the same number, which made one Python agent repeat its work; the run is kept and its 104\,s are too high. The first report of that round gave 1.2\,s for \sys{}'s programs alone, because its store answered part of the repeats. The right figure is \val{ag3.sangam.alone}\,s. All timings before the change of purpose used logs that we had generated, whose block of 60{,}000 records repeats. The main results now use real files.
+\para{Our own comparisons} Two of them favoured \sys{} until someone looked. In the 35 questions, every DuckDB that loaded a table wrote it to disk, which a session that stays open has no reason to do. An earlier draft of this paper therefore said that \sys{} was ahead at every point of every repeat. The same review tried the table in memory, and with it the lead at 35 questions is gone (issue 6). And in the search of the Linux source, \sys{} skipped 477 hidden files that the other tools read. All tools now search the same files, and earlier times for that job are not used here for a comparison.
+
+Smaller slips: the recorder in round~3 could give two overlapping calls the same number, which made one Python agent repeat its work; the run is kept and its 104\,s are too high. The first report of that round gave 1.2\,s for \sys{}'s programs alone, because its store answered part of the repeats. The right figure is \val{ag3.sangam.alone}\,s. All timings before the change of purpose used logs that we had generated, whose block of 60{,}000 records repeats. The main results now use real files.
 
 \section{Threats to Validity}\label{sec:threats}
 \textbf{Few agents, one model.} \val{ag2.runs}, \val{ag3.runs} and \val{ag4.runs} runs, all with one model of one family in one harness. The medians can show a large difference and not a small one, and other models may do worse in a language that they have not seen.
 
-\textbf{Both sides by the same people.} We wrote \sys{}, its rivals' programs, the questions and the tasks. The rivals' code is public and was strengthened during the work, but an expert in any one of those tools could probably do better.
+\textbf{Both sides by the same people.} We wrote \sys{}, its rivals' programs, the questions and the tasks. The rivals' code is public and was strengthened during the work, but an expert in any one of those tools could probably do better, as Section~\ref{sec:broke} shows for DuckDB.
 
-\textbf{Few files.} The main result rests on one JSON and one CSV file. The package index has short, regular records. Questions with joins, deep nesting or many distinct strings may look different.
+\textbf{Few files.} The main result rests on one JSON and one CSV file. The package index has short, regular records. The 35 questions are of one kind. Joins, distinct counts, percentiles, deep nesting or many distinct strings may look different.
 
 \textbf{Repeats.} The live agents ran three times for each tool and file, the timings of the speed log mostly once per version.
 
 \textbf{One machine.} A shared virtual machine with \val{bench.cores} cores and AVX-512, and files already in memory. We have not measured a cold disk, a machine with many cores, or another processor maker.
 
-\textbf{A moving target.} Results come from several commits of a compiler that changed by the hour. Each names its commit, but they don't describe one version.
+\textbf{A moving target.} Results come from several commits of a compiler that changed by the hour. Each names its commit, but they don't describe one version. The main timings are from before the stored answers of Section~\ref{sec:broke} were mended.
 
 \textbf{Published runs may not be typical.} The study in Section~\ref{sec:moved} leans on benchmark runs. Sessions of real people are thin: 14 pieces and one developer's 41 sessions.
 
 \section{Related Work}\label{sec:related}
-\para{Queries over raw files} Idreos et al.\ asked for systems where the user only points to the files~\cite{idreos2011files}, and showed partial loads driven by queries, including splitting a file by column as a side effect. NoDB~\cite{alagiannis2012nodb} put a map of field positions and a cache of parsed values into PostgreSQL and matched it without a load. RAW~\cite{karpathiotakis2014raw} generates access paths for each file format and query. ReCache~\cite{azim2017recache} decides what to cache from measured costs, over JSON and CSV. In all of them one engine holds the state. Invisible loading~\cite{abouzied2013invisible} is the closest to us: independent MapReduce jobs leave the columns that they parsed for later jobs. It leaves them in a database, with a coordinator that knows what is loaded. \sys{} has neither, and the name of a kept file is all that a later process needs. NoDB does not parse more than a query asks for; \sys{} does from the second question on, a bet that pays only if more questions come.
+\para{Queries over raw files} Idreos et al.\ asked for systems where the user only points to the files~\cite{idreos2011files}, and showed partial loads driven by queries, including splitting a file by column as a side effect. NoDB~\cite{alagiannis2012nodb} put a map of field positions and a cache of parsed values into PostgreSQL and matched it without a load. RAW~\cite{karpathiotakis2014raw} generates access paths for each file format and query. ReCache~\cite{azim2017recache} decides what to cache from measured costs, over JSON and CSV. In all of them one engine holds the state. Invisible loading~\cite{abouzied2013invisible} is the closest to us: independent MapReduce jobs leave the columns that they parsed for later jobs. It leaves them in a database, with a coordinator that knows what is loaded. \sys{} has neither, and a later process needs only the name of a kept file. NoDB does not parse more than a query asks for; \sys{} does from the second question on, a bet that pays only if more questions come.
 
 \para{Sharing between concurrent queries} QPipe~\cite{harizopoulos2005qpipe}, cooperative scans~\cite{zukowski2007cooperative}, SharedDB~\cite{giannikis2012shareddb} and GraftDB~\cite{kimura2026graftdb} let queries that run at the same time share scans or operators inside one engine. They can also share joins and hash tables, which \sys{} can't.
 
@@ -318,7 +353,9 @@ Faults found by agents, by fuzzing and by the benchmarks were first committed as
 \para{Agents as users of data systems} Liu et al.~\cite{liu2026overlords} describe the redundancy in agents' queries and propose systems built for them. AgentTax~\cite{marthen2026agenttax} measures agents on a shared cluster. Our contribution there is narrower: numbers on how little of a coding agent's wait lies in its own scripts, and a test of one tool with live agents.
 
 \section{Conclusion}
-A loop that may only merge is an old idea with one more use: it says exactly what a result depends on, so results and parsed fields can be left in files for programs that have never heard of each other. On two real files that was enough to stay ahead of a database, its load included, for 35 questions, and in a small live test it was enough for agents to finish sooner on files of a gigabyte and more. On small files it was not, and in ordinary coding work there is almost nothing for it to speed up. The next tests are a harder round with agents on the current compiler, a cold disk and more than four cores.
+A loop that may only merge is an old idea with one more use: it says exactly what a result depends on, so results and parsed fields can be left in files for programs that have never heard of each other. Saying it exactly is not the same as storing it safely. What stands for the code and the bytes needs an argument of its own, and where we gave none, it was wrong.
+
+On two real files this was enough to stay ahead of a database, its load included, for 20 questions of one kind, and to be about level with its fastest form at 35. After that the database wins. What remains is a first answer at once, with no session and no choice of columns. On small files agents were better off with Python, and in ordinary coding work there is almost nothing for \sys{} to speed up. The next tests are a harder round with agents, questions of other kinds, a cold disk and more than four cores.
 
 \section*{Repeating the Results}
 The repository, \url{https://github.com/AdarshJ173/sangam}, holds the compiler, all rivals' programs, raw timings, agent transcripts and this paper's source. It needs Linux on x86-64 and Rust; the comparisons need the rivals at the versions given above.
@@ -328,6 +365,7 @@ python3 bench/real/fetch.py          # data, checked
 python3 bench/followups.py           # 35 questions
 python3 bench/run.py --set real --reps 5 --save R.json
 python3 bench/swarm.py --save S.json # many at once
+python3 paper/check_store.py         # Table II, last column
 make -C paper      # every number, figure and this PDF
 \end{lstlisting}
 No measured number is typed into the text by hand, apart from a few that a cited page of the repository gives in words. \code{paper/build.py} reads the result files and stops if one no longer says what it expects. Results here are as of commit \texttt{\val{proj.head}}.
