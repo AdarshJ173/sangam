@@ -300,7 +300,7 @@ def agents():
                 H.append((z[: len(x)], z[len(x):]))
             hits += gap(H) >= seen - 1e-9
         return f"{hits / 20000:.2f}" if hits >= 100 else f"{hits / 20000:.3f}"
-    for k, a, b, files in (("duck.all", "sangam", "duckdb", "JKL"), ("duck.K", "sangam", "duckdb", "K"), ("duck.JK", "sangam", "duckdb", "JK"), ("py.JK", "sangam", "python", "JK"), ("py.all", "sangam", "python", "JKL")):
+    for k, a, b, files in (("duck.all", "sangam", "duckdb", "JKL"), ("duck.K", "sangam", "duckdb", "K"), ("duck.J", "sangam", "duckdb", "J"), ("duck.JK", "sangam", "duckdb", "JK"), ("py.JK", "sangam", "python", "JK"), ("py.all", "sangam", "python", "JKL")):
         put(f"p.{k}.med", chance(a, b, files, st.median)), put(f"p.{k}.mean", chance(a, b, files, st.mean))
     for t in three:
         x = out["5J", t] + out["5K", t]
