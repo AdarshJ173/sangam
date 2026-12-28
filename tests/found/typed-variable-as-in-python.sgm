@@ -1,0 +1,7 @@
+// From round 6: three of ten agents who were told "write Python" wrote `xs: [float] = []`. It needs `var` in front.
+// Expected: 1 and 2, or an error that says "write var xs: [float] = []". Got: expected the end of the statement, found `:`
+xs: [float] = []
+counts: {str: int} = {}
+xs.append(1.5)
+counts["a"] += 2
+print(len(xs), counts["a"])
