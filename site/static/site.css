@@ -105,7 +105,7 @@ html:not(.js) .labels { display: none } .js .labels i { opacity: 0; transition: 
 .ends b { display: block; font-weight: 600; font-size: 1.5rem; line-height: 1; color: var(--ink); margin-bottom: 3px }
 .ends .sangam b { color: var(--deep) }
 .ends .end::before { content: ""; position: absolute; left: -20px; top: 50%; width: 9px; height: 9px; margin-top: -4.5px; border-radius: 50%; background: var(--ochre); box-shadow: 0 0 0 2px var(--paper) }
-.ends .sangam::before { background: var(--water) } .ends .process::before { background: color-mix(in srgb, var(--ochre) 55%, var(--paper)) }
+.ends.plain .end::before { display: none } .ends .sangam::before { background: var(--water) } .ends .process::before { background: color-mix(in srgb, var(--ochre) 55%, var(--paper)) }
 .xaxis { display: flex; justify-content: space-between; margin: 8px clamp(0px, 19vw, 290px) 0 0; font-size: .9rem; color: var(--soft) }
 .ask { margin: 30px clamp(0px, 19vw, 290px) 0 0; display: grid; grid-template-columns: 5fr 7fr; gap: var(--gap); align-items: start }
 .ask label span { display: block; font-size: 1.05rem } .ask output { font-weight: 600 }

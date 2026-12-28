@@ -103,12 +103,14 @@ for (const fig of $$("[data-race]")) {
     $$(".end", ends).forEach((e) => {
       const k = e.dataset.k, i = on ? s.last : s.upto, y = Math.max(0, Math.min(99, (s.at(k, i) / 1000 / top) * 100));
       e.style.bottom = y + "%";
+      if (innerWidth > 860) e.style.left = `calc(${X(Math.min(i, x1))}% + 16px)`;
     });
   }
 
   function render(smooth) {
     const s = state();
     ends.innerHTML = s.tools.map((k) => `<span class="end ${k}" data-k="${k}"><b>${seconds(s.at(k, on ? s.last : s.upto))}</b> ${NAMES[k]}</span>`).join("");
+    ends.classList.toggle("plain", on);
     if (on) { // both lines end close together: keep the words apart
       const [a, b] = ["sangam", "open"].map((k) => $(`.${k}`, ends));
       a.style.marginBottom = "26px"; b.style.marginBottom = "-30px";
