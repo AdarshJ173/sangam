@@ -1,0 +1,12 @@
+// From round 2, run A-sangam-2: "if this is the first one for the key" is the natural next line.
+// Expected: true, since the merge on the line below would start from zero.
+// Got: error[R004]: the map has no key "x". The message could offer `m.has(key)`, which the agent used.
+struct A { n: int, first: str }
+fn main() {
+    var a: {str: A} = {}
+    for w in "x y x".words() {
+        if a[w].n == 0 { a[w].first = w }
+        a[w].n += 1
+    }
+    print(a)
+}
