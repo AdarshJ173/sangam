@@ -171,7 +171,7 @@ unsafe fn slice(o: &Ops, c: C, e: Ty, h: *const Arr, lo: usize, hi: usize) -> *m
     }
     r
 }
-pub unsafe extern "C" fn rt_map(c: C, _ty: Ty) -> *mut Map {
+pub unsafe extern "C" fn rt_map(c: C) -> *mut Map {
     new_map(&mut (*c).arena)
 }
 #[inline(always)]
@@ -180,31 +180,51 @@ unsafe fn map_shape(o: &Ops, ty: Ty) -> (Ty, Ty, usize, usize) {
     let kw = o.t.words(k);
     (k, v, kw, 1 + kw + o.t.words(v))
 }
-pub unsafe extern "C" fn rt_map_slot(c: C, ty: Ty, m: *mut Map, k0: i64, k1: i64) -> *mut u64 {
-    let o = ops(c);
-    let (k, v, kw, ew) = map_shape(&o, ty);
+/// `t` holds the map's type, a bit saying that new values are plain zeros, and the entry size.
+#[inline(always)]
+unsafe fn slot(c: C, t: i64, m: *mut Map, k0: i64, k1: i64, is: bool) -> *mut u64 {
+    let ew = (t >> 32) as usize;
+    let kw = 1 + is as usize;
     let copy = (*m).arena != &mut (*c).arena as *mut _;
-    let (p, new) = (*m).slot(k == STR, k0, k1, ew, copy);
+    let (p, new) = (*m).slot(is, k0, k1, ew, copy);
     (*c).flag = new as i64;
     let vp = p.add(1 + kw);
-    if new && !matches!(v, INT | FLOAT | BOOL) {
-        o.fresh(&*m, v, vp as *mut i64);
+    if new && t & 1 << 31 == 0 {
+        fresh(c, t as u32 & 0x7fff_ffff, m, vp);
     }
     vp
 }
-pub unsafe extern "C" fn rt_map_find(c: C, ty: Ty, m: *const Map, k0: i64, k1: i64) -> *mut u64 {
+#[cold]
+#[inline(never)]
+unsafe fn fresh(c: C, ty: Ty, m: *mut Map, vp: *mut u64) {
     let o = ops(c);
-    let (k, _, kw, ew) = map_shape(&o, ty);
-    let is = k == STR;
+    let T::Map(_, v) = o.t.get(ty) else { unreachable!() };
+    o.fresh(&*m, v, vp as *mut i64);
+}
+pub unsafe extern "C" fn rt_slot_str(c: C, t: i64, m: *mut Map, k0: i64, k1: i64) -> *mut u64 {
+    slot(c, t, m, k0, k1, true)
+}
+pub unsafe extern "C" fn rt_slot_int(c: C, t: i64, m: *mut Map, k0: i64) -> *mut u64 {
+    slot(c, t, m, k0, 0, false)
+}
+#[inline(always)]
+unsafe fn seek(t: i64, m: *const Map, k0: i64, k1: i64, is: bool) -> *mut u64 {
+    let ew = (t >> 32) as usize;
     match (*m).find(is, k0, k1, Map::hash(is, k0, k1), ew) {
-        Some(e) => (*m).entry(e, ew).add(1 + kw),
+        Some(e) => (*m).entry(e, ew).add(2 + is as usize),
         None => std::ptr::null_mut(),
     }
 }
-pub unsafe extern "C" fn rt_map_get(c: C, ty: Ty, m: *const Map, k0: i64, k1: i64) -> *mut u64 {
-    let p = rt_map_find(c, ty, m, k0, k1);
+pub unsafe extern "C" fn rt_find_str(_: C, t: i64, m: *const Map, k0: i64, k1: i64) -> *mut u64 {
+    seek(t, m, k0, k1, true)
+}
+pub unsafe extern "C" fn rt_find_int(_: C, t: i64, m: *const Map, k0: i64) -> *mut u64 {
+    seek(t, m, k0, 0, false)
+}
+pub unsafe extern "C" fn rt_map_get(c: C, t: i64, m: *const Map, k0: i64, k1: i64) -> *mut u64 {
+    let T::Map(k, _) = ops(c).t.get(t as u32 & 0x7fff_ffff) else { unreachable!() };
+    let p = seek(t, m, k0, k1, k == STR);
     if p.is_null() {
-        let T::Map(k, _) = ops(c).t.get(ty) else { unreachable!() };
         let t = if k == STR { format!("\"{}\"", text(k0 as *const u8, k1 as usize)) } else if k == BOOL { (k0 != 0).to_string() } else { k0.to_string() };
         (*c).trap(format!("the map has no key {}", t));
     }
@@ -595,26 +615,51 @@ pub unsafe extern "C" fn rt_builtin(c: C, b: i64, ty: Ty, a: *const i64, o: *mut
         _ => c.trap(format!("internal: {:?} isn't implemented", bi)),
     }
 }
+/// Compares the first and last byte of `n` at 32 places at a time, then checks the candidates.
 pub fn find(h: &[u8], n: &[u8]) -> i64 {
-    if n.is_empty() {
+    use std::arch::x86_64::*;
+    let (hl, nl) = (h.len(), n.len());
+    if nl == 0 {
         return 0;
     }
-    if h.len() < n.len() {
+    if hl < nl {
         return -1;
     }
-    let last = h.len() - n.len();
     let mut i = 0;
-    while i <= last {
-        match h[i..=last].iter().position(|b| *b == n[0]) {
-            None => return -1,
-            Some(k) => {
-                i += k;
-                if &h[i..i + n.len()] == n {
-                    return i as i64;
+    #[target_feature(enable = "avx2")]
+    unsafe fn wide(h: &[u8], n: &[u8], i: &mut usize) -> i64 {
+        let nl = n.len();
+        let (a, z) = (_mm256_set1_epi8(n[0] as i8), _mm256_set1_epi8(n[nl - 1] as i8));
+        while *i + nl + 31 <= h.len() {
+            let p = h.as_ptr().add(*i);
+            let x = _mm256_cmpeq_epi8(a, _mm256_loadu_si256(p as _));
+            let y = _mm256_cmpeq_epi8(z, _mm256_loadu_si256(p.add(nl - 1) as _));
+            let mut m = _mm256_movemask_epi8(_mm256_and_si256(x, y)) as u32;
+            while m != 0 {
+                let k = *i + m.trailing_zeros() as usize;
+                if &h[k..k + nl] == n {
+                    return k as i64;
                 }
-                i += 1;
+                m &= m - 1;
             }
+            *i += 32;
+        }
+        -1
+    }
+    if hl >= nl + 31 {
+        let r = unsafe { wide(h, n, &mut i) };
+        if r >= 0 {
+            return r;
         }
     }
+    while i + nl <= hl {
+        if h[i] == n[0] && &h[i..i + nl] == n {
+            return i as i64;
+        }
+        i += 1;
+    }
     -1
+}
+pub unsafe extern "C" fn rt_contains(_: C, a: *const u8, an: usize, b: *const u8, bn: usize) -> i64 {
+    (find(s(a, an), s(b, bn)) >= 0) as i64
 }

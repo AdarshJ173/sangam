@@ -69,7 +69,16 @@ pub unsafe fn hash_bytes(p: *const u8, n: usize) -> u64 {
 }
 #[inline(always)]
 pub unsafe fn str_eq(a: *const u8, an: usize, b: *const u8, bn: usize) -> bool {
-    an == bn && (a == b || std::slice::from_raw_parts(a, an) == std::slice::from_raw_parts(b, bn))
+    if an != bn {
+        return false;
+    }
+    if an <= 16 && (a as usize & 4095) <= 4080 && (b as usize & 4095) <= 4080 {
+        // Reading past a string is fine as long as the read stays in its page.
+        use std::arch::x86_64::*;
+        let m = _mm_movemask_epi8(_mm_cmpeq_epi8(_mm_loadu_si128(a as _), _mm_loadu_si128(b as _))) as u32;
+        return (!m & ((1u32 << an) - 1)) == 0;
+    }
+    a == b || std::slice::from_raw_parts(a, an) == std::slice::from_raw_parts(b, bn)
 }
 pub unsafe fn str_of<'a>(w: *const i64) -> &'a [u8] {
     let n = *w.add(1) as usize;

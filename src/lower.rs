@@ -93,6 +93,15 @@ pub struct Lower<'h> {
     /// Inside a flow's own function.
     in_flow: bool,
     sizes: &'h [usize],
+    /// Which functions might allocate.
+    allocs: &'h [bool],
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Look {
+    Slot = 0,
+    Get = 1,
+    Find = 2,
 }
 
 #[derive(Clone)]
@@ -377,7 +386,7 @@ fn escapes(h: &Hir, vars: &[Var], b: &[HS], inside: &mut Vec<VarId>) -> bool {
     e.get()
 }
 /// Might running this body allocate?
-fn allocates(b: &[HS]) -> bool {
+fn allocates(b: &[HS], fns: &[bool]) -> bool {
     let e = std::cell::Cell::new(false);
     deep(
         b,
@@ -387,7 +396,8 @@ fn allocates(b: &[HS]) -> bool {
             }
         },
         &mut |x| {
-            if matches!(x.k, HK::Interp(_) | HK::Array(_) | HK::Fill(..) | HK::Map(_) | HK::Slice(..) | HK::Call(..) | HK::Block(..))
+            if matches!(x.k, HK::Interp(_) | HK::Array(_) | HK::Fill(..) | HK::Map(_) | HK::Slice(..) | HK::Block(..))
+                || matches!(&x.k, HK::Call(f, _) if fns[*f as usize])
                 || matches!(&x.k, HK::Bin(BinOp::Add, a, _) if a.ty == STR)
                 || matches!(&x.k, HK::B(b, _) if !matches!(b, Bi::Len | Bi::Abs | Bi::Min | Bi::Max | Bi::Sqrt | Bi::Floor | Bi::Ceil | Bi::Round))
             {
@@ -402,10 +412,18 @@ pub fn program(h: &Hir, opt: &Options, src: &str) -> Unit {
     let mut u = Unit::default();
     u.traps.push(TrapInfo { span: Span::default(), kind: TrapKind::Rt });
     let sizes: Vec<usize> = h.fns.iter().map(|f| if f.test.is_some() { 9999 } else { size_block(&f.body) + f.params.len() }).collect();
+    let mut allocs = vec![false; h.fns.len()];
+    loop {
+        let next: Vec<bool> = h.fns.iter().map(|f| allocates(&f.body, &allocs)).collect();
+        if next == allocs {
+            break;
+        }
+        allocs = next;
+    }
     // Flow bodies become functions of their own, numbered after the program's functions.
     u.funcs = vec![Func::default(); h.fns.len()];
     for i in 0..h.fns.len() {
-        let mut l = Lower::new(h, &mut u, opt, &sizes);
+        let mut l = Lower::new(h, &mut u, opt, &sizes, &allocs);
         l.function(i, src);
         let f = l.f;
         u.funcs[i] = f;
@@ -417,10 +435,10 @@ pub fn program(h: &Hir, opt: &Options, src: &str) -> Unit {
 }
 
 impl<'h> Lower<'h> {
-    fn new(h: &'h Hir, u: &'h mut Unit, opt: &'h Options, sizes: &'h [usize]) -> Lower<'h> {
+    fn new(h: &'h Hir, u: &'h mut Unit, opt: &'h Options, sizes: &'h [usize], allocs: &'h [bool]) -> Lower<'h> {
         Lower {
             h, u, opt, f: Func::default(), cur: 0, dead: false, env: vec![], frames: vec![], gvn: HashMap::new(), log: vec![], epoch: [0; 6], epochs: 0, depth: 0,
-            loops: vec![], in_flow: false, sizes,
+            loops: vec![], in_flow: false, sizes, allocs,
         }
     }
     fn t(&self) -> &'h Types {
@@ -924,7 +942,7 @@ impl<'h> Lower<'h> {
         self.f.ret = self.ret_classes(i);
         let mut inside = f.params.clone();
         let muts = f.params.iter().any(|p| f.vars[*p as usize].mutable);
-        let reset = !muts && !self.t().has_heap(f.ret) && allocates(&f.body) && !escapes(self.h, &f.vars, &f.body, &mut inside) && f.test.is_none();
+        let reset = !muts && !self.t().has_heap(f.ret) && allocates(&f.body, self.allocs) && !escapes(self.h, &f.vars, &f.body, &mut inside) && f.test.is_none();
         let mark = if reset { Some(self.ctx_load(ctx::ARENA)) } else { None };
         let rb = self.new_block();
         let rps: Vec<V> = self.f.ret.clone().into_iter().map(|c| self.f.param(rb, c)).collect();
@@ -1150,7 +1168,7 @@ impl<'h> Lower<'h> {
     /// If nothing an iteration allocates can be reached after it, its memory is given back.
     fn loop_mark(&mut self, body: &[HS]) -> Option<V> {
         let fun = self.frames.last().unwrap().fun;
-        if allocates(body) && !escapes(self.h, &self.h.fns[fun].vars, body, &mut vec![]) {
+        if allocates(body, self.allocs) && !escapes(self.h, &self.h.fns[fun].vars, body, &mut vec![]) {
             Some(self.ctx_load(ctx::ARENA))
         } else {
             None
@@ -1308,7 +1326,7 @@ impl<'h> Lower<'h> {
         });
 
         // The body, as a function of (env, lo, hi, acc) or (env, scanner, -, acc).
-        let mut l = Lower::new(self.h, self.u, self.opt, self.sizes);
+        let mut l = Lower::new(self.h, self.u, self.opt, self.sizes, self.allocs);
         l.in_flow = true;
         l.f.name = format!("{} flow {}", self.f.name, id);
         l.frame(fun, None);
@@ -1326,7 +1344,7 @@ impl<'h> Lower<'h> {
             let w: Vec<V> = kinds(l.t(), vars[*a as usize].ty).into_iter().map(|(cl, _)| { o += 8; l.load(Mem::Own, cl, ps[3], o - 8) }).collect();
             l.set(*a, &w);
         }
-        let mark = if allocates(&f.body) || is_src { Some(l.ctx_load(ctx::ARENA)) } else { None };
+        let mark = if allocates(&f.body, l.allocs) || is_src { Some(l.ctx_load(ctx::ARENA)) } else { None };
         match &f.it {
             It::Range(v, ..) => l.range(&f.body, ps[1], ps[2], &[], |s, i| {
                 s.set(*v, &[i]);
@@ -1444,13 +1462,50 @@ impl<'h> Lower<'h> {
             HK::MapGet(a, k) => {
                 let h = self.expr(a)[0];
                 let k = self.key(k);
-                let t = self.int(a.ty as i64);
-                let p = self.rt(rf::rt_map_get as usize, &[t, h, k.0, k.1], Some(e.span));
-                self.bump(Mem::Any);
+                let p = self.entry(Look::Get, a.ty, h, k, Some(e.span));
                 Loc::Mem { base: p, idx: NONE, scale: 0, off: 0, any: true, byte: false }
             }
             _ => Loc::Words(self.expr(e)),
         }
+    }
+    /// Pointer to the value stored under a key: made if missing (`Slot`), null if missing (`Find`)
+    /// or a trap if missing (`Get`). The same key looked up twice in a row costs one lookup.
+    fn entry(&mut self, how: Look, ty: Ty, h: V, k: (V, V), sp: Option<Span>) -> V {
+        let T::Map(kt, vt) = self.t().get(ty) else { unreachable!() };
+        let id = |l: Look, e: u32| (Op::CallRt(false), h, k.0, k.1, (ty as i64) << 2 | l as i64, e);
+        for l in [Look::Slot, Look::Get, Look::Find] {
+            if l as i64 <= how as i64 {
+                if let Some(v) = self.gvn.get(&id(l, self.epoch[Mem::Hdr as usize])) {
+                    let v = *v;
+                    if how == Look::Slot {
+                        let z = self.int(0);
+                        self.ctx_store(ctx::FLAG, z);
+                    }
+                    return v;
+                }
+            }
+        }
+        let ew = 1 + self.t().words(kt) + self.t().words(vt);
+        let simple = matches!(vt, INT | FLOAT | BOOL);
+        let t = self.int(ty as i64 | (ew as i64) << 32 | (simple as i64) << 31);
+        let f = match (how, kt == STR) {
+            (Look::Slot, true) => rf::rt_slot_str as usize,
+            (Look::Slot, _) => rf::rt_slot_int as usize,
+            (Look::Find, true) => rf::rt_find_str as usize,
+            (Look::Find, _) => rf::rt_find_int as usize,
+            (Look::Get, _) => rf::rt_map_get as usize,
+        };
+        let p = if kt == STR || how == Look::Get { self.rt(f, &[t, h, k.0, k.1], sp) } else { self.rt(f, &[t, h, k.0], sp) };
+        if how == Look::Slot {
+            // A new entry may move the others.
+            self.bump_all(&[true, false, false, false, true, false]);
+        }
+        if !self.dead {
+            let key = id(how, self.epoch[Mem::Hdr as usize]);
+            self.gvn.insert(key, p);
+            self.log.push(key);
+        }
+        p
     }
     fn key(&mut self, k: &HExpr) -> (V, V) {
         let w = self.expr(k);
@@ -1481,9 +1536,7 @@ impl<'h> Lower<'h> {
                     let h = self.load_loc(&l, ty)[0];
                     let k = self.key(k);
                     let T::Map(_, vt) = self.t().get(ty) else { unreachable!() };
-                    let t = self.int(ty as i64);
-                    let b = self.rt(rf::rt_map_slot as usize, &[t, h, k.0, k.1], None);
-                    self.bump_all(&[true, false, false, false, true, false]);
+                    let b = self.entry(Look::Slot, ty, h, k, None);
                     l = Loc::Mem { base: b, idx: NONE, scale: 0, off: 0, any: true, byte: false };
                     ty = vt;
                     new = Some(self.ctx_load(ctx::FLAG));
@@ -1715,13 +1768,12 @@ impl<'h> Lower<'h> {
                 vec![self.rt(rf::rt_fill as usize, &[t, a, n], Some(e.span))]
             }
             HK::Map(v) => {
-                let t = self.int(e.ty as i64);
-                let h = self.rt(rf::rt_map as usize, &[t], None);
+                let h = self.rt(rf::rt_map as usize, &[], None);
                 let T::Map(_, vt) = self.t().get(e.ty) else { unreachable!() };
                 for (k, x) in v {
                     let k = self.key(k);
                     let w = self.owned(x);
-                    let b = self.rt(rf::rt_map_slot as usize, &[t, h, k.0, k.1], None);
+                    let b = self.entry(Look::Slot, e.ty, h, k, None);
                     self.store_loc(&Loc::Mem { base: b, idx: NONE, scale: 0, off: 0, any: true, byte: false }, vt, &w);
                 }
                 vec![h]
@@ -1870,7 +1922,7 @@ impl<'h> Lower<'h> {
         let rets = self.ret_classes(id as usize);
         let nret = self.t().words(f.ret);
         let recursive = self.frames.iter().any(|x| x.fun == id as usize);
-        let out = if self.opt.inline && self.sizes[id as usize] <= 60 && self.frames.len() < 5 && !recursive && !has_heap_locals(self.h, f) {
+        let out = if self.opt.inline && self.sizes[id as usize] <= 60 && self.frames.len() < 5 && !recursive && !has_heap_locals(self.h, f, self.allocs) {
             let j = self.new_block();
             let ps: Vec<V> = rets.iter().map(|c| self.f.param(j, *c)).collect();
             let keep = self.env.len();
@@ -2066,24 +2118,25 @@ impl<'h> Lower<'h> {
                 let p = self.rt(rf::rt_sink_str as usize, &[], None);
                 vec![p, self.ctx_load(ctx::RET)]
             }
+            Bi::StrContains => {
+                let (a, b) = (self.expr(&v[0]), self.expr(&v[1]));
+                vec![self.rt(rf::rt_contains as usize, &[a[0], a[1], b[0], b[1]], None)]
+            }
             Bi::MapHas => {
                 let h = self.expr(&v[0])[0];
                 let k = self.key(&v[1]);
-                let t = self.int(v[0].ty as i64);
-                let p = self.rt(rf::rt_map_find as usize, &[t, h, k.0, k.1], None);
+                let p = self.entry(Look::Find, v[0].ty, h, k, None);
                 let z = self.int(0);
                 vec![self.bin(Op::ICmp(CC::Ne), p, z)]
             }
             Bi::MapGetOr => {
                 let h = self.expr(&v[0])[0];
                 let k = self.key(&v[1]);
-                let t = self.int(v[0].ty as i64);
                 let d = self.expr(&v[2]);
-                let p = self.rt(rf::rt_map_find as usize, &[t, h, k.0, k.1], None);
+                let p = self.entry(Look::Find, v[0].ty, h, k, None);
                 let cls: Vec<Cl> = kinds(self.t(), e.ty).iter().map(|k| k.0).collect();
                 let ty = e.ty;
                 self.branch(p, &cls, |s| {
-                    s.bump(Mem::Any);
                     s.load_loc(&Loc::Mem { base: p, idx: NONE, scale: 0, off: 0, any: true, byte: false }, ty)
                 }, |_| d)
             }
@@ -2115,6 +2168,6 @@ impl<'h> Lower<'h> {
 }
 
 /// Inlined functions skip the memory reset at return, so only simple ones are inlined.
-fn has_heap_locals(_h: &Hir, f: &HFn) -> bool {
-    allocates(&f.body)
+fn has_heap_locals(_h: &Hir, f: &HFn, al: &[bool]) -> bool {
+    allocates(&f.body, al)
 }
