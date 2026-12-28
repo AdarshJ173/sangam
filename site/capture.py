@@ -34,7 +34,7 @@ for name, v in by.sorted(by: -it.yanked, key).first(5) {
 
 def run(program, where, *options):
     p = subprocess.run([S, *options, "run", "-"], input=program, capture_output=True, text=True, cwd=where)
-    clean = lambda t: t.replace("<stdin>", "program").rstrip()
+    clean = lambda t: t.replace("--> -:", "--> program:").rstrip()
     return p.returncode, clean(p.stdout), clean(p.stderr)
 
 

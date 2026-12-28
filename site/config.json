@@ -1,0 +1,10 @@
+{
+  "site": "https://adarshj173.github.io/sangam/",
+  "base": "/sangam/",
+  "repository": "https://github.com/AdarshJ173/sangam",
+  "repository_is_public": true,
+  "author": "A. Adarsh Jagannath",
+  "author_page": "https://github.com/AdarshJ173",
+  "description": "A small language for asking questions about big raw files: JSON, CSV, logs and source trees. Made for coding agents and the people who work with them.",
+  "pages": ["index", "how-it-works", "benchmarks", "language", "story", "questions", "404"]
+}
