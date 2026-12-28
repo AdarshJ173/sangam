@@ -12,9 +12,9 @@ Four things are timed apart, on copies of the programs:
   load     reading the data into a database first, for the one tool that works on such a copy
 
 There are two edits, one in the part that reads the data and one in the part that prints. Sangam may reuse
-saved results in the second, and in `again`, a second run of the same program. After the first edit of the
-reading part it may also reuse fields that earlier programs left on disk; `kept_mb` is what it left there in
-all. No other tool here saves anything between runs, except the database that `load` makes.
+saved results in the second, and in `again`, a second run of the same program. Before each edit its store is
+emptied and the original runs once. `series` is the original and five edits of the reading part one after
+another, where it may also reuse fields that earlier programs left on disk; `kept_mb` is what they left there. No other tool here saves anything between runs, except the database that `load` makes.
 For each we keep every sample: wall time, CPU time of all processes, and peak memory of the largest one.
 """
 import argparse, hashlib, json, os, platform, random, re, shutil, signal, statistics, subprocess, sys, tempfile, threading, time
@@ -238,6 +238,11 @@ def bench(job, args, a, only):
             for t in order:
                 if i >= 1 and slow(t) or not rows[t.name]["run"] or "failed" in rows[t.name]["run"][0]:
                     continue
+                if t.name == "sangam":
+                    # As it stands for someone who has run the program once and then edits it.
+                    shutil.rmtree(t.cache, ignore_errors=True)
+                    t.write(t.text)
+                    execute(t.run + given[t.name], a.limit, t.env)
                 t.write(edited(job, kind, i, t.text, t.src))
                 b = build(t, "rebuild")
                 r, out = execute(t.run + given[t.name], a.limit, t.env)
@@ -245,6 +250,14 @@ def bench(job, args, a, only):
                     note(t, f"{kind} {i}", out)
                 rows[t.name][kind].append({k: round(r[k] + (b[k] if b else 0), 6) if k != "mb" else r[k] for k in ("s", "cpu", "mb")} | ({"failed": r["failed"]} if "failed" in r else {}))
     for t in ts:
+        if t.name == "sangam" and "failed" not in rows[t.name]["run"][0]:
+            # A series of edits, one after another, with what each leaves behind for the next.
+            shutil.rmtree(t.cache, ignore_errors=True)
+            kind = next(iter(EDITS[job]))
+            for i in [None, *range(len(EDITS[job][kind][0]))]:
+                t.write(t.text if i is None else edited(job, kind, i, t.text, t.src))
+                r, _ = execute(t.run + given[t.name], a.limit, t.env)
+                rows[t.name].setdefault("series", []).append(r)
         if t.name == "sangam" and os.path.isdir(t.cache):
             info["kept_mb"] = round(sum(os.path.getsize(os.path.join(d, f)) for d, _, fs in os.walk(t.cache) for f in fs) / 1e6, 1)
     after = used()

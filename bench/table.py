@@ -48,10 +48,10 @@ def job_table(job, j):
         out.append(f"| {name} | {ms(r.get('loop', []))} | {ms(r.get('report', []))} | {ms(r['run'], True)} | {ms(r.get('cold', []))} | {ms(r.get('rebuild', []))} | {med('cpu'):.2f} | {'≤ ' if med('mb') <= FLOOR else ''}{med('mb'):,.0f} |")
     again = j["rows"].get("sangam", {}).get("again")
     if again and ok(again):
-        kept = f" All its runs left {j['kept_mb']:,} MB on disk for later ones." if j.get("kept_mb") else ""
-        first = ok(j["rows"]["sangam"].get("loop", []))
-        steps = f" Its {len(first)} edits of the reading part, in order: {', '.join(ms([x]) for x in first)} ms." if len(first) > 1 else ""
-        out += ["", f"Sangam, run again unchanged: {ms(again, True)} ms.{steps}{kept}"]
+        kept = f" They left {j['kept_mb']:,} MB on disk." if j.get("kept_mb") else ""
+        series = ok(j["rows"]["sangam"].get("series", []))
+        steps = f" The program and then five edits of its reading part, one after another: {', '.join(ms([x]) for x in series)} ms.{kept}" if series else ""
+        out += ["", f"Sangam, run again unchanged: {ms(again, True)} ms.{steps}"]
     if load := ok(j["rows"].get("ducktab", {}).get("load", [])):
         out += ["", f"Loading the file into DuckDB first took {ms(load)} ms and {statistics.median(x['cpu'] for x in load):.1f} CPU s, and the database is {load[0]['stored_mb']:,} MB. The row above leaves that out."]
     return out + [""]
