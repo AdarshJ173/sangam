@@ -94,7 +94,26 @@ fn main(log: str) reads log {
 }
 ```
 
-## Lines with numbers, and parsing by hand
+## Search a source tree
+
+<!-- examples/search_source.sgm -->
+```rust
+// Search a whole tree. `files(pattern)` lists files in name order; `**` goes into directories, `*` stays in one.
+fn main(dir: str, word: str) reads dir {
+    var hits: {str: int} = {}
+    for path in files(dir + "/**/*.py") {
+        for i, line in lines(path) {              // `i` starts at 0 in each file
+            if line.contains(word) {
+                hits[path] += 1
+                print("{path}:{i + 1}: {line.trim().first(60)}")
+            }
+        }
+    }
+    for p, n in hits { print("{n:>5}  {p}") }     // width 5, to the right; `{p:<30}` pads on the right
+}
+```
+
+## Parse text by hand
 
 <!-- examples/parse_text.sgm -->
 ```rust
@@ -189,28 +208,38 @@ test "helpers" {
 `flow` runs its body on all cores. Inside it, a variable from outside can only be **merged into**: `+=`,
 `-=`, `max=`, `min=`, `|=`, `&=`, `.push(x)`, the same through `m[key]`, `m[key].field` or `xs[i]`, and
 `out[i] = x` where `i` is the loop's own index. It can't read that variable, `print`, or `break`, and it
-has no line numbers. When a step needs an earlier one, use `for`.
+has no line numbers. When a step needs an earlier one, use `for`. Every loop above works with either word.
 
 ## Everything built in
 
 - Types: `int` (64-bit), `float`, `bool`, `str`, `[T]`, `{K: V}`, `struct`. No null, tuples, sets,
-  closures, classes, imports, regular expressions or dates.
-- `let` is fixed, `var` can change. An empty literal needs its type: `var xs: [int] = []`.
+  closures, classes, `match`, imports, regular expressions or dates: write a small function instead.
+- `let` is fixed, `var` can change. An empty literal needs its type: `var xs: [int] = []`. One statement a
+  line, or `;` between them.
 - `int` and `float` never mix: `float(n) / 2.0`. `int / int` drops the fraction. `int(x)`, `float(x)` and
   `str(x)` convert.
-- Strings use double quotes. `"{expr}"` inserts a value, `"{x:.2}"` gives two decimals, `"\{"` is a brace.
+- `&& || !` or `and or not`. Strings compare by bytes with `<` and `==`.
+- Strings use double quotes. `"{expr}"` inserts a value, `"{x:.2}"` gives two decimals, `"{n:>6}"` and
+  `"{s:<20}"` pad, `"\{"` is a plain brace.
 - `if`, `else if`, `else`, also as a value: `let t = if a > b { "x" } else { "y" }`. `for`, `while`,
   `loop`, `break`, `continue`. Ranges `0..n` and `1..=n`. Comprehensions `[f(x) for x in xs if c]`.
 - str: `len contains starts_with ends_with find split lines words trim lower upper replace repeat byte
-  int float int_or float_or`, pieces `s[2..5]`. `find` gives -1 when absent. Positions are bytes.
+  first(n) last(n) int float int_or float_or`, pieces `s[2..5]`. `find` gives -1 when absent. Positions are
+  bytes; `s.byte(i)` is a number (`"a"` is 97) and `s[i..i + 1]` is one character. A piece outside the
+  string stops the program.
 - array: `len push pop first(n) last(n) contains index_of join sum max min sort sorted reverse clear
   remove(i)`, pieces `xs[1..]`. Sort by keys with `it`: `xs.sort(by: -it.n, it.name)`. `x in xs` works.
 - map: `len has get(key, default) keys values remove clear`, `for k, v in m`, `m[k] += 1`. Reading a
   missing `m[k]` stops the program. Maps keep insertion order.
 - Files: `lines(path)`, `json(path, Struct)`, `csv(path, Struct)`, `scan(path, "pattern")`, `read(path)`,
-  `write(path, text)`, `append(path, text)`. A path may hold `*` within one directory. `-` is standard
-  input. Loop over the first four; `[r.x for r in json(path, R)]` makes an array.
-- `main` names what it touches: `reads log`, `reads dir + "/*"`, `reads "a.txt", "b.txt"`, `writes out`.
+  `files(pattern)`, `write(path, text)`, `append(path, text)`. Loop over the first four;
+  `[r.x for r in json(path, R)]` makes an array. A path may hold `*` and `**`, and `-` is standard input.
+- `json` takes one object per line. A field may be a struct or an array, not a map. For JSON spread over
+  lines, or with keys you can't name, go through `lines(path)` and cut at the quotes: `line.split("\"")`.
+- `csv`: an empty cell needs a default, as in `age: float = -1.0`. A column name's spaces and signs become
+  `_` in the field: `order id` is `order_id`.
+- `main` names what it touches: `reads log`, `reads dir`, `reads "a.txt", "b.txt"`, `writes out`. Only
+  `main` does. Its parameters are `int`, `float`, `bool` or `str`.
 - Functions: `print eprint len abs min max sqrt floor ceil round exp ln log2 log10 sin cos tan atan2 pow
   hash to_json fail`. `print(a, b)` puts a space between values.
 - `struct P { x: int, y: float = 0.0 }`, made with `P { x: 1 }`. Assigning or passing copies. A
