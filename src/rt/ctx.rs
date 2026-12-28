@@ -150,8 +150,15 @@ impl Ctx {
     pub fn flush(&mut self) {
         use std::io::Write;
         if !self.out.is_empty() {
-            let _ = std::io::stdout().write_all(&self.out);
-            let _ = std::io::stdout().flush();
+            let mut o = std::io::stdout().lock();
+            match o.write_all(&self.out).and_then(|_| o.flush()) {
+                // A reader that has seen enough, as `head` does, isn't an error.
+                Err(e) if e.kind() != std::io::ErrorKind::BrokenPipe => {
+                    eprintln!("can't write the output: {}", super::io_text(&e));
+                    std::process::exit(1);
+                }
+                _ => {}
+            }
             self.out.clear();
         }
     }
