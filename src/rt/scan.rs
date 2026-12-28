@@ -125,6 +125,8 @@ pub struct Scanner {
     /// CSV: what separates columns, and whether the file goes on after `end`.
     sep: u8,
     pub more: bool,
+    /// JSON: how far memory has been fetched ahead, less what `ahead` adds.
+    far: *const u8,
     /// Files still to read, last first, when used by a plain `for`.
     todo: Vec<Map>,
     /// A file that only this reader uses, with its path, and the buffer it is in unless it is mapped.
@@ -178,7 +180,7 @@ impl Scanner {
     pub fn new(plan: &'static Plan, words: usize, rec: Ty) -> Scanner {
         let mut buf = vec![0i64; words.max(2) + 8];
         let sch: &'static [Schema] = match plan { Plan::Json(s, _) => s, _ => &[] };
-        Scanner { out: buf.as_mut_ptr(), at: -1, buf, plan, p: std::ptr::null(), end: std::ptr::null(), todo: vec![], own: None, path: (std::ptr::null(), 0), frame: 0, kept: None, doc: false, sep: b',', more: false, json: Parser::new(sch), empty: 0, cols: vec![], want: vec![], want_id: vec![], absent: 0, rest: 0, ix: Index::none(), skipped: 0, first_skipped: std::ptr::null(), rec }
+        Scanner { out: buf.as_mut_ptr(), at: -1, buf, plan, p: std::ptr::null(), end: std::ptr::null(), todo: vec![], own: None, path: (std::ptr::null(), 0), frame: 0, kept: None, doc: false, sep: b',', more: false, far: std::ptr::null(), json: Parser::new(sch), empty: 0, cols: vec![], want: vec![], want_id: vec![], absent: 0, rest: 0, ix: Index::none(), skipped: 0, first_skipped: std::ptr::null(), rec }
     }
     pub fn files(&mut self, mut m: Vec<Map>) {
         m.reverse();
@@ -278,6 +280,13 @@ impl Scanner {
                 match self.plan {
                     Plan::Json(_, skip) => {
                         let start = self.p;
+                        if self.far < start || self.far > start.wrapping_add(1 << 13) {
+                            self.far = start;
+                        }
+                        while self.far < start.wrapping_add(2048) {
+                            ahead(self.far);
+                            self.far = self.far.wrapping_add(64);
+                        }
                         let r = match self.json.object(0, start, self.end, self.out, a) {
                             Ok(q) if self.doc => {
                                 self.p = q;
@@ -637,6 +646,7 @@ impl Index {
     #[inline(always)]
     unsafe fn block<const L: u8>(&mut self, p: *const u8) -> bool {
         self.base = p;
+        ahead(p);
         let [c, n, q] = which::<L, 3>(p, [self.sep, b'\n', b'"']);
         if q | self.inside | self.closed == 0 {
             self.commas = c;

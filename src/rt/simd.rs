@@ -32,6 +32,13 @@ pub fn level() -> u8 {
     })
 }
 
+/// Fetches the cache line some way after `p`. The processor does that by itself, but too late for
+/// loops that need only some nanoseconds for a line.
+#[inline(always)]
+pub fn ahead(p: *const u8) {
+    unsafe { _mm_prefetch::<_MM_HINT_T0>(p.wrapping_add(2048) as _) }
+}
+
 /// For each byte of `c`, where it stands in the 64 bytes at `p`. `L` is a `level()`.
 #[inline(always)]
 pub unsafe fn which<const L: u8, const N: usize>(p: *const u8, c: [u8; N]) -> [u64; N] {
