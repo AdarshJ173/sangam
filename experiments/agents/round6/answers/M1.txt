@@ -1,0 +1,15 @@
+FRA|Germany|239|93|Lufthansa|34.4
+CDG|France|237|105|Air France|31.3
+AMS|Netherlands|232|79|KLM Royal Dutch Airlines|30.5
+IST|Turkey|227|91|Turkish Airlines|60.9
+ATL|United States|217|43|Delta Air Lines|23.0
+ORD|United States|206|36|United Airlines|28.9
+PEK|China|206|52|Air China|26.9
+MUC|Germany|191|61|Lufthansa|35.1
+DME|Russia|189|49|S7 Airlines|24.4
+DXB|United Arab Emirates|188|86|Emirates|33.7
+DFW|United States|187|28|American Airlines|39.0
+LHR|United Kingdom|171|77|British Airways|24.7
+DEN|United States|169|8|United Airlines|38.2
+IAH|United States|169|34|United Airlines|66.7
+LGW|United Kingdom|165|63|easyJet|28.4

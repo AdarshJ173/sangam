@@ -1,0 +1,14 @@
+English|59|22|43464858|Canada
+French|31|11|20409534|Canada
+Arabic|24|14|14579966|Algeria
+Spanish|21|15|12022370|Argentina
+Portuguese|9|6|10740194|Brazil
+Russian|8|1|21395893|Russia
+German|5|2|1216003|Namibia
+Swahili|4|0|4111862|DR Congo
+Tswana|4|0|3019409|South Africa
+Guaraní|3|0|4285733|Argentina
+Tamil|3|0|3353910|India
+Italian|3|2|342681|Italy
+Malay|3|1|337278|Malaysia
+Dutch|3|2|236198|Suriname
