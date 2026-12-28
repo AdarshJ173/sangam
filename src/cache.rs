@@ -1,9 +1,489 @@
-//! Keys and storage for results that outlive a run.
+//! Results that outlive a run.
+//!
+//! A flow's result depends on its code, the values it reads from outside, and its input. The three
+//! hashes together name a file under the cache directory. For file input the result so far is stored
+//! twice: after the last chunk, and after the last chunk that ends on the fixed grid, so that a file
+//! that has only grown continues from there. See `docs/CACHE.md`.
 
 use crate::diag::Span;
 use crate::hir::*;
+use crate::lex::{lex, Tok};
+use crate::rt::arena::Arena;
+use crate::rt::value::*;
+use std::collections::HashSet;
+use std::path::PathBuf;
 
-pub fn code_hash(_h: &Hir, _f: &Flow, sp: Span, src: &str) -> u64 {
-    let b = src.get(sp.lo as usize..sp.hi as usize).unwrap_or("").as_bytes();
-    unsafe { crate::rt::value::hash_bytes(b.as_ptr(), b.len()) }
+/// Flows quicker than this aren't worth a file.
+pub const WORTH: std::time::Duration = std::time::Duration::from_millis(15);
+/// Bigger results aren't stored.
+const MAX_STATE: usize = 64 << 20;
+/// Oldest files go once the directory is larger than this.
+const MAX_TOTAL: u64 = 1 << 30;
+
+/// 128 bits, two independently mixed halves.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct Hash(pub u64, pub u64);
+impl Hash {
+    pub fn word(self, w: u64) -> Hash {
+        Hash(mix(self.0 ^ w, 0xa0761d6478bd642f), mix(self.1.rotate_left(23) ^ w, 0x8ebc6af09c88c6e3).wrapping_add(w))
+    }
+    pub fn bytes(self, b: &[u8]) -> Hash {
+        let h = digest(b);
+        self.word(b.len() as u64).word(h.0).word(h.1)
+    }
+    pub fn hex(self) -> String {
+        format!("{:016x}{:016x}", self.0, self.1)
+    }
+}
+
+/// Hash of a block of bytes, 64 at a time.
+pub fn digest(b: &[u8]) -> Hash {
+    #[target_feature(enable = "avx2")]
+    unsafe fn go(b: &[u8]) -> Hash {
+        use std::arch::x86_64::*;
+        let k = _mm256_set_epi64x(0x1f67b3b7a4a44072u64 as i64, 0x78e5c0cc4ee679cbu64 as i64, 0x2172ffcc7dd05a82u64 as i64, 0x8e2443f7744608b8u64 as i64);
+        let k2 = _mm256_set_epi64x(0x4c263a81e69035e0u64 as i64, 0xcb00c391bb52283cu64 as i64, 0xa32e531b8b65d088u64 as i64, 0x4ef90da297486471u64 as i64);
+        let (mut x, mut y) = (k2, k);
+        let step = |s: __m256i, d: __m256i, k: __m256i| {
+            // Multiply the halves of each word, and add the neighbour word so that a zero can't hide it.
+            let t = _mm256_xor_si256(d, k);
+            let m = _mm256_mul_epu32(t, _mm256_srli_epi64(t, 32));
+            let r = _mm256_add_epi64(_mm256_add_epi64(s, m), _mm256_shuffle_epi32(d, 0x4e));
+            _mm256_xor_si256(r, _mm256_srli_epi64(r, 47))
+        };
+        let mut i = 0;
+        let n = b.len();
+        let p = b.as_ptr();
+        let mut round = 0u64;
+        while i + 64 <= n {
+            // The keys change with the position, so equal blocks can't trade places unnoticed.
+            let r = _mm256_set1_epi64x(mix(round, 0x9e3779b97f4a7c15) as i64);
+            let end = (i + 4096).min(n);
+            let (ka, kb) = (_mm256_xor_si256(k, r), _mm256_add_epi64(k2, r));
+            while i + 64 <= end {
+                x = step(_mm256_add_epi64(_mm256_slli_epi64(x, 5), _mm256_srli_epi64(x, 59)), _mm256_loadu_si256(p.add(i) as _), ka);
+                y = step(_mm256_add_epi64(_mm256_slli_epi64(y, 5), _mm256_srli_epi64(y, 59)), _mm256_loadu_si256(p.add(i + 32) as _), kb);
+                i += 64;
+            }
+            round += 1;
+        }
+        let mut w = [0u64; 8];
+        _mm256_storeu_si256(w.as_mut_ptr() as _, x);
+        _mm256_storeu_si256(w.as_mut_ptr().add(4) as _, y);
+        let mut h = Hash(n as u64, !(n as u64));
+        for v in w {
+            h = h.word(v);
+        }
+        let mut c = [0u8; 8];
+        for t in b[i..].chunks(8) {
+            c = [0; 8];
+            c[..t.len()].copy_from_slice(t);
+            h = h.word(u64::from_le_bytes(c));
+        }
+        let _ = c;
+        h.word(1)
+    }
+    unsafe { go(b) }
+}
+
+/// The code a flow's result depends on: its own text and that of every function it can reach, all
+/// constants and structs, without comments or layout, and the types around it.
+pub fn code_hash(h: &Hir, f: &Flow, vars: &[Var], sp: Span, src: &str) -> u64 {
+    let mut out = Hash(1, 2).word(build_id());
+    let mut words: HashSet<String> = HashSet::new();
+    let mut todo = vec![sp];
+    let mut seen = vec![false; h.fns.len()];
+    let mut text = |sp: Span, out: &mut Hash, words: &mut HashSet<String>| {
+        for t in lex(src, sp.lo as usize, sp.hi as usize).unwrap_or_default() {
+            if matches!(t.tok, Tok::Newline | Tok::Eof) {
+                continue;
+            }
+            let s = &src[t.span.lo as usize..t.span.hi as usize];
+            *out = out.bytes(s.as_bytes());
+            for w in s.split(|c: char| !(c.is_alphanumeric() || c == '_')) {
+                words.insert(w.to_string());
+            }
+        }
+    };
+    for sp in &h.decls {
+        text(*sp, &mut out, &mut words);
+    }
+    while let Some(sp) = todo.pop() {
+        text(sp, &mut out, &mut words);
+        for (i, g) in h.fns.iter().enumerate() {
+            if !seen[i] && g.test.is_none() && words.contains(&g.name) {
+                seen[i] = true;
+                todo.push(g.whole);
+            }
+        }
+    }
+    for v in f.caps.iter().chain(f.accs.iter().map(|a| &a.0)) {
+        let v = &vars[*v as usize];
+        out = out.bytes(v.name.as_bytes()).bytes(h.types.name(v.ty).as_bytes());
+    }
+    for (_, m) in &f.accs {
+        out = out.bytes(format!("{:?}", m).as_bytes());
+    }
+    out.0
+}
+/// Another build of the compiler may compute something else.
+fn build_id() -> u64 {
+    use std::os::unix::fs::MetadataExt;
+    std::env::current_exe().and_then(std::fs::metadata).map(|m| mix(m.size() ^ 77, m.mtime_nsec() as u64 ^ (m.mtime() as u64) << 20)).unwrap_or(0)
+}
+
+pub fn dir() -> Option<PathBuf> {
+    let get = |k| std::env::var_os(k).filter(|v| !v.is_empty());
+    let base = get("SANGAM_CACHE").map(PathBuf::from).or_else(|| get("XDG_CACHE_HOME").map(|d| PathBuf::from(d).join("sangam"))).or_else(|| get("HOME").map(|d| PathBuf::from(d).join(".cache/sangam")))?;
+    Some(base)
+}
+
+fn write(p: PathBuf, b: &[u8]) {
+    let Some(d) = p.parent() else { return };
+    let t = d.join(format!(".{}.tmp", std::process::id()));
+    if std::fs::create_dir_all(d).is_ok() && std::fs::write(&t, b).is_ok() && std::fs::rename(&t, &p).is_err() {
+        let _ = std::fs::remove_file(&t);
+    }
+}
+
+// ---- what is known about files ----
+
+#[derive(Clone, PartialEq, Debug)]
+pub struct Stat {
+    pub w: [u64; 7],
+}
+impl Stat {
+    pub fn of(path: &str) -> Option<Stat> {
+        use std::os::unix::fs::MetadataExt;
+        let m = std::fs::metadata(path).ok()?;
+        m.is_file().then(|| Stat { w: [m.dev(), m.ino(), m.size(), m.mtime() as u64, m.mtime_nsec() as u64, m.ctime() as u64, m.ctime_nsec() as u64] })
+    }
+    /// Changed so recently that another change could leave the same timestamps?
+    fn fresh(&self) -> bool {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+        now < self.w[3].max(self.w[5]) + 2
+    }
+}
+fn stat_path(path: &str) -> Option<PathBuf> {
+    let c = std::fs::canonicalize(path).ok()?;
+    use std::os::unix::ffi::OsStrExt;
+    Some(dir()?.join("files").join(Hash(3, 4).bytes(c.as_os_str().as_bytes()).hex()))
+}
+/// The hashes of a file's chunks, if the file is exactly as it was when they were computed.
+pub fn known(path: &str, st: &Stat, parts: usize) -> Option<Vec<Hash>> {
+    let b = std::fs::read(stat_path(path)?).ok()?;
+    let w = words(&b)?;
+    let n = *w.get(7)? as usize;
+    if w[..7] != st.w || n != parts || w.len() != 8 + n * 2 {
+        return None;
+    }
+    Some((0..n).map(|i| Hash(w[8 + i * 2], w[9 + i * 2])).collect())
+}
+pub fn remember(path: &str, st: &Stat, parts: &[Hash]) {
+    if st.fresh() || Stat::of(path).as_ref() != Some(st) {
+        return;
+    }
+    let Some(p) = stat_path(path) else { return };
+    let mut w: Vec<u64> = st.w.to_vec();
+    w.push(parts.len() as u64);
+    w.extend(parts.iter().flat_map(|h| [h.0, h.1]));
+    write(p, &sealed(&w));
+}
+
+/// Words with a checksum in front.
+fn sealed(w: &[u64]) -> Vec<u8> {
+    let b = unsafe { std::slice::from_raw_parts(w.as_ptr() as *const u8, w.len() * 8) };
+    let h = digest(b);
+    let mut o = Vec::with_capacity(b.len() + 16);
+    o.extend_from_slice(&h.0.to_le_bytes());
+    o.extend_from_slice(&h.1.to_le_bytes());
+    o.extend_from_slice(b);
+    o
+}
+fn words(b: &[u8]) -> Option<Vec<u64>> {
+    if b.len() < 16 || b.len() % 8 != 0 {
+        return None;
+    }
+    let w: Vec<u64> = b.chunks_exact(8).map(|c| u64::from_le_bytes(c.try_into().unwrap())).collect();
+    (digest(&b[16..]) == Hash(w[0], w[1])).then(|| w[2..].to_vec())
+}
+
+// ---- results ----
+
+pub fn flow_dir(code: u64) -> Option<PathBuf> {
+    Some(dir()?.join("flows").join(format!("{:016x}", code)))
+}
+/// Names of the results stored for a flow.
+pub fn stored(code: u64) -> HashSet<String> {
+    let d = flow_dir(code).and_then(|d| std::fs::read_dir(d).ok());
+    d.into_iter().flatten().flatten().map(|e| e.file_name().to_string_lossy().to_string()).collect()
+}
+/// Extra words (skipped lines and so on) and the accumulators.
+pub unsafe fn load(code: u64, key: Hash, ops: &Ops, accs: &[(Ty, Merge)], from: *const i64, a: *mut Arena) -> Option<(Vec<u64>, *mut i64)> {
+    let b = std::fs::read(flow_dir(code)?.join(key.hex())).ok()?;
+    let w = words(&b)?;
+    let n = *w.first()? as usize;
+    let extra = w.get(1..1 + n)?.to_vec();
+    let mut r = Reader { w: &w, at: 1 + n, ok: true };
+    let total: usize = accs.iter().map(|x| ops.t.words(x.0)).sum();
+    let out = (*a).alloc(total * 8) as *mut i64;
+    let mut o = 0;
+    for (ty, m) in accs {
+        r.get(ops, m, *ty, from.add(o), out.add(o), a);
+        o += ops.t.words(*ty);
+    }
+    (r.ok && r.at == w.len()).then_some((extra, out))
+}
+pub unsafe fn pack(ops: &Ops, accs: &[(Ty, Merge)], acc: *const i64) -> Option<Vec<u64>> {
+    let mut w = vec![];
+    let mut o = 0;
+    for (ty, m) in accs {
+        put(ops, m, *ty, acc.add(o), &mut w);
+        o += ops.t.words(*ty);
+        if w.len() * 8 > MAX_STATE {
+            return None;
+        }
+    }
+    Some(w)
+}
+pub fn save(code: u64, key: Hash, extra: &[u64], body: &[u64]) {
+    let Some(d) = flow_dir(code) else { return };
+    let mut w = vec![extra.len() as u64];
+    w.extend_from_slice(extra);
+    w.extend_from_slice(body);
+    write(d.join(key.hex()), &sealed(&w));
+}
+
+/// Containers inside a map entry merge by the entry's rule; everything else is stored as it is.
+unsafe fn put(o: &Ops, m: &Merge, ty: Ty, w: *const i64, out: &mut Vec<u64>) {
+    if *m == Merge::Keep {
+        return;
+    }
+    match o.t.get(ty) {
+        T::Str => {
+            let s = str_of(w);
+            out.push(s.len() as u64);
+            for c in s.chunks(8) {
+                let mut b = [0; 8];
+                b[..c.len()].copy_from_slice(c);
+                out.push(u64::from_le_bytes(b));
+            }
+        }
+        T::Struct(s) => {
+            let mut at = 0;
+            for (i, f) in o.t.structs[s as usize].fields.iter().enumerate() {
+                let fm = if let Merge::Struct(v) = m { &v[i] } else { &Merge::Last };
+                put(o, fm, f.ty, w.add(at), out);
+                at += o.t.words(f.ty);
+            }
+        }
+        T::Array(e) => {
+            let h = &*(*w as *const Arr);
+            let st = o.t.stride(e);
+            out.push(h.len as u64);
+            for i in 0..h.len {
+                if st == 1 {
+                    out.push(*h.data.add(i) as u64);
+                } else {
+                    put(o, &Merge::Last, e, h.data.add(i * st) as _, out);
+                }
+            }
+        }
+        T::Map(k, v) => {
+            let h = &*(*w as *const Map);
+            let (kw, ew) = (o.t.words(k), o.entry_words(k, v));
+            let vm = if let Merge::Map(x) = m { x } else { &Merge::Last };
+            out.push(h.len as u64);
+            for i in 0..h.used {
+                let p = h.entry(i, ew);
+                if *p != 0 {
+                    put(o, &Merge::Last, k, p.add(1) as _, out);
+                    put(o, vm, v, p.add(1 + kw) as _, out);
+                }
+            }
+        }
+        _ => out.push(*w as u64),
+    }
+}
+struct Reader<'a> {
+    w: &'a [u64],
+    at: usize,
+    ok: bool,
+}
+impl Reader<'_> {
+    fn next(&mut self) -> u64 {
+        self.at += 1;
+        match self.w.get(self.at - 1) {
+            Some(x) => *x,
+            None => {
+                self.ok = false;
+                0
+            }
+        }
+    }
+    fn count(&mut self) -> usize {
+        let n = self.next() as usize;
+        if n > self.w.len() * 8 { self.ok = false; 0 } else { n }
+    }
+    unsafe fn get(&mut self, o: &Ops, m: &Merge, ty: Ty, from: *const i64, w: *mut i64, a: *mut Arena) {
+        if *m == Merge::Keep {
+            return o.identity(m, ty, from, w, a);
+        }
+        match o.t.get(ty) {
+            T::Str => {
+                let n = self.count();
+                let k = n.div_ceil(8);
+                if self.at + k > self.w.len() {
+                    self.ok = false;
+                    return o.init(ty, w, a);
+                }
+                *w = (*a).copy(std::slice::from_raw_parts(self.w.as_ptr().add(self.at) as *const u8, n)) as i64;
+                *w.add(1) = n as i64;
+                self.at += k;
+            }
+            T::Struct(s) => {
+                let mut at = 0;
+                for (i, f) in o.t.structs[s as usize].fields.iter().enumerate() {
+                    let fm = if let Merge::Struct(v) = m { &v[i] } else { &Merge::Last };
+                    self.get(o, fm, f.ty, if from.is_null() { from } else { from.add(at) }, w.add(at), a);
+                    at += o.t.words(f.ty);
+                }
+            }
+            T::Array(e) => {
+                let n = self.count();
+                let st = o.t.stride(e);
+                let h = new_arr(a, n, n, st);
+                *w = h as i64;
+                for i in 0..n {
+                    if st == 1 {
+                        *(*h).data.add(i) = self.next() as u8;
+                    } else {
+                        self.get(o, &Merge::Last, e, std::ptr::null(), (*h).data.add(i * st) as _, a);
+                    }
+                }
+            }
+            T::Map(k, v) => {
+                let h = new_map(a);
+                *w = h as i64;
+                let vm = if let Merge::Map(x) = m { &**x } else { &Merge::Last };
+                if let Merge::Map(_) = m {
+                    (*h).merge = vm;
+                }
+                let (kw, ew) = (o.t.words(k), o.entry_words(k, v));
+                for _ in 0..self.count() {
+                    let mut kv = [0i64; 2];
+                    self.get(o, &Merge::Last, k, std::ptr::null(), kv.as_mut_ptr(), a);
+                    if !self.ok {
+                        return;
+                    }
+                    let (p, _) = (*h).slot(k == STR, kv[0], kv[1], ew, false);
+                    self.get(o, vm, v, std::ptr::null(), p.add(1 + kw) as _, a);
+                }
+            }
+            _ => *w = self.next() as i64,
+        }
+    }
+}
+
+/// Hash of a value a flow reads from outside.
+pub unsafe fn value(o: &Ops, ty: Ty, w: *const i64, mut h: Hash) -> Hash {
+    match o.t.get(ty) {
+        T::Str => h.bytes(str_of(w)),
+        T::Struct(s) => {
+            let mut at = 0;
+            for f in &o.t.structs[s as usize].fields {
+                h = value(o, f.ty, w.add(at), h);
+                at += o.t.words(f.ty);
+            }
+            h
+        }
+        T::Array(e) => {
+            let a = &*(*w as *const Arr);
+            let st = o.t.stride(e);
+            if o.t.has_heap(e) {
+                h = h.word(a.len as u64);
+                for i in 0..a.len {
+                    h = value(o, e, a.data.add(i * st) as _, h);
+                }
+                h
+            } else {
+                h.bytes(if a.len == 0 { &[] } else { std::slice::from_raw_parts(a.data, a.len * st) })
+            }
+        }
+        T::Map(k, v) => {
+            let m = &*(*w as *const Map);
+            let (kw, ew) = (o.t.words(k), o.entry_words(k, v));
+            h = h.word(m.len as u64);
+            for i in 0..m.used {
+                let p = m.entry(i, ew);
+                if *p != 0 {
+                    h = value(o, k, p.add(1) as _, h);
+                    h = value(o, v, p.add(1 + kw) as _, h);
+                }
+            }
+            h
+        }
+        _ => h.word(*w as u64),
+    }
+}
+/// Lengths of the outside arrays that private copies are shaped after.
+pub unsafe fn shape(o: &Ops, m: &Merge, ty: Ty, w: *const i64, mut h: Hash) -> Hash {
+    match (m, o.t.get(ty)) {
+        (Merge::Struct(v), T::Struct(s)) => {
+            let mut at = 0;
+            for (m, f) in v.iter().zip(&o.t.structs[s as usize].fields) {
+                h = shape(o, m, f.ty, w.add(at), h);
+                at += o.t.words(f.ty);
+            }
+            h
+        }
+        (Merge::Arr(m), T::Array(e)) => {
+            let a = &*(*w as *const Arr);
+            h = h.word(a.len as u64);
+            if o.t.has_container(e) {
+                let st = o.t.stride(e);
+                for i in 0..a.len {
+                    h = shape(o, m, e, a.data.add(i * st) as _, h);
+                }
+            }
+            h
+        }
+        _ => h,
+    }
+}
+/// Slots share the outside array, so there is no private result to store.
+pub fn storable(m: &Merge) -> bool {
+    match m {
+        Merge::Slot => false,
+        Merge::Struct(v) => v.iter().all(storable),
+        Merge::Arr(m) | Merge::Map(m) => storable(m),
+        _ => true,
+    }
+}
+
+/// Deletes the least recently written files until the rest fits.
+pub fn prune() {
+    let Some(d) = dir() else { return };
+    let mut v = vec![];
+    let mut dirs = vec![d.join("flows"), d.join("files")];
+    while let Some(d) = dirs.pop() {
+        for e in std::fs::read_dir(d).into_iter().flatten().flatten() {
+            match e.metadata() {
+                Ok(m) if m.is_dir() => dirs.push(e.path()),
+                Ok(m) => v.push((m.modified().ok(), m.len(), e.path())),
+                _ => {}
+            }
+        }
+    }
+    let mut total: u64 = v.iter().map(|x| x.1).sum();
+    if total > MAX_TOTAL {
+        v.sort();
+        for (_, n, p) in v {
+            if total <= MAX_TOTAL * 3 / 4 {
+                break;
+            }
+            let _ = std::fs::remove_file(p);
+            total -= n;
+        }
+    }
 }

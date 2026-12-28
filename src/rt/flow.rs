@@ -6,13 +6,19 @@ use super::file::{populate, Map as FMap};
 use super::scan::{locate, Plan, Scanner};
 use super::simd::find1;
 use super::value::*;
-use super::Shared;
+use super::{FlowRt, Shared};
+use crate::cache::{self, Hash};
 use crate::hir::*;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Condvar, Mutex, OnceLock};
 
-/// File chunks. Small enough to spread evenly, large enough that merging doesn't matter.
-pub const CHUNK: usize = 4 << 20;
+/// Where the file chunk that starts at `at` ends, before moving on to a line end. Chunks are small at
+/// first, so that small files spread over the cores, and larger later, so that there are fewer
+/// results to merge. Fixed by position alone: appending to a file never moves a boundary.
+pub fn grid(at: usize) -> usize {
+    let size = if at < 64 << 20 { 4 << 20 } else { 8 << 20 };
+    (at / size + 1) * size
+}
 
 impl Ops<'_> {
     /// The value that merging leaves unchanged. `from` is the outside value, for array lengths.
@@ -267,18 +273,34 @@ struct Slot {
 
 type FlowFn = extern "C" fn(*mut Ctx, usize, i64, i64, i64, i64) -> u64;
 
-/// Runs chunks 0..n through `run` and merges their results into `acc`.
-unsafe fn drive(ctx: &mut Ctx, id: usize, n: usize, env: i64, acc: *mut i64, quick: bool, arg: &(dyn Fn(&mut Ctx, usize, &mut Option<Box<Scanner>>) -> Result<(i64, i64), String> + Sync)) -> Vec<(u64, usize)> {
+struct Run {
+    /// Skipped lines, and where the first of them is.
+    skipped: Vec<(u64, usize)>,
+    /// The combined private result.
+    tot: *mut i64,
+    /// What to store: the result before the last chunk and at the end.
+    packed: [Option<Vec<u64>>; 2],
+}
+
+/// Runs chunks `from..n` and combines their results in order, after those in `start` if there are
+/// any. The outside variables aren't touched yet. None after a trap.
+unsafe fn drive(ctx: &mut Ctx, id: usize, from: usize, n: usize, start: Option<*mut i64>, env: i64, acc: *mut i64, quick: bool, keep: bool, arg: &(dyn Fn(&mut Ctx, usize, &mut Option<Box<Scanner>>) -> Result<(i64, i64), String> + Sync)) -> Option<Run> {
     let sh = ctx.shared;
     let fl = &sh.flows[id];
     let ops = Ops { t: &sh.types };
     let words: usize = fl.accs.iter().map(|a| ops.t.words(a.0)).sum();
-    let slots: Vec<Mutex<Slot>> = (0..n).map(|_| Mutex::new(Slot::default())).collect();
-    let next = AtomicUsize::new(0);
+    let slots: Vec<Mutex<Slot>> = (from..n).map(|_| Mutex::new(Slot::default())).collect();
+    let next = AtomicUsize::new(from);
     let stop = AtomicUsize::new(usize::MAX);
     let accp = acc as usize;
     let enter: FlowFn = std::mem::transmute(sh.enter);
+    let alone = quick || n - from <= 1 || ctx.worker;
+    let me = ctx as *mut Ctx as usize;
     let work = |c: &mut Ctx| {
+        if !alone && c as *mut Ctx as usize != me {
+            // Nothing from an earlier flow is needed any more.
+            c.acc.reset();
+        }
         let mark = c.arena.ptr;
         let mut sc: Option<Box<Scanner>> = None;
         loop {
@@ -296,10 +318,14 @@ unsafe fn drive(ctx: &mut Ctx, id: usize, n: usize, env: i64, acc: *mut i64, qui
             match arg(c, i, &mut sc) {
                 Err(e) => sl.trap = Some((2, fl.site, 0, 0, Some(e))),
                 Ok((a, b)) => {
+                    // A flow inside this one enters compiled code again on the same context.
+                    let outer = c.entry_rsp;
                     if enter(c, fl.entry, env, a, b, mine as i64) != 0 {
-                        sl.trap = Some((c.trapped, c.trap_site, c.trap_a, c.trap_b, c.msg.take()));
+                        sl.trap = Some((c.trapped, if c.inner_site != 0 { c.inner_site } else { c.trap_site }, c.trap_a, c.trap_b, c.msg.take()));
                         c.trapped = 0;
+                        c.inner_site = 0;
                     }
+                    c.entry_rsp = outer;
                 }
             }
             c.arena.ptr = mark;
@@ -310,16 +336,17 @@ unsafe fn drive(ctx: &mut Ctx, id: usize, n: usize, env: i64, acc: *mut i64, qui
             if sl.trap.is_some() {
                 stop.fetch_min(i, Ordering::Relaxed);
             }
-            *slots[i].lock().unwrap() = sl;
+            *slots[i - from].lock().unwrap() = sl;
         }
     };
-    if quick || n == 1 || ctx.worker {
+    if alone {
         work(ctx);
     } else {
         everywhere(sh, ctx, &work);
     }
-    let mut skipped = vec![];
-    for s in slots {
+    let mut r = Run { skipped: vec![], tot: start.unwrap_or(std::ptr::null_mut()), packed: [None, None] };
+    let last = slots.len().saturating_sub(1);
+    for (i, s) in slots.into_iter().enumerate() {
         let s = s.into_inner().unwrap();
         if let Some((k, site, a, b, msg)) = s.trap {
             ctx.trapped = k;
@@ -327,20 +354,52 @@ unsafe fn drive(ctx: &mut Ctx, id: usize, n: usize, env: i64, acc: *mut i64, qui
             ctx.trap_b = b;
             ctx.msg = msg;
             ctx.inner_site = site;
-            break;
+            return None;
         }
-        let mut o = 0;
-        for (ty, m) in &fl.accs {
-            if !ops.merge(m, *ty, acc.add(o), (s.acc as *const i64).add(o)) {
-                ctx.trap("a sum in this `flow` doesn't fit in an int");
-                return skipped;
-            }
-            o += ops.t.words(*ty);
+        if keep && i == last && !r.tot.is_null() {
+            r.packed[0] = cache::pack(&ops, &fl.accs, r.tot);
         }
-        skipped.push((s.skipped, s.first));
+        // Everyone else is idle now, so the first chunk's copy can grow where it is.
+        if r.tot.is_null() {
+            r.tot = s.acc as *mut i64;
+        } else if !merge_all(ctx, fl, r.tot, s.acc as *const i64) {
+            return None;
+        }
+        r.skipped.push((s.skipped, s.first));
     }
-    ctx.acc.reset();
-    skipped
+    if keep && !r.tot.is_null() {
+        r.packed[1] = cache::pack(&ops, &fl.accs, r.tot);
+    }
+    Some(r)
+}
+unsafe fn merge_all(ctx: &mut Ctx, fl: &FlowRt, d: *mut i64, s: *const i64) -> bool {
+    let ops = Ops { t: &ctx.shared.types };
+    let mut o = 0;
+    for (ty, m) in &fl.accs {
+        if !ops.merge(m, *ty, d.add(o), s.add(o)) {
+            ctx.trap("a sum in this `flow` doesn't fit in an int");
+            return false;
+        }
+        o += ops.t.words(*ty);
+    }
+    true
+}
+
+/// Hash of the flow's code and everything it reads from outside, apart from its input.
+unsafe fn base_key(sh: &'static Shared, fl: &FlowRt, env: *const i64, acc: *const i64) -> Hash {
+    let ops = Ops { t: &sh.types };
+    let mut h = Hash(fl.code, !fl.code);
+    let mut o = 0;
+    for ty in &fl.caps {
+        h = cache::value(&ops, *ty, env.add(o), h);
+        o += ops.t.words(*ty);
+    }
+    o = 0;
+    for (ty, m) in &fl.accs {
+        h = cache::shape(&ops, m, *ty, acc.add(o), h);
+        o += ops.t.words(*ty);
+    }
+    h
 }
 
 pub unsafe extern "C" fn rt_flow_range(ctx: *mut Ctx, id: usize, lo: i64, hi: i64, env: i64, acc: *mut i64) {
@@ -348,15 +407,42 @@ pub unsafe extern "C" fn rt_flow_range(ctx: *mut Ctx, id: usize, lo: i64, hi: i6
     if hi <= lo {
         return;
     }
+    let sh = ctx.shared;
+    let fl = &sh.flows[id];
+    let mark = ctx.acc.ptr;
     let n = (hi - lo) as u64;
     // The split depends on the length alone, never on the machine, so results don't either.
     let chunks = n.min(256);
     let size = n.div_ceil(chunks);
     let chunks = n.div_ceil(size) as usize;
-    drive(ctx, id, chunks, env, acc, n <= 1, &|_, i, _| {
+    let on = sh.cache && fl.cached && !ctx.worker;
+    let mut key = None;
+    if on && fl.seen {
+        let k = base_key(sh, fl, env as _, acc).word(lo as u64).word(hi as u64);
+        if let Some((_, tot)) = cache::load(fl.code, k, &Ops { t: &sh.types }, &fl.accs, acc, &mut ctx.acc) {
+            sh.reused.fetch_add(chunks, Ordering::Relaxed);
+            merge_all(ctx, fl, acc, tot);
+            ctx.acc.ptr = mark;
+            return;
+        }
+        key = Some(k);
+    }
+    let t0 = on.then(std::time::Instant::now);
+    let r = drive(ctx, id, 0, chunks, None, env, acc, n <= 1, false, &|_, i, _| {
         let a = lo + (i as u64 * size) as i64;
         Ok((a, a.saturating_add(size as i64).min(hi)))
     });
+    if let Some(r) = r {
+        sh.ran.fetch_add(chunks, Ordering::Relaxed);
+        if t0.is_some_and(|t| t.elapsed() > cache::WORTH) {
+            let k = key.unwrap_or_else(|| base_key(sh, fl, env as _, acc).word(lo as u64).word(hi as u64));
+            if let Some(w) = cache::pack(&Ops { t: &sh.types }, &fl.accs, r.tot) {
+                cache::save(fl.code, k, &[], &w);
+            }
+        }
+        merge_all(ctx, fl, acc, r.tot);
+    }
+    ctx.acc.ptr = mark;
 }
 
 /// Files behind a path: `-` is standard input, `*` matches within one directory.
@@ -387,15 +473,67 @@ pub fn open(ctx: &mut Ctx, path: &str) -> Result<Vec<(String, FMap)>, String> {
     let mut out = vec![];
     for p in expand(path).map_err(|e| format!("can't read `{}`: {}", path, super::io_text(&e)))? {
         let mut fs = sh.files.lock().unwrap();
-        if let Some((_, m)) = fs.iter().find(|f| f.0 == p) {
-            out.push((p, *m));
+        if let Some(f) = fs.iter().find(|f| f.0 == p) {
+            out.push((p, f.1));
             continue;
         }
+        let st = if sh.cache { cache::Stat::of(&p) } else { None };
         let m = FMap::open(&p).map_err(|e| format!("can't read `{}`: {}", p, super::io_text(&e)))?;
-        fs.push((p.clone(), m));
+        fs.push((p.clone(), m, st));
         out.push((p, m));
     }
     Ok(out)
+}
+
+#[derive(Clone, Copy)]
+struct Part {
+    file: usize,
+    lo: usize,
+    hi: usize,
+}
+
+/// Hash of every part. Files that haven't changed since last time aren't read again.
+fn part_hashes(ctx: &mut Ctx, files: &[(String, FMap)], parts: &[Part]) -> Vec<Hash> {
+    let sh = ctx.shared;
+    let stats: Vec<Option<cache::Stat>> = files.iter().map(|f| sh.files.lock().unwrap().iter().find(|x| x.0 == f.0).and_then(|x| x.2.clone())).collect();
+    let mut out: Vec<Option<Hash>> = vec![None; parts.len()];
+    for (i, f) in files.iter().enumerate() {
+        let Some(a) = parts.iter().position(|p| p.file == i) else { continue };
+        let n = parts[a..].iter().take_while(|p| p.file == i).count();
+        if let Some(h) = stats[i].as_ref().and_then(|st| cache::known(&f.0, st, n)) {
+            for (k, h) in h.into_iter().enumerate() {
+                out[a + k] = Some(h);
+            }
+        }
+    }
+    let todo: Vec<usize> = (0..parts.len()).filter(|i| out[*i].is_none()).collect();
+    if todo.is_empty() {
+        return out.into_iter().map(|x| x.unwrap()).collect();
+    }
+    let next = AtomicUsize::new(0);
+    let done = Mutex::new(vec![]);
+    everywhere(sh, ctx, &|_| {
+        let mut mine = vec![];
+        loop {
+            let k = next.fetch_add(1, Ordering::Relaxed);
+            let Some(&i) = todo.get(k) else { break };
+            let p = parts[i];
+            populate(p.lo as *const u8, p.hi - p.lo);
+            mine.push((i, cache::digest(unsafe { std::slice::from_raw_parts(p.lo as *const u8, p.hi - p.lo) })));
+        }
+        done.lock().unwrap().extend(mine);
+    });
+    for (i, h) in done.into_inner().unwrap() {
+        out[i] = Some(h);
+    }
+    let out: Vec<Hash> = out.into_iter().map(|x| x.unwrap()).collect();
+    for (i, f) in files.iter().enumerate() {
+        if let (Some(st), true) = (&stats[i], todo.iter().any(|t| parts[*t].file == i)) {
+            let h: Vec<Hash> = parts.iter().zip(&out).filter(|(p, _)| p.file == i).map(|x| *x.1).collect();
+            cache::remember(&f.0, st, &h);
+        }
+    }
+    out
 }
 
 pub unsafe extern "C" fn rt_flow_src(ctx: *mut Ctx, id: usize, p: *const u8, len: usize, env: i64, acc: *mut i64) {
@@ -407,10 +545,12 @@ pub unsafe extern "C" fn rt_flow_src(ctx: *mut Ctx, id: usize, p: *const u8, len
     };
     let sh = ctx.shared;
     let fl = &sh.flows[id];
+    let ops = Ops { t: &sh.types };
     let plan: &'static Plan = fl.plan.as_ref().unwrap();
     let words = sh.types.words(fl.rec);
-    // (file, first byte, last byte), cut at line ends.
-    let mut parts: Vec<(usize, usize, usize)> = vec![];
+    // Pieces of the files, cut at line ends.
+    let mut parts: Vec<Part> = vec![];
+    let mut heads = vec![];
     for (fi, (_, m)) in files.iter().enumerate() {
         let base = m.ptr as usize;
         let end = base + m.len;
@@ -418,26 +558,91 @@ pub unsafe extern "C" fn rt_flow_src(ctx: *mut Ctx, id: usize, p: *const u8, len
             Ok(p) => p as usize,
             Err(e) => return ctx.trap(locate(ctx, m.ptr, &e)),
         };
+        heads.push(cache::digest(&m.bytes()[..at - base]));
         while at < end {
-            let grid = base + ((at - base) / CHUNK + 1) * CHUNK;
+            let grid = base + grid(at - base);
             let e = if grid >= end { end } else { (find1((grid - 1) as *const u8, end as *const u8, b'\n') as usize + 1).min(end) };
-            parts.push((fi, at, e));
+            parts.push(Part { file: fi, lo: at, hi: e });
             at = e;
         }
     }
     if parts.is_empty() {
         return;
     }
+    let mark = ctx.acc.ptr;
+    let n = parts.len();
+    let on = sh.cache && fl.cached && !ctx.worker;
+    // keys[k] names the result of the first k parts.
+    let keys = |ctx: &mut Ctx| {
+        let hs = part_hashes(ctx, &files, &parts);
+        let mut v = vec![base_key(sh, fl, env as _, acc)];
+        for (i, h) in hs.iter().enumerate() {
+            let mut k = v[i];
+            if i == 0 || parts[i].file != parts[i - 1].file {
+                k = k.word(heads[parts[i].file].0).word(heads[parts[i].file].1);
+            }
+            v.push(k.word(h.0).word(h.1));
+        }
+        v
+    };
+    let mut ks = None;
+    let mut from = 0;
+    let mut start = None;
+    let (mut skipped, mut first) = (0u64, 0usize);
+    if on && fl.seen {
+        let k = keys(ctx);
+        let have = cache::stored(fl.code);
+        for i in (1..=n).rev() {
+            if have.contains(&k[i].hex()) {
+                if let Some((x, tot)) = cache::load(fl.code, k[i], &ops, &fl.accs, acc, &mut ctx.acc) {
+                    from = i;
+                    start = Some(tot);
+                    skipped = x[0];
+                    first = if skipped > 0 { parts[x[1] as usize].lo + x[2] as usize } else { 0 };
+                    break;
+                }
+            }
+        }
+        ks = Some(k);
+    }
+    sh.reused.fetch_add(from, Ordering::Relaxed);
+    sh.ran.fetch_add(n - from, Ordering::Relaxed);
+    let t0 = std::time::Instant::now();
     let maps: Vec<FMap> = files.iter().map(|f| f.1).collect();
-    let sk = drive(ctx, id, parts.len(), env, acc, false, &|c, i, sc| {
-        let (f, a, b) = parts[i];
+    let r = drive(ctx, id, from, n, start, env, acc, false, on, &|c, i, sc| {
+        let p = parts[i];
         let s = sc.get_or_insert_with(|| Box::new(Scanner::new(plan, words, fl.rec)));
-        s.header(&maps[f]).map_err(|e| locate(c, maps[f].ptr, &e))?;
-        populate(a as *const u8, b - a);
-        s.range(a as *const u8, b as *const u8);
+        s.header(&maps[p.file]).map_err(|e| locate(c, maps[p.file].ptr, &e))?;
+        populate(p.lo as *const u8, p.hi - p.lo);
+        s.range(p.lo as *const u8, p.hi as *const u8);
         Ok((&mut **s as *mut Scanner as i64, 0))
     });
-    report_skipped(ctx, sk.iter().map(|s| s.0).sum(), sk.iter().find(|s| s.0 > 0).map(|s| s.1).unwrap_or(0));
+    let Some(r) = r else { return };
+    let worth = on && from < n && (t0.elapsed() > cache::WORTH || from > 0);
+    let k = if worth { Some(ks.unwrap_or_else(|| keys(ctx))) } else { None };
+    let last = r.skipped.len();
+    for (i, (c, f)) in r.skipped.iter().enumerate() {
+        if i + 1 == last && from + i > 0 {
+            if let (Some(k), Some(w)) = (&k, &r.packed[0]) {
+                cache::save(fl.code, k[from + i], &extra(skipped, first, &parts), w);
+            }
+        }
+        if skipped == 0 && *c > 0 {
+            first = *f;
+        }
+        skipped += c;
+    }
+    if let (Some(k), Some(w)) = (&k, &r.packed[1]) {
+        cache::save(fl.code, k[n], &extra(skipped, first, &parts), w);
+        cache::prune();
+    }
+    merge_all(ctx, fl, acc, r.tot);
+    ctx.acc.ptr = mark;
+    report_skipped(ctx, skipped, first);
+}
+fn extra(skipped: u64, first: usize, parts: &[Part]) -> [u64; 3] {
+    let k = parts.iter().position(|p| first >= p.lo && first < p.hi).unwrap_or(0);
+    [skipped, k as u64, first.saturating_sub(parts[k].lo) as u64]
 }
 pub fn report_skipped(ctx: &mut Ctx, n: u64, first: usize) {
     if n > 0 && ctx.trapped == 0 {

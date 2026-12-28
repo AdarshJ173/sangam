@@ -154,6 +154,7 @@ impl<'a> Parser<'a> {
                     break;
                 }
             }
+            pr.decls.push(sp.to(self.prev()));
             pr.structs.push(Struct { name, fields });
             return Ok(());
         }
@@ -207,7 +208,7 @@ impl<'a> Parser<'a> {
                 v.extend(tmp);
             }
             let body = self.block("the function's body")?;
-            pr.fns.push(Fn { name, params, ret, reads, writes, body, sig_end });
+            pr.fns.push(Fn { name, params, ret, reads, writes, body, sig_end, whole: sp.to(self.prev()) });
             return Ok(());
         }
         if self.eat("test") {
@@ -227,6 +228,7 @@ impl<'a> Parser<'a> {
             }
             self.expect("=", "after the constant's name")?;
             let e = self.expr()?;
+            pr.decls.push(sp.to(self.prev()));
             pr.consts.push((name, e));
             return Ok(());
         }

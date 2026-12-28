@@ -129,6 +129,7 @@ pub struct Fn {
     pub body: Block,
     /// Where `reads`/`writes` would be inserted.
     pub sig_end: u32,
+    pub whole: Span,
 }
 #[derive(Clone, Debug)]
 pub struct Struct {
@@ -147,4 +148,6 @@ pub struct Program {
     pub fns: Vec<Fn>,
     pub tests: Vec<Test>,
     pub consts: Vec<(Name, Expr)>,
+    /// Where the structs and constants are.
+    pub decls: Vec<Span>,
 }

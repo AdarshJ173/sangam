@@ -211,16 +211,17 @@ impl<'a> Checker<'a> {
                     }
                 }
             }
-            h.fns.push(HFn { name: f.name.s.clone(), vars: std::mem::take(&mut self.vars), params, ret: self.ret, body, reads, writes, span: f.name.span, test: None, defaults });
+            h.fns.push(HFn { name: f.name.s.clone(), vars: std::mem::take(&mut self.vars), params, ret: self.ret, body, reads, writes, span: f.name.span, whole: f.whole, test: None, defaults });
         }
         for t in &p.tests {
             let id = h.fns.len() as u32;
             self.start_fn(id, VOID);
             let body = self.block(&t.body);
-            h.fns.push(HFn { name: format!("test {}", t.name), vars: std::mem::take(&mut self.vars), params: vec![], ret: VOID, body, reads: vec![], writes: vec![], span: t.span, test: Some(t.name.clone()), defaults: vec![] });
+            h.fns.push(HFn { name: format!("test {}", t.name), vars: std::mem::take(&mut self.vars), params: vec![], ret: VOID, body, reads: vec![], writes: vec![], span: t.span, whole: t.span, test: Some(t.name.clone()), defaults: vec![] });
         }
         self.check_effects(&p);
         h.types = std::mem::take(&mut self.types);
+        h.decls = p.decls.clone();
         h
     }
     fn contains(&self, s: u32, target: u32, d: usize) -> bool {

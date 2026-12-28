@@ -22,6 +22,9 @@ pub struct FlowRt {
     pub rec: Ty,
     pub site: i64,
     pub code: u64,
+    /// Can its result be stored, and has it been?
+    pub cached: bool,
+    pub seen: bool,
 }
 /// One per run; every thread's context points to it.
 pub struct Shared {
@@ -33,7 +36,11 @@ pub struct Shared {
     pub unwind: u64,
     pub threads: usize,
     pub stack: u64,
-    pub files: Mutex<Vec<(String, file::Map)>>,
+    pub files: Mutex<Vec<(String, file::Map, Option<crate::cache::Stat>)>>,
+    pub cache: bool,
+    /// Chunks whose results were stored, and chunks that ran.
+    pub reused: std::sync::atomic::AtomicUsize,
+    pub ran: std::sync::atomic::AtomicUsize,
     pub access: Mutex<Access>,
 }
 unsafe impl Sync for Shared {}

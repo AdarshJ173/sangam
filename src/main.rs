@@ -27,11 +27,13 @@ const HELP: &str = "sangam: a small, fast language for programs that agents writ
   sangam test FILE [NAME]    run its `test` blocks, or those whose name contains NAME
   sangam fix FILE            apply the suggested fixes, then check again
   sangam plan FILE [ARGS]    show the files a run would read and write, without running
+  sangam cache [clear]       show where results are kept, or delete them
   sangam ir FILE             print the optimised intermediate code
 
 Options, before FILE:
   --json      errors as JSON on standard error
   --time      print compile and run time on standard error
+  --no-cache  don't reuse or store results of earlier runs
   --threads N use N threads (default: all cores)
 
 Program arguments follow the parameters of `main`, in order or as `--name value`.
@@ -42,6 +44,7 @@ struct Cx {
     json: bool,
     time: bool,
     threads: usize,
+    cache: bool,
     file: String,
     src: String,
 }
@@ -58,12 +61,13 @@ fn main() {
 }
 fn start() {
     let mut a: std::collections::VecDeque<String> = std::env::args().skip(1).collect();
-    let mut cx = Cx { json: false, time: false, threads: std::thread::available_parallelism().map(|x| x.get()).unwrap_or(1), file: String::new(), src: String::new() };
+    let mut cx = Cx { json: false, time: false, threads: std::thread::available_parallelism().map(|x| x.get()).unwrap_or(1), cache: std::env::var_os("SANGAM_NO_CACHE").is_none(), file: String::new(), src: String::new() };
     let mut cmd = String::new();
     while let Some(x) = a.pop_front() {
         match x.as_str() {
             "--json" => cx.json = true,
             "--time" => cx.time = true,
+            "--no-cache" => cx.cache = false,
             "--threads" => cx.threads = a.pop_front().and_then(|n| n.parse().ok()).filter(|n| *n > 0 && *n <= 1024).unwrap_or_else(|| usage("`--threads` needs a number from 1 to 1024")),
             "help" | "--help" | "-h" if cmd.is_empty() => {
                 print!("{}", HELP);
@@ -78,6 +82,16 @@ fn start() {
                 cx.src = a.pop_front().unwrap_or_else(|| usage("`-e` needs a program"));
                 cx.file = "-e".into();
                 break;
+            }
+            "cache" if cmd.is_empty() => {
+                let d = cache::dir().unwrap_or_default();
+                if a.pop_front().as_deref() == Some("clear") {
+                    let _ = std::fs::remove_dir_all(d.join("flows"));
+                    let _ = std::fs::remove_dir_all(d.join("files"));
+                    exit(0)
+                }
+                println!("{}", d.display());
+                exit(0)
             }
             "run" | "check" | "test" | "fix" | "plan" | "ir" if cmd.is_empty() => cmd = x,
             _ if cmd.is_empty() && x.ends_with(".sgm") => {
@@ -213,13 +227,13 @@ fn run_main(cx: &Cx, args: &[String]) {
     let words = arguments(&h, args);
     let f = &h.fns[m as usize];
     let args: Vec<(i64, bool)> = f.params.iter().zip(&words).flat_map(|(p, w)| w.iter().map(|x| (*x, f.vars[*p as usize].ty == FLOAT))).collect();
-    let pr = run::load(&h, &OPT, &cx.src, cx.threads);
+    let pr = run::load(&h, &OPT, &cx.src, cx.threads, cx.cache);
     let t1 = t0.elapsed();
     let mut c = rt::ctx::Ctx::new(pr.shared, false);
     let r = pr.call(&mut c, m as usize, &args);
     c.flush();
     if cx.time {
-        eprintln!("compile {:.2} ms, total {:.2} ms, {} bytes of machine code", t1.as_secs_f64() * 1e3, t0.elapsed().as_secs_f64() * 1e3, pr.image.bytes);
+        eprintln!("compile {:.2} ms, total {:.2} ms, {} bytes of machine code; {} chunks run, {} reused", t1.as_secs_f64() * 1e3, t0.elapsed().as_secs_f64() * 1e3, pr.image.bytes, pr.shared.ran.load(std::sync::atomic::Ordering::Relaxed), pr.shared.reused.load(std::sync::atomic::Ordering::Relaxed));
     }
     if let Err(f) = r {
         failed(cx, f, "");
@@ -231,7 +245,7 @@ fn run_main(cx: &Cx, args: &[String]) {
 
 fn test(cx: &Cx, only: &str) {
     let h = compile(cx);
-    let pr = run::load(&h, &OPT, &cx.src, cx.threads);
+    let pr = run::load(&h, &OPT, &cx.src, cx.threads, false);
     let (mut ok, mut bad) = (0, 0);
     let mut out = vec![];
     // Tests may read anything; they still can't write outside the temporary directory.

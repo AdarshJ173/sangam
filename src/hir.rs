@@ -308,6 +308,7 @@ pub struct HFn {
     pub reads: Vec<HExpr>,
     pub writes: Vec<HExpr>,
     pub span: Span,
+    pub whole: Span,
     /// Set for tests.
     pub test: Option<String>,
     pub defaults: Vec<Option<HExpr>>,
@@ -318,4 +319,6 @@ pub struct Hir {
     pub types: Types,
     pub fns: Vec<HFn>,
     pub main: Option<FnId>,
+    /// Where the structs and constants are.
+    pub decls: Vec<Span>,
 }

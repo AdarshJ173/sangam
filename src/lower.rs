@@ -95,6 +95,7 @@ pub struct Lower<'h> {
     sizes: &'h [usize],
     /// Which functions might allocate.
     allocs: &'h [bool],
+    src: &'h str,
     /// Remainders by powers of two: what was divided, and by what.
     rems: HashMap<V, (V, i64)>,
 }
@@ -425,7 +426,7 @@ pub fn program(h: &Hir, opt: &Options, src: &str) -> Unit {
     // Flow bodies become functions of their own, numbered after the program's functions.
     u.funcs = vec![Func::default(); h.fns.len()];
     for i in 0..h.fns.len() {
-        let mut l = Lower::new(h, &mut u, opt, &sizes, &allocs);
+        let mut l = Lower::new(h, &mut u, opt, &sizes, &allocs, src);
         l.function(i, src);
         let f = l.f;
         u.funcs[i] = f;
@@ -437,10 +438,10 @@ pub fn program(h: &Hir, opt: &Options, src: &str) -> Unit {
 }
 
 impl<'h> Lower<'h> {
-    fn new(h: &'h Hir, u: &'h mut Unit, opt: &'h Options, sizes: &'h [usize], allocs: &'h [bool]) -> Lower<'h> {
+    fn new(h: &'h Hir, u: &'h mut Unit, opt: &'h Options, sizes: &'h [usize], allocs: &'h [bool], src: &'h str) -> Lower<'h> {
         Lower {
             h, u, opt, f: Func::default(), cur: 0, dead: false, env: vec![], frames: vec![], gvn: HashMap::new(), log: vec![], epoch: [0; 6], epochs: 0, depth: 0,
-            loops: vec![], in_flow: false, sizes, allocs, rems: HashMap::new(),
+            loops: vec![], in_flow: false, sizes, allocs, src, rems: HashMap::new(),
         }
     }
     fn t(&self) -> &'h Types {
@@ -1335,11 +1336,11 @@ impl<'h> Lower<'h> {
         let is_src = srcd.is_some();
         self.u.flows.push(FlowDesc {
             func: 0, vfunc: None, accs: f.accs.iter().map(|(v, m)| (vars[*v as usize].ty, m.clone())).collect(), caps: cap_tys, src: srcd, span: sp,
-            code: crate::cache::code_hash(self.h, f, sp, src), lanes: false,
+            code: crate::cache::code_hash(self.h, f, vars, sp, self.src), lanes: false,
         });
 
         // The body, as a function of (env, lo, hi, acc) or (env, scanner, -, acc).
-        let mut l = Lower::new(self.h, self.u, self.opt, self.sizes, self.allocs);
+        let mut l = Lower::new(self.h, self.u, self.opt, self.sizes, self.allocs, self.src);
         l.in_flow = true;
         l.f.name = format!("{} flow {}", self.f.name, id);
         l.frame(fun, None);
