@@ -49,12 +49,34 @@ pub struct Checker<'a> {
 /// A type written where a value could stand, as in `from_json(text, [Record])`.
 fn type_arg(e: &Expr) -> Option<TyX> {
     let k = match &e.k {
+        ExprKind::Type(t) => return Some(t.clone()),
         ExprKind::Name(n) => TyKind::Named(n.clone()),
         ExprKind::Array(v) if v.len() == 1 => TyKind::Array(Box::new(type_arg(&v[0])?)),
         ExprKind::Map(v) if v.len() == 1 => TyKind::Map(Box::new(type_arg(&v[0].0)?), Box::new(type_arg(&v[0].1)?)),
         _ => return None,
     };
     Some(TyX { k, span: e.span })
+}
+/// Puts `with` where `e` uses variable `v`. False when `e` has something in it that isn't looked into.
+fn put_for(e: &mut HExpr, v: VarId, with: &HExpr) -> bool {
+    match &mut e.k {
+        HK::Var(x) => {
+            if *x == v {
+                *e = with.clone();
+            }
+            true
+        }
+        HK::Int(_) | HK::Float(_) | HK::Bool(_) | HK::Str(_) => true,
+        HK::Field(a, _) | HK::Neg(a) | HK::Not(a) => put_for(a, v, with),
+        HK::Bin(_, a, b) | HK::Index(a, b) | HK::MapGet(a, b) => put_for(a, v, with) & put_for(b, v, with),
+        HK::B(_, x) => x.iter_mut().all(|x| put_for(x, v, with)),
+        HK::Call(_, x) => x.iter_mut().all(|x| match x {
+            HArg::Val(x) => put_for(x, v, with),
+            _ => false,
+        }),
+        HK::If(a, b, c) => put_for(a, v, with) & put_for(b, v, with) & put_for(c, v, with),
+        _ => false,
+    }
 }
 fn constant(e: &HExpr) -> bool {
     match &e.k {
@@ -315,6 +337,10 @@ impl<'a> Checker<'a> {
                         v
                     };
                     let text = if paths.is_empty() { "\"*\"".to_string() } else { paths.join(", ") };
+                    if p.script {
+                        out.push(Diag::new("E040", s, "a program without `main` can only write to paths that are written out in it").note(None, "put the statements in `fn main() writes \"out/*\" { .. }` to say where it may write"));
+                        continue;
+                    }
                     let at = Span { lo: m.sig_end, hi: m.sig_end };
                     out.push(Diag::new("E040", s, format!("`main` {} files here but doesn't declare it", if k == 0 { "reads" } else { "writes" }))
                         .fix(format!("declare `{} {}`", word, text), at, format!(" {} {}", word, text)));
@@ -1113,6 +1139,65 @@ impl<'a> Checker<'a> {
         Ok((it, keys))
     }
 
+    /// `m.sorted(by: -it.n)`, `m.top(5)` and `m.first(5)` give a map: its entries keep that order.
+    /// `it` is the value and `key` the key, which also decides between equal ones.
+    fn map_sorted(&mut self, h: HExpr, k: Ty, v: Ty, m: &str, a: &[Arg], sp: Span) -> R<HExpr> {
+        let t = h.ty;
+        let ks = self.types.array(k);
+        let count = if m == "sorted" { None } else { Some(self.args(m, a, &[INT], sp)?.remove(0)) };
+        if m == "top" && !matches!(v, INT | FLOAT) {
+            return Err(Diag::new("E022", sp, format!("`top` puts the biggest numbers first, and these values are {}", self.types.name(v))).note(None, "say what to go by: `m.sorted(by: -it.count).first(5)`"));
+        }
+        let ex = |k, ty| HExpr { k, ty, span: sp };
+        let at = |r, ty| Place { root: r, proj: vec![], ty, span: sp };
+        let (src, keys, out) = (self.temp(t, sp), self.temp(ks, sp), self.temp(t, sp));
+        let name = |s: &str| Name { s: s.into(), span: sp };
+        self.scopes.push(vec![]);
+        let key = self.declare(&name("key"), k, false);
+        let it = self.declare(&name("it"), v, false);
+        let value = ex(HK::MapGet(Box::new(ex(HK::Var(src), t)), Box::new(ex(HK::Var(key), k))), v);
+        let mut by = vec![];
+        let mut fail = None;
+        for (i, x) in a.iter().enumerate().filter(|_| m == "sorted") {
+            if i == 0 && x.name.as_ref().map(|n| n.s.as_str()) != Some("by") {
+                fail = Some(Diag::new("E023", x.e.span, "say what to sort by with `by:`; `it` is the value and `key` the key").note(None, "example: `m.sorted(by: -it.count, key)`"));
+                break;
+            }
+            match self.expr(&x.e, None) {
+                Ok(mut h) if matches!(h.ty, INT | FLOAT | STR | BOOL) => {
+                    if !put_for(&mut h, it, &value) {
+                        fail = Some(Diag::new("E022", x.e.span, "this is too much for a sort key; put it in the map first"));
+                    }
+                    by.push(h)
+                }
+                Ok(h) => fail = Some(Diag::new("E022", x.e.span, format!("{} has no order; sort by an int, float, bool or str", self.types.name(h.ty)))),
+                Err(d) => fail = Some(d),
+            }
+        }
+        self.scopes.pop();
+        if let Some(d) = fail {
+            return Err(d);
+        }
+        if m == "top" {
+            by.push(ex(HK::Neg(Box::new(value.clone())), v));
+        }
+        by.push(ex(HK::Var(key), k));
+        let mut s = vec![SK::Let(src, h), SK::Let(keys, ex(HK::B(Bi::MapKeys, vec![ex(HK::Var(src), t)]), ks))];
+        if m != "first" {
+            s.push(SK::Sort(at(keys, ks), key, by));
+        }
+        s.push(SK::Let(out, ex(HK::Map(vec![]), t)));
+        let mut list = ex(HK::Var(keys), ks);
+        if let Some(n) = count {
+            list = ex(HK::B(Bi::ArrFirst, vec![list, n]), ks);
+        }
+        let each = self.temp(k, sp);
+        let val = ex(HK::MapGet(Box::new(ex(HK::Var(src), t)), Box::new(ex(HK::Var(each), k))), v);
+        let place = Place { root: out, proj: vec![Proj::Key(ex(HK::Var(each), k))], ty: v, span: sp };
+        s.push(SK::For(It::Arr(None, each, list), vec![HS { k: SK::Assign(place, AssignOp::Set, val), span: sp }]));
+        Ok(ex(HK::Block(s.into_iter().map(|k| HS { k, span: sp }).collect(), Box::new(ex(HK::Var(out), t))), t))
+    }
+
     // ---- expressions ----
 
     pub fn expr(&mut self, e: &Expr, want: Option<Ty>) -> R<HExpr> {
@@ -1191,6 +1276,7 @@ impl<'a> Checker<'a> {
                 mk(HK::Not(Box::new(a)), BOOL)
             }
             ExprKind::Bin(op, a, b) => self.bin(*op, a, b, want, sp),
+            ExprKind::Type(_) => Err(Diag::new("E022", sp, "this is a type, and a value is needed here")),
             ExprKind::Range(..) => Err(Diag::new("E022", sp, "a range can only be looped over or used in a slice")),
             ExprKind::Field(a, f) => {
                 let h = self.expr(a, None)?;
@@ -1864,6 +1950,7 @@ impl<'a> Checker<'a> {
                     "has" | "contains" | "contains_key" => with(self, Bi::MapHas, &[k], BOOL),
                     "keys" => with(self, Bi::MapKeys, &[], ks),
                     "values" => with(self, Bi::MapValues, &[], vs),
+                    "sorted" | "top" | "first" => self.map_sorted(h, k, v, m, a, sp),
                     _ => Err(self.no_method(t, n)),
                 };
             }
@@ -1875,7 +1962,7 @@ impl<'a> Checker<'a> {
         let list: &[&str] = match self.types.get(t) {
             T::Str => &METHODS[..18],
             T::Array(_) => &ARR_METHODS[..],
-            T::Map(..) => &["len", "get", "has", "keys", "values", "remove", "clear"],
+            T::Map(..) => &["len", "get", "has", "keys", "values", "sorted", "top", "first", "remove", "clear"],
             _ => &[],
         };
         let alias = match n.s.as_str() {

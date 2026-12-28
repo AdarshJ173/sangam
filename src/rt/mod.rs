@@ -85,7 +85,7 @@ impl Access {
             let p = p.trim_end_matches('/');
             p.is_empty() && path.starts_with('/') || up > 0 && ups(p) == (up, "") || p == "." && !path.starts_with('/') || norm(path).strip_prefix(&norm(p)).is_some_and(|r| r.starts_with('/'))
         };
-        if list.iter().any(|p| norm(p) == norm(path) || !dots(p) && (glob(&norm(p), &norm(path)) || inside(p))) {
+        if list.iter().any(|p| p == "*" || norm(p) == norm(path) || !dots(p) && (glob(&norm(p), &norm(path)) || inside(p))) {
             return Ok(());
         }
         let w = if write { "writes" } else { "reads" };

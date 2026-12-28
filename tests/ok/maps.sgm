@@ -14,3 +14,18 @@ test "a field can be read before its key is set" {
     a[k].all.push(5)
     assert before.len() == 0 and a[k].all == [5] and a["other"].all.len() == 0
 }
+test "maps in order" {
+    var n: {str: int} = {}
+    for w in "b a c b a b".words() { n[w] += 1 }
+    var o: [str] = []
+    for k, v in n.top(2) { o.push("{k}{v}") }
+    assert o == ["b3", "a2"]
+    assert n.sorted().keys() == ["a", "b", "c"] and n.first(1).keys() == ["b"] and n.keys() == ["b", "a", "c"]
+    assert n.sorted(by: it).keys() == ["c", "a", "b"] and n.top(100).len() == 3
+    var a: {str: {n: int, all: [int]}} = {}
+    for i, w in "x y x z y x".words() { a[w].n += 1  a[w].all.push(i) }
+    assert a.sorted(by: -it.n, key).keys() == ["x", "y", "z"]
+    assert a.sorted(by: it.all.len(), -it.all[0]).first(1)["z"].all == [3]
+    assert a.sorted(by: if key == "y" { 0 } else { 1 }).keys().first() == "y"
+    assert {1: 0.5, 2: 1.5}.top(1).keys() == [2]
+}

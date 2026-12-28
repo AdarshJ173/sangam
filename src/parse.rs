@@ -13,6 +13,8 @@ pub struct Parser<'a> {
     /// In a loop or `if` header, `Name {` starts the block and not a struct value.
     no_struct: bool,
     nest: u32,
+    /// Structs written in place, as in `{str: {n: int, worst: float}}`.
+    anon: Vec<Struct>,
 }
 type R<T> = Result<T, Diag>;
 
@@ -25,8 +27,9 @@ pub fn parse(src: &str) -> (Program, Vec<Diag>) {
             return (Program::default(), errs);
         }
     };
-    let mut p = Parser { src, t, p: 0, errs, no_struct: false, nest: 0 };
-    let prog = p.program();
+    let mut p = Parser { src, t, p: 0, errs, no_struct: false, nest: 0, anon: vec![] };
+    let mut prog = p.program();
+    prog.structs.append(&mut p.anon);
     (prog, p.errs)
 }
 
@@ -106,12 +109,33 @@ impl<'a> Parser<'a> {
 
     fn program(&mut self) -> Program {
         let mut pr = Program::default();
+        let mut script: Vec<Stmt> = vec![];
         loop {
             self.nl();
             if matches!(self.cur(), Tok::Eof) {
                 break;
             }
             let start = self.p;
+            if !["fn", "struct", "test", "const", "pub", "import", "use", "from", "def", "function", "func", "class", "enum", "impl", "type", "#"].iter().any(|k| self.at(k)) {
+                // Statements on their own are the program.
+                match self.stmt() {
+                    Ok(s) => {
+                        if !matches!(self.cur(), Tok::Newline | Tok::Eof | Tok::Ident(_)) && !self.at(";") {
+                            self.errs.push(Diag::new("E010", self.span(), format!("expected the end of the statement, found {}", self.found())));
+                            self.skip_line();
+                        }
+                        script.push(s);
+                    }
+                    Err(d) => {
+                        self.errs.push(d);
+                        if self.p == start {
+                            self.bump();
+                        }
+                        self.skip_line();
+                    }
+                }
+                continue;
+            }
             let r = self.item(&mut pr);
             if let Err(d) = r {
                 self.errs.push(d);
@@ -129,7 +153,55 @@ impl<'a> Parser<'a> {
                 }
             }
         }
+        if let (Some(a), Some(b)) = (script.first(), script.last()) {
+            let (a, z) = (a.span, a.span.to(b.span));
+            if pr.fns.iter().any(|f| f.name.s == "main") {
+                self.errs.push(Diag::new("E010", a, "this statement is outside every function, and the program has a `main`").note(None, "move it into `main`, or leave `main` out and write all statements like this"));
+                return pr;
+            }
+            let any = Expr { k: ExprKind::Str(vec![StrPieceX::Text("*".into())], "*".into()), span: a };
+            // It may write where a path is written out.
+            let mut writes = vec![];
+            for (i, t) in self.t.iter().enumerate() {
+                if let (Tok::Ident(n), Some(Tok::Str(p))) = (&t.tok, self.t.get(i + 2).map(|t| &t.tok)) {
+                    if (n == "write" || n == "append") && self.t[i + 1].tok == Tok::P("(") {
+                        if let [StrPart::Text(p)] = &p[..] {
+                            writes.push(Expr { k: ExprKind::Str(vec![StrPieceX::Text(p.clone())], p.clone()), span: self.t[i + 2].span });
+                        }
+                    }
+                }
+            }
+            let at = Span { lo: a.lo, hi: a.lo };
+            pr.fns.push(Fn { name: Name { s: "main".into(), span: at }, params: vec![], ret: None, reads: vec![any], writes, body: Block { stmts: script, span: z }, sig_end: a.lo, whole: z });
+            pr.script = true;
+        }
         pr
+    }
+    /// The fields of a struct, after its `{`.
+    fn fields(&mut self) -> R<Vec<Param>> {
+        let mut fields = vec![];
+        loop {
+            self.nl();
+            if self.eat("}") {
+                break;
+            }
+            let n = self.name("a field")?;
+            // In a record written in place, a bare name is text.
+            let ty = if self.at(",") || self.at("}") || self.at("=") || matches!(self.cur(), Tok::Newline) { TyX { k: TyKind::Named("str".into()), span: n.span } } else {
+                self.expect(":", "between a field and its type")?;
+                self.ty()?
+            };
+            let default = if self.eat("=") { Some(self.expr()?) } else { None };
+            fields.push(Param { name: n, mutable: false, ty, default });
+            if !self.eat(",") {
+                if matches!(self.cur(), Tok::Newline) {
+                    continue;
+                }
+                self.expect("}", "or `,` after a field")?;
+                break;
+            }
+        }
+        Ok(fields)
     }
 
     fn item(&mut self, pr: &mut Program) -> R<()> {
@@ -140,25 +212,7 @@ impl<'a> Parser<'a> {
         if self.eat("struct") {
             let name = self.name("a struct")?;
             self.expect("{", "after the struct's name")?;
-            let mut fields = vec![];
-            loop {
-                self.nl();
-                if self.eat("}") {
-                    break;
-                }
-                let n = self.name("a field")?;
-                self.expect(":", "between a field and its type")?;
-                let ty = self.ty()?;
-                let default = if self.eat("=") { Some(self.expr()?) } else { None };
-                fields.push(Param { name: n, mutable: false, ty, default });
-                if !self.eat(",") {
-                    if matches!(self.cur(), Tok::Newline) {
-                        continue;
-                    }
-                    self.expect("}", "or `,` after a field")?;
-                    break;
-                }
-            }
+            let fields = self.fields()?;
             pr.decls.push(sp.to(self.prev()));
             pr.structs.push(Struct { name, fields });
             return Ok(());
@@ -256,6 +310,17 @@ impl<'a> Parser<'a> {
             return Ok(TyX { k: TyKind::Array(Box::new(t)), span: s.to(self.prev()) });
         }
         if self.eat("{") {
+            // `{str: int}` is a map; `{path: str, ms: float = 0.0}` and `{path, user}` are records.
+            let map = matches!(self.cur(), Tok::Ident(n) if ["int", "str", "bool", "float", "String", "string", "i64", "Int"].contains(&n.as_str())) && !matches!(self.cur(), Tok::Newline);
+            if !map && matches!(self.cur(), Tok::Ident(_) | Tok::Newline) {
+                let fields = self.fields()?;
+                let sp = s.to(self.prev());
+                let name: String = self.src[sp.lo as usize..sp.hi as usize].split_whitespace().collect::<Vec<_>>().join(" ");
+                if !self.anon.iter().any(|a| a.name.s == name) {
+                    self.anon.push(Struct { name: Name { s: name.clone(), span: sp }, fields });
+                }
+                return Ok(TyX { k: TyKind::Named(name), span: sp });
+            }
             let k = self.ty()?;
             if self.at("}") {
                 self.bump();
@@ -572,7 +637,7 @@ impl<'a> Parser<'a> {
         }
         self.postfix()
     }
-    fn args(&mut self) -> R<Vec<Arg>> {
+    fn args(&mut self, reads: bool) -> R<Vec<Arg>> {
         let old = std::mem::replace(&mut self.no_struct, false);
         let mut v = vec![];
         loop {
@@ -589,7 +654,13 @@ impl<'a> Parser<'a> {
             };
             let ms = self.span();
             let mutable = if self.eat("mut") { Some(ms) } else { None };
-            v.push(Arg { name, mutable, e: self.expr()? });
+            let e = if reads && v.len() == 1 && name.is_none() && (self.at("{") || self.at("[")) {
+                let t = self.ty()?;
+                Expr { span: t.span, k: ExprKind::Type(t) }
+            } else {
+                self.expr()?
+            };
+            v.push(Arg { name, mutable, e });
             self.nl();
             if !self.eat(",") {
                 self.expect(")", "or `,` after an argument")?;
@@ -605,7 +676,8 @@ impl<'a> Parser<'a> {
             let s = e.span;
             if self.at("(") {
                 self.bump();
-                let a = self.args()?;
+                let reads = matches!(&e.k, ExprKind::Name(n) if matches!(n.as_str(), "json" | "csv" | "from_json"));
+                let a = self.args(reads)?;
                 e = Expr { k: ExprKind::Call(Box::new(e), a), span: s.to(self.prev()) };
             } else if self.at("[") {
                 self.bump();
@@ -638,7 +710,7 @@ impl<'a> Parser<'a> {
                 let n = self.name("a field or method")?;
                 if self.at("(") {
                     self.bump();
-                    let a = self.args()?;
+                    let a = self.args(false)?;
                     e = Expr { k: ExprKind::Method(Box::new(e), n, a), span: s.to(self.prev()) };
                 } else {
                     let sp = s.to(n.span);
@@ -679,8 +751,9 @@ impl<'a> Parser<'a> {
                                 None => (h.hi as usize, None),
                             };
                             let sub = lex(self.src, h.lo as usize, end)?;
-                            let mut sp = Parser { src: self.src, t: sub, p: 0, errs: vec![], no_struct: false, nest: self.nest };
+                            let mut sp = Parser { src: self.src, t: sub, p: 0, errs: vec![], no_struct: false, nest: self.nest, anon: vec![] };
                             let e = if matches!(sp.cur(), Tok::Newline | Tok::Eof) { Err(Diag::new("E010", h, "empty `{}` in a string").fix("write plain braces", Span { lo: h.lo - 1, hi: h.hi + 1 }, "{{}}")) } else { sp.expr() };
+                            self.anon.append(&mut sp.anon);
                             match e {
                                 Ok(e) if matches!(sp.cur(), Tok::Newline | Tok::Eof) => out.push(StrPieceX::Expr(e, dec)),
                                 // Leave it to the checker: scan patterns such as "{status:int}" land here.

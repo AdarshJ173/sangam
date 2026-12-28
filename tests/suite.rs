@@ -24,6 +24,10 @@ fn ok() {
     // Not found by patterns with `**`, or the text would count twice.
     let _ = std::os::unix::fs::symlink("x.txt", "/tmp/sangam-tree/a/link.txt");
     for f in files("ok") {
+        if f.contains("script") {
+            let (c, o, e) = sangam(&["run", &f]);
+            assert!(c == 0, "{}\n{}{}", f, o, e);
+        }
         for t in ["1", "4"] {
             let (c, o, e) = sangam(&["test", "--threads", t, &f]);
             assert!(c == 0, "{} on {} threads\n{}{}", f, t, o, e);

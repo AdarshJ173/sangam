@@ -72,6 +72,8 @@ pub enum ExprKind {
     Array(Vec<Expr>),
     Fill(Box<Expr>, Box<Expr>),
     Map(Vec<(Expr, Expr)>),
+    /// A type where a value could stand: `json(path, {id: int})`.
+    Type(TyX),
     Range(Box<Expr>, Box<Expr>, bool),
     If(Box<Expr>, Box<Expr>, Box<Expr>),
     /// `[e for x in xs if c]`, with one or two loop names.
@@ -157,4 +159,6 @@ pub struct Program {
     pub consts: Vec<(Name, Expr)>,
     /// Where the structs and constants are.
     pub decls: Vec<Span>,
+    /// Statements stood on their own, and `main` is made of them.
+    pub script: bool,
 }
