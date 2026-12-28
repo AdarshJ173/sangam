@@ -22,7 +22,7 @@ import argparse, importlib.util, json, os, random, re, shutil, statistics, subpr
 
 import duckdb
 
-from run import ENV, HERE, ROOT, SGM, machine
+from run import ENV, HERE, ROOT, SGM, machine, quiet
 
 spec = importlib.util.spec_from_file_location("questions", f"{ROOT}/experiments/followups/run.py")
 Q = importlib.util.module_from_spec(spec)
@@ -108,6 +108,8 @@ def main():
             order = list(range(len(qs))) if i < 2 else rnd.sample(range(len(qs)), len(qs))
             turns = rnd.sample(WHO, len(WHO))
             tmp = tempfile.mkdtemp(prefix="followups-")
+            state = {}
+            quiet(state)
             R = {w: ask(w, [qs[j] for j in order], path, reader, tmp) for w in turns}
             differ = 0
             for w in WHO[1:]:
@@ -115,13 +117,17 @@ def main():
                     if not Q.same(x, y):
                         differ += 1
                         print("differs from", w, qs[j][0], x, y, sep="\n")
+            alone = []
+            for j in order[:5]:
+                open(f"{tmp}/q.sgm", "w").write(qs[j][0])
+                alone.append(clock([SGM, "--no-cache", "run", f"{tmp}/q.sgm"])[0])
             size = lambda p: round(os.path.getsize(p) / 1e6, 1)
             store = sum(os.path.getsize(os.path.join(d, f)) for d, _, fs in os.walk(f"{tmp}/store") for f in fs)
             each = lambda w: [ms(x) for x in R[w][1]]
             r = {"file": name, "bytes": os.path.getsize(path), "answers_that_differ": differ, "questions_from_kept_fields": R["sangam"][3], "sangam_disk_mb": round(store / 1e6, 1), "duckdb_disk_mb": size(f"{tmp}/duckdb.db"),
-                 "duckdb_load_ms": ms(R["duckdb"][0]), "sangam_each_ms": each("sangam"), "duckdb_process_each_ms": each("duckdb"), "duckdb_query_each_ms": each("duckdb_kept_open"),
+                 "duckdb_load_ms": ms(R["duckdb"][0]), "sangam_each_ms": each("sangam"), "sangam_no_cache_first_5_ms": [ms(x) for x in alone], "duckdb_process_each_ms": each("duckdb"), "duckdb_query_each_ms": each("duckdb_kept_open"),
                  "total_ms": {n: {w: ms(R[w][0] + sum(R[w][1][:n])) for w in WHO} for n in Q.MARKS},
-                 "date": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "compiler": m["compiler"], "machine": m["machine"], "cores": m["cores"], "repeat": i + 1, "question_order": order, "contender_order": turns,
+                 "date": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "compiler": m["compiler"], "machine": m["machine"], "cores": m["cores"], "busy_before": state["busy_before"], "repeat": i + 1, "question_order": order, "contender_order": turns,
                  "duckdb_columns_disk_mb": size(f"{tmp}/duckdb_columns.db"), "duckdb_columns_load_ms": ms(R["duckdb_columns"][0]), "duckdb_cli_each_ms": each("duckdb_cli"), "duckdb_columns_each_ms": each("duckdb_columns"),
                  "duckdb_columns_query_each_ms": each("duckdb_columns_open"), "duckdb_raw_each_ms": each("duckdb_raw")}
             shutil.rmtree(tmp)
