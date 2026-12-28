@@ -1710,7 +1710,8 @@ impl<'h> Lower<'h> {
             let o = self.bin(Op::Or, o, t);
             self.ctx_store(ctx::SUMS, o);
         }
-        if self.in_flow && self.t().has_heap(p.ty) {
+        let text = p.ty == STR && matches!(op, AssignOp::Max | AssignOp::Min);
+        if self.in_flow && self.t().has_heap(p.ty) && !text {
             if let Some(h) = self.holder(p) {
                 w = self.promote(w, p.ty, h);
             }
@@ -1727,12 +1728,18 @@ impl<'h> Lower<'h> {
             }
             if op != AssignOp::Set {
                 let old: Vec<V> = self.env[o..o + w.len()].to_vec();
-                w = self.combine(op, &old, &w, p.ty, sp);
+                w = if text { self.better(op, &old, &w, NONE) } else { self.combine(op, &old, &w, p.ty, sp) };
             }
             self.env[o..o + w.len()].copy_from_slice(&w);
             return;
         }
+        let h = if text && self.in_flow { self.holder(p) } else { None };
         let (l, new) = self.place(p);
+        if text {
+            let old = self.load_loc(&l, STR);
+            let r = self.better(op, &old, &w, h.unwrap_or(NONE));
+            return self.store_loc(&l, STR, &r);
+        }
         if op == AssignOp::Set {
             return self.store_loc(&l, p.ty, &w);
         }
@@ -1744,6 +1751,15 @@ impl<'h> Lower<'h> {
             r = vec![self.emit(Op::Select, cl, n, w[0], r[0], 0)];
         }
         self.store_loc(&l, p.ty, &r);
+    }
+    /// The later or the earlier of two texts. In a flow the new one is copied, when it is the better, to where
+    /// `holder` keeps its text.
+    fn better(&mut self, op: AssignOp, old: &[V], new: &[V], holder: V) -> Vec<V> {
+        let (a, b) = (self.spill(old), self.spill(new));
+        let kind = self.int((op == AssignOp::Max) as i64 | (self.in_flow as i64) << 1);
+        let h = if holder == NONE { self.int(0) } else { holder };
+        let r = self.rt(rf::rt_str_better as usize, &[kind, h, a, b], None);
+        vec![r, self.ctx_load(ctx::RET)]
     }
     fn combine(&mut self, op: AssignOp, a: &[V], b: &[V], ty: Ty, sp: Span) -> Vec<V> {
         let bop = match op {

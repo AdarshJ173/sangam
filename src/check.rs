@@ -605,7 +605,7 @@ impl<'a> Checker<'a> {
         self.errs.truncate(errs);
         self.vars.truncate(vars);
         let (Some(steps), Some(mut leaf)) = (steps, leaf) else { return };
-        let start = start.map(|s| match (&leaf, s) {
+        let start = start.filter(|_| !matches!(&leaf, Shape::Is(TyKind::Named(n)) if n == "str")).map(|s| match (&leaf, s) {
             (Shape::Is(TyKind::Named(n)), "min") if n == "float" => "inf",
             (Shape::Is(TyKind::Named(n)), _) if n == "float" => "-inf",
             (_, "min") => "int_max",
@@ -1114,8 +1114,8 @@ impl<'a> Checker<'a> {
                     AssignOp::Add | AssignOp::Sub => (num, Merge::Add),
                     AssignOp::Mul => (num, Merge::Mul),
                     AssignOp::Div | AssignOp::Rem => (num, Merge::Keep),
-                    AssignOp::Max => (num, Merge::Max),
-                    AssignOp::Min => (num, Merge::Min),
+                    AssignOp::Max => (num || t == STR, Merge::Max),
+                    AssignOp::Min => (num || t == STR, Merge::Min),
                     AssignOp::Or => (matches!(t, BOOL | INT), Merge::Or),
                     AssignOp::And => (matches!(t, BOOL | INT), Merge::And),
                 };
@@ -2304,10 +2304,21 @@ impl<'a> Checker<'a> {
                 }
                 let mut v = v.into_iter();
                 let mut acc = v.next().unwrap();
-                if !matches!(acc.ty, INT | FLOAT) {
-                    return Err(self.op_err(sp, n, acc.ty));
-                }
                 let t = acc.ty;
+                if t == STR {
+                    let mut s = vec![];
+                    for y in v {
+                        let (x, y) = (self.twice(acc, &mut s), self.want(y, STR)?);
+                        let y = self.twice(y, &mut s);
+                        let op = if n == "min" { BinOp::Le } else { BinOp::Ge };
+                        let c = HExpr { k: HK::Bin(op, Box::new(x.clone()), Box::new(y.clone())), ty: BOOL, span: sp };
+                        acc = HExpr { k: HK::If(Box::new(c), Box::new(x), Box::new(y)), ty: STR, span: sp };
+                    }
+                    return Ok(block(s, acc));
+                }
+                if !matches!(t, INT | FLOAT) {
+                    return Err(self.op_err(sp, n, t));
+                }
                 for y in v {
                     let y = self.want(y, t)?;
                     acc = HExpr { k: HK::B(if n == "min" { Bi::Min } else { Bi::Max }, vec![acc, y]), ty: t, span: sp };
@@ -2583,8 +2594,8 @@ impl<'a> Checker<'a> {
                     "index_of" => with(self, Bi::ArrIndexOf, &[e], INT),
                     "join" if e == STR => with(self, Bi::ArrJoin, &[STR], STR),
                     "sum" if num => with(self, Bi::ArrSum, &[], e),
-                    "max" if num => with(self, Bi::ArrMax, &[], e),
-                    "min" if num => with(self, Bi::ArrMin, &[], e),
+                    "max" if num || e == STR => with(self, Bi::ArrMax, &[], e),
+                    "min" if num || e == STR => with(self, Bi::ArrMin, &[], e),
                     "sorted" => {
                         let (it, keys) = self.sort_keys(a, e, sp)?;
                         let tmp = self.temp(t, sp);

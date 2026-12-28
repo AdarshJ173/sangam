@@ -239,7 +239,7 @@ test "helpers" {
 
 `flow` runs its body on all cores. Inside it, a variable from outside can only be **merged into**: `+=`,
 `-=`, `max=`, `min=`, `|=`, `&=`, `.push(x)`, `.add(x)`, the same through `m[key]`, `m[key].field` or `xs[i]`,
-`m[key] = x` (the last one in the file stays), `if x.f > m[key].f { m[key] = x }` (the best one stays), and `out[i] = x` where `i` is the loop's own index. It can't read
+`last[key] max= r.date` on text as well as numbers (empty text is skipped), `m[key] = x` (the last one in the file stays), `if x.f > m[key].f { m[key] = x }` (the best one stays), and `out[i] = x` where `i` is the loop's own index. It can't read
 that variable, `print`, or `break`, and it has no line numbers over one file. When a step needs an earlier one,
 use `for`. Every `flow` above works with `for` too.
 

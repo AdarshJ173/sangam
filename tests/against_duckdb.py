@@ -31,8 +31,10 @@ def one():
         elif x<.65: flds.add("location"); cond.append('r.location.starts_with("S")'); sc.append("location like 'S%'")
         elif x<.8: flds.add("date"); cond.append('r.date >= "2021-06" and r.date < "2022-02"'); sc.append("date>='2021-06' and date<'2022-02'")
         elif x<.9: flds.add("location"); cond.append('r.location.matches(r"^[A-M].*land$")'); sc.append("regexp_matches(location,'^[A-M].*land$')")
-        src=f'csv("{cov[1]}", {{{", ".join(sorted(flds)+opt)}}})'
         aggs=[];sa=[]
+        if random.random()<.5:
+            x=random.choice(["location","iso_code","date"]); flds.add(x); lo=random.random()<.5
+            aggs.append((f"K.text {'min=' if lo else 'max='} r.{x}","v.text")); sa.append(f"{'min' if lo else 'max'}({x})")
         for n in nums:
             a=random.choice(["sum","max","min","n","avg","distinct","median"]); f=f"{n}_{a}"; ok=f"r.{n} >= 0"
             d=f"try_cast({n} as double)"
@@ -43,6 +45,7 @@ def one():
             if a=="avg": aggs.append((f"if {ok} {{ K.{f} += r.{n}\nK.{f}c += 1 }}",f"(round(v.{f} / v.{f}c, 6) if v.{f}c > 0 else -5.0)")); sa.append(f"coalesce(round(avg({d}) filter ({d}>=0),6),-5)")
             if a=="distinct": aggs.append((f"K.{f}.add(r.{n})",f"len(v.{f})")); sa.append(f"count(distinct coalesce({d},-1))")
             if a=="median": aggs.append((f"K.{f}.push(r.{n})",f"v.{f}.sorted()[v.{f}.len() // 2]")); sa.append(f"list_sort(list(coalesce({d},-1)))[1+len(list(1))//2]")
+        src=f'csv("{cov[1]}", {{{", ".join(sorted(flds)+opt)}}})'
     else:
         ks=random.sample(["name0","rust_version","vers0","yanked","nd","v"],random.choice([1,1,2])); t="crates"
         key={"name0":"r.name[:2].lower()","vers0":'r.vers.split(".")[0]',"nd":"len(r.deps)","yanked":"r.yanked"}; sk={"name0":"lower(substr(name,1,2))","vers0":"split_part(vers,'.',1)","rust_version":"coalesce(rust_version,'')"}
@@ -53,12 +56,13 @@ def one():
         elif x<.6: cond.append('r.links != ""');sc.append("links is not null and links!=''")
         elif x<.8: cond.append(r'r.vers.matches(r"^0\.\d+\.\d+$") and not r.yanked');sc.append(r"regexp_matches(vers,'^0\.\d+\.\d+$') and not yanked")
         aggs=[];sa=[]
-        for a in random.sample(["n","deps","maxd","names","opt","last"],random.choice([1,2,3])):
+        for a in random.sample(["n","deps","maxd","names","opt","last","first"],random.choice([1,2,3])):
             if a=="n": aggs.append(("K.n += 1","v.n"));sa.append("count(*)")
             if a=="deps": aggs.append(("K.d += len(r.deps)","v.d"));sa.append("sum(nd)")
             if a=="maxd": aggs.append(("K.m max= len(r.deps)","v.m"));sa.append("max(nd)")
             if a=="names": aggs.append(("K.s.add(r.name)","len(v.s)"));sa.append("count(distinct name)")
             if a=="opt": aggs.append(("for d in r.deps { if d.optional { K.o += 1 } }","v.o"));sa.append("sum(len(list_filter(deps, lambda d: d.optional)))")
+            if a=="first": aggs.append(("K.first min= r.name.lower()","v.first"));sa.append("min(lower(name))")
             if a=="last": aggs.append(("K.w max= len(r.name)","v.w"));sa.append("max(strlen(name))")
         body=" ".join(k for k in ks)+" ".join(cond)+" ".join(a for a,_ in aggs)
         use=[f for f in fl if ("r."+f.split(":")[0].split(" ")[0]) in " ".join([key.get(k,"r."+k) for k in ks]+cond+[a for a,_ in aggs])]

@@ -27,6 +27,22 @@ pub unsafe extern "C" fn rt_copy(c: C, ty: Ty, w: *mut i64, a: *mut super::arena
     o.copy(ty, w, w, to, !a.is_null() && a != &mut (*c).arena as *mut _);
 }
 
+/// The later or the earlier of two texts; empty text is nothing yet. In a flow the new one moves to where the old one is.
+pub unsafe extern "C" fn rt_str_better(c: C, kind: i64, holder: *const i64, a: *const i64, b: *mut i64) -> *const u8 {
+    let (x, y) = (str_of(a), str_of(b));
+    let best = !y.is_empty() && (x.is_empty() || if kind & 1 != 0 { y > x } else { y < x });
+    if !best {
+        (*c).ret = *a.add(1);
+        return *a as *const u8;
+    }
+    if kind & 2 != 0 {
+        let to = if holder.is_null() { &mut (*c).acc as *mut _ } else { *holder.add(3) as *mut super::arena::Arena };
+        ops(c).copy(STR, b, b, to, true);
+    }
+    (*c).ret = *b.add(1);
+    *b as *const u8
+}
+
 // ---- text output ----
 
 pub unsafe extern "C" fn rt_sink_new(c: C) {
@@ -1050,7 +1066,10 @@ pub unsafe extern "C" fn rt_builtin(c: C, b: i64, ty: Ty, a: *const i64, o: *mut
             if h.len == 0 && bi != Bi::ArrSum {
                 return c.trap("an empty array has no largest or smallest value");
             }
-            if e == FLOAT {
+            if e == STR {
+                let v = (0..h.len).map(|i| str_of((h.data as *const i64).add(i * 2)));
+                sub(o, if bi == Bi::ArrMax { v.max() } else { v.min() }.unwrap());
+            } else if e == FLOAT {
                 let v = std::slice::from_raw_parts(h.data as *const f64, h.len);
                 let r = match bi {
                     Bi::ArrSum => v.iter().sum::<f64>() + 0.0,

@@ -34,6 +34,7 @@ impl Ops<'_> {
             }
             Merge::Add | Merge::Or => 0,
             Merge::Mul => if f { 1f64.to_bits() as i64 } else { 1 },
+            Merge::Max | Merge::Min if ty == STR => return self.init(ty, o, a),
             Merge::Max => if f { f64::NEG_INFINITY.to_bits() as i64 } else { i64::MIN },
             Merge::Min => if f { f64::INFINITY.to_bits() as i64 } else { i64::MAX },
             Merge::And => if ty == BOOL { 1 } else { -1 },
@@ -85,7 +86,14 @@ impl Ops<'_> {
     }
 
     /// Merges the private value `s` into `d`. Returns false on integer overflow.
-    pub unsafe fn merge(&self, m: &Merge, ty: Ty, d: *mut i64, s: *const i64) -> bool {
+    pub unsafe fn merge(&self, m: &Merge, ty: Ty, d: *mut i64, s: *const i64, a: *mut Arena) -> bool {
+        if ty == STR && matches!(m, Merge::Max | Merge::Min) {
+            let (x, y) = (str_of(d), str_of(s));
+            if !y.is_empty() && (x.is_empty() || if *m == Merge::Max { y > x } else { y < x }) {
+                self.copy(ty, s, d, a, true);
+            }
+            return true;
+        }
         let (x, y) = (*d, *s);
         let (fx, fy) = (f64::from_bits(x as u64), f64::from_bits(y as u64));
         let f = ty == FLOAT;
@@ -103,7 +111,7 @@ impl Ops<'_> {
             Merge::Or => x | y,
             Merge::And => x & y,
             Merge::Last => {
-                self.copy(ty, s, d, self.arena_of(ty, d), true);
+                self.copy(ty, s, d, a, true);
                 return true;
             }
             Merge::First | Merge::Best(..) => unreachable!("these are only for map entries"),
@@ -131,7 +139,7 @@ impl Ops<'_> {
                 let T::Struct(st) = self.t.get(ty) else { unreachable!() };
                 let mut at = 0;
                 for (m, f) in v.iter().zip(&self.t.structs[st as usize].fields) {
-                    if !self.merge(m, f.ty, d.add(at), s.add(at)) {
+                    if !self.merge(m, f.ty, d.add(at), s.add(at), a) {
                         return false;
                     }
                     at += self.t.words(f.ty);
@@ -144,10 +152,10 @@ impl Ops<'_> {
                 let (dh, sh) = (&*(x as *const Arr), &*(y as *const Arr));
                 for i in 0..sh.len.min(dh.len) {
                     if st == 1 {
-                        let (mut a, b) = (*dh.data.add(i) as i64, *sh.data.add(i) as i64);
-                        self.merge(m, e, &mut a, &b);
-                        *dh.data.add(i) = a as u8;
-                    } else if !self.merge(m, e, dh.data.add(i * st) as _, sh.data.add(i * st) as _) {
+                        let (mut x, y) = (*dh.data.add(i) as i64, *sh.data.add(i) as i64);
+                        self.merge(m, e, &mut x, &y, dh.arena);
+                        *dh.data.add(i) = x as u8;
+                    } else if !self.merge(m, e, dh.data.add(i * st) as _, sh.data.add(i * st) as _, dh.arena) {
                         return false;
                     }
                 }
@@ -203,18 +211,11 @@ impl Ops<'_> {
                 if t {
                     self.copy(v, sv, dv, dh.arena, true);
                 }
-            } else if !self.merge(m, v, dv, sv) {
+            } else if !self.merge(m, v, dv, sv, dh.arena) {
                 return false;
             }
         }
         true
-    }
-    unsafe fn arena_of(&self, ty: Ty, d: *mut i64) -> *mut Arena {
-        match self.t.get(ty) {
-            T::Array(_) => (*(*d as *const Arr)).arena,
-            T::Map(..) => (*(*d as *const Map)).arena,
-            _ => unreachable!("`=` merges only happen inside maps"),
-        }
     }
 }
 
@@ -469,7 +470,7 @@ unsafe fn drive(ctx: &mut Ctx, id: usize, from: usize, n: usize, mut start: Opti
                         ok &= ops.merge_entries(m, *ty, *tot.add(o) as *mut Map, *mine.add(o) as *const Map, s.fresh[k].0, s.fresh[k].1);
                         k += 1;
                     } else if whole {
-                        ok &= ops.merge(m, *ty, tot.add(o), mine.add(o));
+                        ok &= ops.merge(m, *ty, tot.add(o), mine.add(o), &mut ctx.acc);
                     }
                     o += ops.t.words(*ty);
                 }
@@ -503,7 +504,7 @@ unsafe fn drive(ctx: &mut Ctx, id: usize, from: usize, n: usize, mut start: Opti
             // Already in.
         } else if r.tot.is_null() {
             r.tot = s.acc as *mut i64;
-        } else if !merge_all(ctx, fl, r.tot, s.acc as *const i64) {
+        } else if !{ let to: *mut Arena = &mut ctx.acc; merge_all(ctx, fl, r.tot, s.acc as *const i64, to) } {
             return None;
         }
         r.skipped.push((s.skipped, s.first));
@@ -513,11 +514,11 @@ unsafe fn drive(ctx: &mut Ctx, id: usize, from: usize, n: usize, mut start: Opti
     }
     Some(r)
 }
-unsafe fn merge_all(ctx: &mut Ctx, fl: &FlowRt, d: *mut i64, s: *const i64) -> bool {
+unsafe fn merge_all(ctx: &mut Ctx, fl: &FlowRt, d: *mut i64, s: *const i64, to: *mut Arena) -> bool {
     let ops = Ops { t: &ctx.shared.types };
     let mut o = 0;
     for (ty, m) in &fl.accs {
-        if !ops.merge(m, *ty, d.add(o), s.add(o)) {
+        if !ops.merge(m, *ty, d.add(o), s.add(o), to) {
             ctx.trap("a sum in this `flow` doesn't fit in an int");
             return false;
         }
@@ -563,7 +564,7 @@ pub unsafe extern "C" fn rt_flow_range(ctx: *mut Ctx, id: usize, lo: i64, hi: i6
         let k = base_key(sh, fl, env as _, acc).word(lo as u64).word(hi as u64);
         if let Some((_, tot)) = cache::load(fl.code, k, &Ops { t: &sh.types }, &fl.accs, acc, &mut ctx.acc) {
             sh.reused.fetch_add(chunks, Ordering::Relaxed);
-            merge_all(ctx, fl, acc, tot);
+            { let to: *mut Arena = &mut ctx.arena; merge_all(ctx, fl, acc, tot, to) };
             ctx.acc.ptr = mark;
             return;
         }
@@ -582,7 +583,7 @@ pub unsafe extern "C" fn rt_flow_range(ctx: *mut Ctx, id: usize, lo: i64, hi: i6
                 cache::save(fl.code, k, &[], &w);
             }
         }
-        merge_all(ctx, fl, acc, r.tot);
+        { let to: *mut Arena = &mut ctx.arena; merge_all(ctx, fl, acc, r.tot, to) };
     }
     ctx.acc.ptr = mark;
 }
@@ -940,7 +941,7 @@ unsafe fn flow_src(ctx: *mut Ctx, id: usize, p: *const u8, len: usize, env: i64,
         // The next run looks here first. (Where a skipped row is counts from other cuts, so not then.)
         cache::save(fl.code, k, &extra(skipped, first, &parts), w);
     }
-    merge_all(ctx, fl, acc, r.tot);
+    { let to: *mut Arena = &mut ctx.arena; merge_all(ctx, fl, acc, r.tot, to) };
     ctx.acc.ptr = mark;
     report_skipped(ctx, skipped, first);
 }

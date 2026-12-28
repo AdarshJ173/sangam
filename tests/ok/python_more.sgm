@@ -42,3 +42,23 @@ test "records that are absent" {
     flow r in json(path, {id: int, user: {name = "?", geo: {city, n: int = 0} = {}} = {}}) { cities["{r.user.name} {r.user.geo.city}"] += r.id + r.user.geo.n }
     assert cities == {"ann Pune": 1, "? ": 5, "bo ": 4}
 }
+test "largest and smallest text" {
+    let xs = ["b", "", "c", "a", "bb"]
+    assert max(xs) == "c" and min(["q", "c"]) == "c" and max("b", "a") == "b" and min("b", "a", "c") == "a"
+    var hi = ""
+    var lo = ""
+    var by = {}
+    flow i, x in xs {                              // empty text counts as nothing yet
+        hi max= x + "!"
+        lo min= x.upper()
+        by[i % 2].last max= x
+        by[i % 2].first min= x
+    }
+    assert hi == "c!" and lo == "A" and by[0].last == "c" and by[0].first == "b" and by[1].last == "a" and by[1].first == "a"
+    var all = ""
+    for k in 0..50 {
+        flow x in xs { all max= "{x}{k}" }
+        let junk = "zzzzzz{k}".repeat(9)
+    }
+    assert all == "c9"
+}
