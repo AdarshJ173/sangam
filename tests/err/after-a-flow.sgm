@@ -1,0 +1,6 @@
+//! E030 4
+cur = 0
+t = 0
+flow cur in range(3):
+    t += cur
+print(cur)

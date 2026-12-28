@@ -1829,6 +1829,18 @@ impl<'a> Checker<'a> {
         // `n = 0` before `for n in ..`: it is the same `n`, which keeps its last value after the loop.
         let before: Vec<Option<VarId>> = parts.iter().map(|n| self.lookup(&n.s).filter(|v| self.vars[*v as usize].mutable && self.vars[*v as usize].depth == self.flows.len())).collect();
         let first_new = self.vars.len();
+        if flow && stays {
+            let word = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '_');
+            let rest = self.src[sp.hi as usize..].to_string();
+            for n in parts.iter().filter(|n| n.s != "_" && self.lookup(&n.s).is_some_and(|v| self.vars[v as usize].name == n.s)).cloned().collect::<Vec<_>>() {
+                let next = rest.match_indices(&n.s).find(|(i, _)| !word(rest[..*i].chars().next_back()) && !word(rest[i + n.s.len()..].chars().next()));
+                // Read again before anything new goes in.
+                if next.is_some_and(|(i, _)| !rest[i + n.s.len()..].trim_start().starts_with('=') && !rest[..i].trim_end().ends_with("for") && !rest[..i].trim_end().ends_with("flow")) {
+                    let d = Diag::new("E030", n.span, format!("`{}` has no last value after a `flow`, whose iterations run in parallel", n.s)).note(None, "use `for`, or give the loop's variable another name");
+                    self.errs.push(d);
+                }
+            }
+        }
         let hit = match head {
             H::Range(a, b) => {
                 let v = self.declare(&names[0], INT, false);
