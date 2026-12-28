@@ -257,8 +257,8 @@ fn test(cx: &Cx, only: &str) {
     let (mut ok, mut bad) = (0, 0);
     let mut out = vec![];
     // Tests may read anything; they still can't write outside the temporary directory.
-    pr.shared.access.lock().unwrap().reads.push("*".into());
-    pr.shared.access.lock().unwrap().writes.push("/tmp/*".into());
+    pr.shared.access.write().unwrap().reads.push("*".into());
+    pr.shared.access.write().unwrap().writes.push("/tmp/*".into());
     let mut c = rt::ctx::Ctx::new(pr.shared, false);
     for (i, f) in h.fns.iter().enumerate() {
         let Some(name) = &f.test else { continue };

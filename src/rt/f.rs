@@ -1,6 +1,7 @@
 //! Runtime functions, called with the context first.
 
 use super::ctx::Ctx;
+use super::file::{Map as File, SMALL};
 use super::scan::{locate, Scanner};
 use super::value::*;
 use crate::hir::*;
@@ -421,20 +422,112 @@ pub unsafe extern "C" fn rt_assert_cmp(c: C, ty: Ty, a: *const i64, b: *const i6
     (*c).trap(format!("this assertion is false: {} {} {}", show(a), t, show(b)));
 }
 pub unsafe extern "C" fn rt_allow(c: C, write: i64, p: *const u8, n: usize) {
-    let mut a = (*c).shared.access.lock().unwrap();
+    let mut a = (*c).shared.access.write().unwrap();
     let t = text(p, n).to_string();
     if write != 0 { a.writes.push(t) } else { a.reads.push(t) }
 }
 
 // ---- records ----
 
+/// Small files stay in memory up to this many bytes in all, for the next time they are read. After
+/// that, a loop that keeps no text reads them into memory that is used again for the next file.
+const HELD: usize = 16 << 20;
+
+/// A plain file for one reader alone: in a buffer of this thread if it is small, else mapped. None if
+/// it isn't one.
+fn once(c: &mut Ctx, path: &[u8]) -> Result<Option<(File, Vec<u8>)>, String> {
+    use std::io::Read;
+    if path.iter().any(|c| matches!(c, b'*' | b'?' | b'[' | b'{')) || path == b"-" || c.shared.odd.load(std::sync::atomic::Ordering::Relaxed) || path.starts_with(b"/dev/") || path.starts_with(b"/proc/") {
+        return Ok(None);
+    }
+    let Ok(name) = std::str::from_utf8(path) else { return Ok(None) };
+    c.shared.access.read().unwrap().check(name, false)?;
+    // What goes wrong here goes wrong again on the usual way, which has the words for it.
+    let Ok(mut f) = std::fs::File::open(name) else { return Ok(None) };
+    let Ok(md) = f.metadata() else { return Ok(None) };
+    if !md.is_file() && !md.is_dir() {
+        // A pipe can be read only once, so what it held is kept.
+        let m = File::rest(&f).map_err(|e| format!("can't read `{}`: {}", name, super::io_text(&e)))?;
+        c.shared.odd.store(true, std::sync::atomic::Ordering::Relaxed);
+        c.shared.files.lock().unwrap().entry(name.into()).or_insert((m, crate::cache::Stat::from(&md)));
+        return Ok(None);
+    }
+    if !md.is_file() || md.len() == 0 {
+        return Ok(None);
+    }
+    if md.len() > SMALL as u64 {
+        let Ok(m) = File::map(&f, md.len() as usize) else { return Ok(None) };
+        if super::gzip::is(m.bytes()) {
+            unsafe { m.unmap() };
+            return Ok(None);
+        }
+        return Ok(Some((m, vec![])));
+    }
+    let mut b = c.bufs.pop().unwrap_or_else(|| vec![0; SMALL + 256]);
+    let mut n = 0;
+    while n <= SMALL {
+        match f.read(&mut b[n..SMALL + 1]) {
+            Ok(0) => break,
+            Ok(k) => {
+                n += k;
+                if n as u64 == md.len() {
+                    break;
+                }
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(_) => {
+                n = SMALL + 1;
+                break;
+            }
+        }
+    }
+    if n > SMALL || super::gzip::is(&b[..n]) {
+        c.bufs.push(b);
+        return Ok(None);
+    }
+    b[n..n + 128].fill(0);
+    Ok(Some((File { ptr: b.as_ptr(), len: n }, b)))
+}
+
 pub unsafe extern "C" fn rt_src_open(c: C, id: usize, p: *const u8, n: usize) -> *mut Scanner {
     let c = &mut *c;
-    let (plan, rec) = &c.shared.srcs[id];
+    let (plan, rec, brief) = &c.shared.srcs[id];
+    // Loops that were left early didn't give their readers back. Those of functions that have returned
+    // lie deeper on the stack; one of this very loop is from its last time round.
+    let here: usize;
+    std::arch::asm!("mov {}, rsp", out(reg) here, options(nomem, nostack, preserves_flags));
+    while c.scanners.last().is_some_and(|s| s.frame < here || s.frame == here && std::ptr::eq(s.plan, plan)) {
+        c.drop_scanner();
+    }
+    let path = std::slice::from_raw_parts(p, n);
+    if *brief && c.shared.held.load(std::sync::atomic::Ordering::Relaxed) > HELD {
+        match once(c, path) {
+            Ok(Some((m, b))) => {
+                let mut sc = match c.idle.take() {
+                    Some(s) if std::ptr::eq(s.plan, plan) => s,
+                    _ => Box::new(Scanner::new(plan, c.shared.types.words(*rec), *rec)),
+                };
+                sc.at = -1;
+                sc.range(std::ptr::null(), std::ptr::null());
+                sc.files(vec![m]);
+                sc.own = Some((m, b));
+                sc.path = (p, n);
+                sc.frame = here;
+                c.scanners.push(sc);
+                return &mut **c.scanners.last_mut().unwrap();
+            }
+            Ok(None) => {}
+            Err(e) => {
+                c.trap(e);
+                return std::ptr::null_mut();
+            }
+        }
+    }
     match super::flow::open(c, &text(p, n)) {
         Ok(f) => {
             let mut sc = Box::new(Scanner::new(plan, c.shared.types.words(*rec), *rec));
             sc.files(f.into_iter().map(|x| x.1).collect());
+            sc.frame = here;
             c.scanners.push(sc);
             &mut **c.scanners.last_mut().unwrap()
         }
@@ -452,6 +545,9 @@ unsafe fn src_next<const L: u8>(c: C, sc: *mut Scanner) -> i64 {
             if !b && !(*c).worker && (*sc).skipped > 0 && (*c).scanners.iter().any(|s| std::ptr::eq(&**s, sc)) {
                 let (n, f) = (std::mem::take(&mut (*sc).skipped), (*sc).first_skipped as usize);
                 super::flow::report_skipped(&mut *c, n, f);
+            }
+            if !b && (*c).scanners.last().is_some_and(|s| std::ptr::eq(&**s, sc)) {
+                (*c).drop_scanner();
             }
             b as i64
         }
@@ -830,7 +926,7 @@ pub unsafe extern "C" fn rt_builtin(c: C, b: i64, ty: Ty, a: *const i64, o: *mut
         }
         Bi::Files => {
             let p = String::from_utf8_lossy(str1()).to_string();
-            if let Err(e) = c.shared.access.lock().unwrap().check(&p, false) {
+            if let Err(e) = c.shared.access.read().unwrap().check(&p, false) {
                 return c.trap(e);
             }
             let v = if p.contains(['*', '?', '[', '{']) && (p.contains('*') || !std::path::Path::new(&p).exists()) {
@@ -850,7 +946,7 @@ pub unsafe extern "C" fn rt_builtin(c: C, b: i64, ty: Ty, a: *const i64, o: *mut
         Bi::Write | Bi::Append => {
             use std::io::Write;
             let p = String::from_utf8_lossy(str1()).to_string();
-            if let Err(e) = c.shared.access.lock().unwrap().check(&p, true) {
+            if let Err(e) = c.shared.access.read().unwrap().check(&p, true) {
                 return c.trap(e);
             }
             let r = if bi == Bi::Write {

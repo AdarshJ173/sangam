@@ -46,7 +46,11 @@ pub struct Ctx {
     pub clock: usize,
     /// For each type, a value nobody has written to.
     pub blanks: Vec<(crate::hir::Ty, *mut u64)>,
+    /// Readers in use, the innermost last, and one for lines that is free.
     pub scanners: Vec<Box<super::scan::Scanner>>,
+    pub idle: Option<Box<super::scan::Scanner>>,
+    /// Memory to read small files into.
+    pub bufs: Vec<Vec<u8>>,
 }
 
 pub const ARENA: usize = offset_of!(Ctx, arena);
@@ -73,7 +77,7 @@ impl Ctx {
         Box::new(Ctx {
             arena: Arena::new(), acc: Arena::new(), entry_rsp: 0, unwind: shared.unwind, stack_limit: here.saturating_sub(shared.stack), trapped: 0, inner_site: 0, trap_site: 0, trap_a: 0, trap_b: 0,
             bailed: 0, flag: 0, ret: 0, tmp: 0, sums: 0, args: [0; 64], rets: [0; 64], shared, msg: None, notes: vec![], sinks: vec![], out: vec![], to_err: false,
-            tail: std::ptr::null_mut(), worker, readers: vec![], regexes: vec![], blanks: vec![], clock: 0, scanners: vec![], pad: 0,
+            tail: std::ptr::null_mut(), worker, readers: vec![], regexes: vec![], blanks: vec![], clock: 0, scanners: vec![], idle: None, bufs: vec![], pad: 0,
         })
     }
     /// Forgets one run's memory and half-built text before the next.
@@ -84,6 +88,20 @@ impl Ctx {
         self.scanners.clear();
         self.to_err = false;
         self.tail = std::ptr::null_mut();
+    }
+    /// The innermost reader isn't needed any more.
+    pub fn drop_scanner(&mut self) {
+        let Some(mut s) = self.scanners.pop() else { return };
+        if let Some((m, b)) = s.own.take() {
+            if b.is_empty() {
+                unsafe { m.unmap() };
+            } else {
+                self.bufs.push(b);
+            }
+        }
+        if matches!(s.plan, super::scan::Plan::Lines(_)) && s.kept.is_none() {
+            self.idle = Some(s);
+        }
     }
     /// Stops the program with a message; compiled code checks after the call.
     #[cold]

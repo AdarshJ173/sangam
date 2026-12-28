@@ -597,13 +597,18 @@ pub fn write(sh: &Shared, path: &str, b: &[u8]) -> std::io::Result<()> {
 }
 pub fn open(ctx: &mut Ctx, path: &str) -> Result<Vec<(String, FMap)>, String> {
     let sh = ctx.shared;
-    sh.access.lock().unwrap().check(path, false)?;
+    sh.access.read().unwrap().check(path, false)?;
     let names = expand(Some(ctx), path).map_err(|e| format!("can't read `{}`: {}", path, super::io_text(&e)))?;
     let one = |p: &String| -> Result<FMap, String> {
         if let Some(f) = sh.files.lock().unwrap().get(p) {
             return Ok(f.0);
         }
         let (m, md) = FMap::open(p, sh.cache).map_err(|e| format!("can't read `{}`: {}", p, super::io_text(&e)))?;
+        if !md.is_file() {
+            sh.odd.store(true, Ordering::Relaxed);
+        } else if m.len <= super::file::SMALL {
+            sh.held.fetch_add(m.len, Ordering::Relaxed);
+        }
         // Another thread may have been first; everyone uses the same copy.
         Ok(sh.files.lock().unwrap().entry(p.clone()).or_insert_with(|| (m, cache::Stat::from(&md))).0)
     };

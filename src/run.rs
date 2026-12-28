@@ -6,7 +6,6 @@ use crate::lower::{program, Options, TrapKind, Unit};
 use crate::rt::ctx::{self, Ctx};
 use crate::rt::*;
 use crate::x64::*;
-use std::sync::Mutex;
 
 extern "C" {
     fn mmap(a: *mut u8, len: usize, prot: i32, flags: i32, fd: i32, off: i64) -> *mut u8;
@@ -98,8 +97,8 @@ pub fn load(h: &Hir, opt: &Options, src: &str, threads: usize, cache: bool) -> P
         accs: f.accs,
     }).collect();
     let shared = Box::leak(Box::new(Shared {
-        types: h.types.clone(), flows, srcs: u.srcs.iter().map(|s| (scan::Plan::new(&h.types, &s.kind, s.rec, &s.need, s.skip), s.rec)).collect(), sorts: std::mem::take(&mut u.sorts),
-        enter: img.enter, unwind: img.unwind as u64, threads, stack: 200 << 20, files: Default::default(), cache, replaced: Default::default(), reused: Default::default(), ran: Default::default(), wide: Default::default(), shared_used: Default::default(), access: Mutex::new(Access::default()),
+        types: h.types.clone(), flows, srcs: u.srcs.iter().map(|s| (scan::Plan::new(&h.types, &s.kind, s.rec, &s.need, s.skip), s.rec, s.brief)).collect(), sorts: std::mem::take(&mut u.sorts),
+        enter: img.enter, unwind: img.unwind as u64, threads, stack: 200 << 20, files: Default::default(), cache, replaced: Default::default(), reused: Default::default(), ran: Default::default(), wide: Default::default(), shared_used: Default::default(), access: Default::default(), held: Default::default(), odd: Default::default(),
     }));
     Prog { unit: u, image: img, shared, main: h.main.map(|m| m as usize) }
 }

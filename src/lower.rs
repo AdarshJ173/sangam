@@ -35,6 +35,8 @@ pub struct SrcDesc {
     /// Lines without this text do nothing in the loop's body, so the reader may leave them out.
     pub need: Vec<u8>,
     pub skip: bool,
+    /// No text of a record is needed after its iteration.
+    pub brief: bool,
 }
 pub struct FlowDesc {
     /// Index of the scalar version in `Unit::funcs`, and of the vector one.
@@ -1253,12 +1255,16 @@ impl<'h> Lower<'h> {
 
     /// If nothing an iteration allocates can be reached after it, its memory is given back.
     fn loop_mark(&mut self, body: &[HS]) -> Option<V> {
-        let fun = self.frames.last().unwrap().fun;
-        if allocates(body, self.allocs) && !escapes(self.h, &self.h.fns[fun].vars, body, &mut vec![]) {
+        if allocates(body, self.allocs) && self.brief(body) {
             Some(self.ctx_load(ctx::ARENA))
         } else {
             None
         }
+    }
+    /// Can nothing that an iteration makes or reads be reached after it?
+    fn brief(&self, body: &[HS]) -> bool {
+        let fun = self.frames.last().unwrap().fun;
+        !escapes(self.h, &self.h.fns[fun].vars, body, &mut vec![])
     }
     fn loop_reset(&mut self, m: Option<V>) {
         if let Some(m) = m {
@@ -1316,7 +1322,7 @@ impl<'h> Lower<'h> {
             }
             It::Src(ix, v, sd) => {
                 let p = self.expr(&sd.path);
-                self.u.srcs.push(SrcDesc { kind: sd.kind.clone(), rec: sd.rec, need: needed(sd, *ix, *v, body), skip: sd.skip });
+                self.u.srcs.push(SrcDesc { kind: sd.kind.clone(), rec: sd.rec, need: needed(sd, *ix, *v, body), skip: sd.skip, brief: self.brief(body) });
                 let id = self.int(self.u.srcs.len() as i64 - 1);
                 let sc = self.rt(rf::rt_src_open as usize, &[id, p[0], p[1]], Some(sd.path.span));
                 let mark = self.loop_mark(body);
@@ -1425,7 +1431,7 @@ impl<'h> Lower<'h> {
 
         let id = self.u.flows.len();
         let srcd = match &f.it {
-            It::Src(ix, v, s) => Some(SrcDesc { kind: s.kind.clone(), rec: s.rec, need: needed(s, *ix, *v, &f.body), skip: s.skip }),
+            It::Src(ix, v, s) => Some(SrcDesc { kind: s.kind.clone(), rec: s.rec, need: needed(s, *ix, *v, &f.body), skip: s.skip, brief: false }),
             _ => None,
         };
         let is_src = srcd.is_some();

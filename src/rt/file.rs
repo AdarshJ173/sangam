@@ -4,6 +4,7 @@ use std::os::fd::AsRawFd;
 
 extern "C" {
     fn mmap(a: *mut u8, len: usize, prot: i32, flags: i32, fd: i32, off: i64) -> *mut u8;
+    fn munmap(a: *mut u8, len: usize) -> i32;
     fn madvise(a: *mut u8, len: usize, advice: i32) -> i32;
 }
 
@@ -53,6 +54,15 @@ impl Map {
         v.resize(len + 128, 0);
         Ok((Map { ptr: v.leak().as_ptr(), len }, md))
     }
+    /// Reads to the end of something whose length isn't known.
+    pub fn rest(mut f: &std::fs::File) -> std::io::Result<Map> {
+        use std::io::Read;
+        let mut v = vec![];
+        f.read_to_end(&mut v)?;
+        let len = v.len();
+        v.resize(len + 128, 0);
+        Ok(Map { ptr: v.leak().as_ptr(), len })
+    }
     pub fn raw(path: &str) -> std::io::Result<(Map, std::fs::Metadata)> {
         let f = std::fs::File::open(path)?;
         let md = f.metadata()?;
@@ -60,24 +70,14 @@ impl Map {
             if md.is_dir() {
                 return Err(std::io::Error::other("this is a directory"));
             }
-            use std::io::Read;
-            let mut v = vec![];
-            (&f).read_to_end(&mut v)?;
-            let len = v.len();
-            v.resize(len + 128, 0);
-            let b = Box::leak(v.into_boxed_slice());
-            return Ok((Map { ptr: b.as_ptr(), len }, md));
+            return Ok((Self::rest(&f)?, md));
         }
         let len = md.len() as usize;
         if len <= SMALL {
             // Copying a small file costs less than mapping it. A length of 0 may be a lie, as in /proc.
             use std::io::Read;
             if len == 0 {
-                let mut v = vec![];
-                (&f).read_to_end(&mut v)?;
-                let len = v.len();
-                v.resize(len + 128, 0);
-                return Ok((Map { ptr: v.leak().as_ptr(), len }, md));
+                return Ok((Self::rest(&f)?, md));
             }
             let b = room(len + 128);
             let mut n = 0;
@@ -91,8 +91,12 @@ impl Map {
             }
             return Ok((Map { ptr: b.as_ptr(), len: n }, md));
         }
+        Ok((Self::map(&f, len)?, md))
+    }
+    /// Maps a file, with a zero page after its end.
+    pub fn map(f: &std::fs::File, len: usize) -> std::io::Result<Map> {
         unsafe {
-            let total = (len + 4095) / 4096 * 4096 + 4096;
+            let total = Self::span(len);
             let base = mmap(std::ptr::null_mut(), total, 1, 0x22, -1, 0);
             if base as isize == -1 {
                 return Err(std::io::Error::last_os_error());
@@ -104,8 +108,15 @@ impl Map {
                 }
                 madvise(base, len, 14);
             }
-            Ok((Map { ptr: base, len }, md))
+            Ok(Map { ptr: base, len })
         }
+    }
+    fn span(len: usize) -> usize {
+        len.next_multiple_of(4096) + 4096
+    }
+    /// Takes back what `map` made. Nothing may point into it any more.
+    pub unsafe fn unmap(self) {
+        munmap(self.ptr as *mut u8, Self::span(self.len));
     }
     pub fn bytes(&self) -> &'static [u8] {
         unsafe { std::slice::from_raw_parts(self.ptr, self.len) }

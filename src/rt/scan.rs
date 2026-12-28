@@ -127,6 +127,11 @@ pub struct Scanner {
     pub more: bool,
     /// Files still to read, last first, when used by a plain `for`.
     todo: Vec<Map>,
+    /// A file that only this reader uses, with its path, and the buffer it is in unless it is mapped.
+    pub own: Option<(Map, Vec<u8>)>,
+    pub path: (*const u8, usize),
+    /// Where the stack was when the loop began.
+    pub frame: usize,
     /// Fields that were read before, and the next row, instead of a source.
     pub kept: Option<(super::share::Columns, usize)>,
     json: Parser<'static>,
@@ -173,7 +178,7 @@ impl Scanner {
     pub fn new(plan: &'static Plan, words: usize, rec: Ty) -> Scanner {
         let mut buf = vec![0i64; words.max(2) + 8];
         let sch: &'static [Schema] = match plan { Plan::Json(s, _) => s, _ => &[] };
-        Scanner { out: buf.as_mut_ptr(), at: -1, buf, plan, p: std::ptr::null(), end: std::ptr::null(), todo: vec![], kept: None, doc: false, sep: b',', more: false, json: Parser::new(sch), empty: 0, cols: vec![], want: vec![], want_id: vec![], absent: 0, rest: 0, ix: Index::none(), skipped: 0, first_skipped: std::ptr::null(), rec }
+        Scanner { out: buf.as_mut_ptr(), at: -1, buf, plan, p: std::ptr::null(), end: std::ptr::null(), todo: vec![], own: None, path: (std::ptr::null(), 0), frame: 0, kept: None, doc: false, sep: b',', more: false, json: Parser::new(sch), empty: 0, cols: vec![], want: vec![], want_id: vec![], absent: 0, rest: 0, ix: Index::none(), skipped: 0, first_skipped: std::ptr::null(), rec }
     }
     pub fn files(&mut self, mut m: Vec<Map>) {
         m.reverse();
@@ -914,7 +919,19 @@ pub fn split_csv(s: &str, sep: char) -> Vec<String> {
 
 /// "file:line: what" plus the start of the offending text.
 pub fn locate(ctx: &Ctx, at: *const u8, what: &str) -> String {
-    for (path, (m, _)) in ctx.shared.files.lock().unwrap().iter() {
+    for s in &ctx.scanners {
+        if let Some((m, _)) = &s.own {
+            let path = unsafe { std::slice::from_raw_parts(s.path.0, s.path.1) };
+            if let Some(t) = place(&String::from_utf8_lossy(path), *m, at, what) {
+                return t;
+            }
+        }
+    }
+    let fs = ctx.shared.files.lock().unwrap();
+    fs.iter().find_map(|(path, (m, _))| place(path, *m, at, what)).unwrap_or(what.to_string())
+}
+fn place(path: &str, m: Map, at: *const u8, what: &str) -> Option<String> {
+    {
         let (b, e) = (m.ptr as usize, m.ptr as usize + m.len);
         if (at as usize) >= b && (at as usize) <= e {
             let off = at as usize - b;
@@ -923,10 +940,10 @@ pub fn locate(ctx: &Ctx, at: *const u8, what: &str) -> String {
             let ls = d[..off].iter().rposition(|c| *c == b'\n').map(|x| x + 1).unwrap_or(0);
             let end = d[off..].iter().position(|c| *c == b'\n').map(|x| x + off).unwrap_or(d.len());
             let txt = String::from_utf8_lossy(&d[off..end.min(off + 60)]).to_string();
-            return format!("{}:{}:{}: {} (at `{}`)", path, line, off - ls + 1, what, txt);
+            return Some(format!("{}:{}:{}: {} (at `{}`)", path, line, off - ls + 1, what, txt));
         }
     }
-    what.to_string()
+    None
 }
 #[allow(unused)]
 fn unused(_: *mut Arr) {}

@@ -183,3 +183,91 @@ fn file_patterns() {
     check("d7/.h/**", all.iter().filter(|f| f.starts_with("d7/.h/") && !f.ends_with(".x")).collect());
     std::fs::remove_dir_all(d).unwrap();
 }
+
+/// Past 16 MB of small files, loops that keep no text read each file into the same memory.
+#[test]
+fn many_files() {
+    let d = "/tmp/sangam-many";
+    let _ = std::fs::remove_dir_all(d);
+    std::fs::create_dir_all(d).unwrap();
+    let mut x = 7u64;
+    for i in 0..700 {
+        let mut s = String::from("id,name,n\n");
+        // One in fifty is too big to be read into a buffer.
+        let rows = if i % 50 == 9 { 14_000 } else { 100 + i * 5 };
+        for j in 0..rows {
+            x = x.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            s += &format!("{},name{}_{},{}\n", j, i, (x >> 40) % 977, (x >> 33) % 1000);
+        }
+        std::fs::write(format!("{}/f{:03}.csv", d, i), s).unwrap();
+    }
+    std::fs::write(format!("{}/z.csv", d), "id,name,n\n1,a,2\n2,b,x\n").unwrap();
+    std::fs::write(format!("{}/list.txt", d), (0..700).map(|i| format!("{}/f{:03}.csv\n", d, i)).collect::<String>()).unwrap();
+    let p = "/tmp/sangam-many.sgm";
+    std::fs::write(p, r#"struct R { id: int, name: str, n: int }
+fn first(p: str, what: str) -> int {
+    var i = 0
+    for l in lines(p) {
+        if l.contains(what) { return i }
+        i += 1
+    }
+    return -1
+}
+fn deep(ps: [str], i: int) -> int {
+    if i >= len(ps) { return 0 }
+    var n = 0
+    for l in lines(ps[i]) {
+        n += len(l)
+        if n > 40 and n < 60 { n += deep(ps, i + 199) }
+    }
+    return n
+}
+fn main(d: str) reads d {
+    let ps = files(d + "/f*.csv")
+    var a: {str: int} = {}
+    var early = 0
+    var nested = 0
+    var longest: [str] = []
+    var recursive = 0
+    var sum = 0
+    flow p in ps {
+        var best = ""
+        for l in lines(p) {
+            if len(l) > len(best) { best = l }
+        }
+        longest.push(best)
+        early += first(p, "_97") + first(p, "nothing like it")
+        for r in csv(p, R) {
+            sum += r.n
+            if r.id > 50 { break }
+        }
+        for r in csv(p, R) {
+            if r.id % 40 == 0 {
+                for l in lines(p) {
+                    if l.starts_with("{r.id},") { nested += len(l) + r.n }
+                    if l.starts_with("90,") { break }
+                }
+            }
+        }
+        for r in csv(p, R) { a[r.name[0..5]] += len(r.name) }
+    }
+    flow i in 0..60 { recursive += deep(ps, i) }
+    var ok = true
+    for i, p in ps {
+        var best = ""
+        for l in read(p).lines() {
+            if len(l) > len(best) { best = l }
+        }
+        ok = ok and best == longest[i]
+    }
+    assert ok
+    print("{early} {nested} {recursive} {sum} {a}")
+    var n = 0
+    for r in csv(d + "/z.csv", R) { n += r.n }
+}
+"#).unwrap();
+    let one = sangam(&["--no-cache", "--threads", "1", "run", p, d]);
+    assert!(one.2.contains("z.csv:3:"), "{} {}", one.1, one.2);
+    assert_eq!(one, sangam(&["--no-cache", "--threads", "4", "run", p, d]));
+    std::fs::remove_dir_all(d).unwrap();
+}

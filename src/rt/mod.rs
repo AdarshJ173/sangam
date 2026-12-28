@@ -40,7 +40,8 @@ pub struct Shared {
     pub flows: Vec<FlowRt>,
     /// A file was read and then appended to, so old text may still point into it.
     pub replaced: std::sync::atomic::AtomicBool,
-    pub srcs: Vec<(scan::Plan, Ty)>,
+    /// Every inner loop over records: how to read them, their type, and whether nothing keeps their text.
+    pub srcs: Vec<(scan::Plan, Ty, bool)>,
     pub sorts: Vec<Vec<Ty>>,
     pub enter: usize,
     pub unwind: u64,
@@ -55,7 +56,10 @@ pub struct Shared {
     /// Pieces whose fields came from what another program kept.
     pub shared_used: std::sync::atomic::AtomicUsize,
     pub wide: std::sync::atomic::AtomicUsize,
-    pub access: Mutex<Access>,
+    pub access: std::sync::RwLock<Access>,
+    /// Bytes of small files that are kept in memory, and whether anything but a plain file was read.
+    pub held: std::sync::atomic::AtomicUsize,
+    pub odd: std::sync::atomic::AtomicBool,
 }
 unsafe impl Sync for Shared {}
 unsafe impl Send for Shared {}
@@ -69,6 +73,10 @@ pub struct Access {
 impl Access {
     pub fn check(&self, path: &str, write: bool) -> Result<(), String> {
         let list = if write { &self.writes } else { &self.reads };
+        // The common case first: something below a declared directory.
+        if list.iter().any(|p| !p.is_empty() && !p.contains("..") && path.strip_prefix(p.trim_end_matches('/')).is_some_and(|r| r.starts_with('/'))) && !path.contains("/..") {
+            return Ok(());
+        }
         let norm = |s: &str| s.strip_prefix("./").unwrap_or(s).to_string();
         // `..` could step out of a directory that a pattern allows, so it may only come first, and as
         // often as in what was declared.
