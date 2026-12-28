@@ -1,0 +1,10 @@
+// From round 5: two of five agents wrote `{hash: hash, area: area}` with variables of the same names, all text, and got a map
+// with the variables' values as keys. With one number among the fields it is a record.
+// Expected: net, or an error that says how to make a record. Got: {str: str} has no field `area`.
+fn main() {
+    let hash = "ab12"
+    let area = "net"
+    var rows = []
+    rows.push({hash: hash, area: area})
+    for r in rows { print(r.area) }
+}
