@@ -8,7 +8,7 @@ for d in sorted(glob.glob(f"/tmp/agents/r{sys.argv[1]}-*")):
     calls = [open(c).read() for c in glob.glob(f"/tmp/agents-log/{os.path.basename(d)}/*.call")]
     if not calls: continue
     ok, bad, order = [], [], []
-    for t in "123":
+    for t in sorted({f[1] for f in os.listdir(R) if f[0] == s}):
         fs = [f for f in sorted(os.listdir(R)) if f.startswith(s + t)]
         got = [(norm(R + f), norm(f"{d}/out/{f[1:]}")) for f in fs]
         if all(a == b for a, b in got): ok.append(s + t)
