@@ -322,7 +322,18 @@ impl<'a> Parser<'a> {
             }
             Kind::Str => {
                 if *p != b'"' {
-                    return bad(p, "expected a string");
+                    // Numbers, lists and objects come as they are written.
+                    let mut q = skip_value(p, end)?;
+                    let next = q;
+                    while q > p && *q.sub(1) <= b' ' {
+                        q = q.sub(1);
+                    }
+                    if q == p {
+                        return bad(p, "expected a value");
+                    }
+                    *out = p as i64;
+                    *out.add(1) = q.offset_from(p) as i64;
+                    return Ok(next);
                 }
                 let s = p.add(1);
                 let (q, esc) = string_end(s, end)?;

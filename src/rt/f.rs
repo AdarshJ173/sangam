@@ -802,9 +802,6 @@ pub unsafe extern "C" fn rt_builtin(c: C, b: i64, ty: Ty, a: *const i64, o: *mut
             let p = String::from_utf8_lossy(str1()).to_string();
             match super::flow::open(c, &p) {
                 Ok(f) if f.len() == 1 => {
-                    if std::str::from_utf8(f[0].1.bytes()).is_err() {
-                        return c.trap(format!("`{}` isn't UTF-8 text", p));
-                    }
                     sub(o, f[0].1.bytes())
                 }
                 Ok(_) => c.trap("`read` takes one file; loop over `lines(\"*.txt\")` for many"),

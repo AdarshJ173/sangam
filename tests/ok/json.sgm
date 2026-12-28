@@ -72,3 +72,9 @@ test "skipping what doesn't fit" {
     flow r in json("/tmp/sangam-j5.json", R, skip: true) { n += r.a }
     assert n == 5
 }
+struct Any { id: str, tags: str = "none" }
+test "a str field takes any value as it is written" {
+    let v = from_json("[\{\"id\": 12.50 , \"tags\": [1, \"a\"]\}, \{\"id\": \"x\"\}, \{\"id\": true, \"tags\": \{\"k\": 1\}\}]", [Any])
+    assert v[0].id == "12.50" and v[0].tags == "[1, \"a\"]" and v[1].id == "x" and v[1].tags == "none"
+    assert v[2].id == "true" and from_json(v[2].tags, {str: int})["k"] == 1
+}
