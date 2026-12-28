@@ -1,0 +1,4 @@
+// From round 5: New York's taxi-zone-lookup.csv ends its lines with a bare carriage return, as old Macs did.
+// First: printf 'id,zone\r1,Newark\r2,Queens' > /tmp/sangam-cr.csv
+// Expected: 1 Newark, 2 Queens (DuckDB and Python read it), or an error that names the line ends.
+fn main() reads "/tmp/sangam-cr.csv" { for r in csv("/tmp/sangam-cr.csv", {id: int, zone}) { print(r.id, r.zone) } }
