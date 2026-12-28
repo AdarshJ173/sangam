@@ -14,8 +14,8 @@ Write the Python you would write, indentation and all. It compiles in a millisec
 3. **`by = {}` gets its type from what goes in**: `by[k] += 1`, `by[k].n += 1`, `by[k].append(x)`, `by[k].add(x)`, `by[a][b] += 1`,
    `by[a, b] += 1`. A missing key or field starts at zero or empty; one that no
    `min=` or `max=` reached stops the program when read: `s.get("fastest", 0)`.
-4. **`b = a` copies** arrays, maps and records, and so do `g = groups[k]` and `rows.append(cur)`. Changing the copy is an error unless you wrote `a.copy()`:
-   write `groups[k].append(x)`. A function changes its argument only with `mut` at both ends: `def f(mut xs: [int])`, `f(mut xs)`.
+4. **Names work as in Python:** after `g = groups[k]` or `rows.append(cur)`, a change to `g` or `cur` shows in both places. Where Sangam can't do that it
+   stops with an error, never in silence. A function changes its argument only with `mut` at both ends: `def f(mut xs: [int])`, `f(mut xs)`.
 5. No classes, no `None`, no modules but `re` and `math`, no `lambda` outside `key=`.
 
 ```sh

@@ -104,6 +104,17 @@ EOF
 `skill/install.sh` puts the command and a guide for agents where Claude Code and Codex look for them. That guide,
 [skill/sangam/SKILL.md](skill/sangam/SKILL.md), is also the shortest full description of the language.
 
+## Known problems
+
+Development has paused, and these are open:
+
+- [#21](https://github.com/AdarshJ173/sangam/issues/21): small points about the language, such as a list that mixes whole numbers and fractions.
+- [#19](https://github.com/AdarshJ173/sangam/issues/19): what the name of a saved result covers. A random test now compares saved answers with fresh ones.
+- There is no `None` and no `setdefault`; both stop with an error.
+- Records in two lists or maps: some changes that Python allows stop with an error here.
+
+[All open issues](https://github.com/AdarshJ173/sangam/issues)
+
 ## Licence
 
 [MIT](LICENSE). The website's fonts, pieces of other projects quoted in the agents' transcripts, and the paper are [not covered by it](NOTICE.md).
