@@ -1,0 +1,16 @@
+struct V { name: str, yanked: bool }
+struct C { n: int, yanked: int }
+
+fn main(index: str) reads index {
+    var total = 0
+    var by: {str: C} = {}
+    flow v in json(index, V) {
+        total += 1
+        by[v.name].n += 1
+        if v.yanked { by[v.name].yanked += 1 }
+    }
+    print("{total} versions of {by.len()} crates")
+    var names = by.keys()
+    names.sort(by: -by[it].yanked, it)
+    for n in names.first(10) { print("{by[n].yanked} of {by[n].n} {n}") }
+}
