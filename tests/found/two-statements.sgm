@@ -1,0 +1,8 @@
+// Expected: the error, with the fix "add `;`". Two of three agents wrote this.
+// Got: error[E010]: expected the end of the statement, found `b`
+fn main() {
+    var a = 0
+    var b = 0
+    if a == 0 { a += 1  b += 1 }
+    print(a, b)
+}
