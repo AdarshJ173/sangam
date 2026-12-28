@@ -1,0 +1,14 @@
+// Two inputs: build a map from the first, look things up in it while reading the second.
+struct User { id: int }
+struct Event { user: User, ms: float }
+
+fn main(names: str, log: str) reads names, log {
+    var name: {int: str} = {}
+    for line in lines(names) {
+        let kv = line.split("=")
+        if kv.len() == 2 { name[kv[0].int()] = kv[1].trim() }
+    }
+    var ms: {str: float} = {}
+    flow e in json(log, Event) { ms[name.get(e.user.id, "unknown")] += e.ms }
+    for n in ms.keys().sorted(by: -ms[it]) { print("{n} {ms[n]:.1}") }
+}
