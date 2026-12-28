@@ -97,6 +97,10 @@ EOF
 `skill/install.sh` puts the command and a guide for agents where Claude Code and Codex look for them. That guide,
 [skill/sangam/SKILL.md](skill/sangam/SKILL.md), is also the shortest full description of the language.
 
+## Licence
+
+[MIT](LICENSE). The website's fonts, pieces of other projects quoted in the agents' transcripts, and the paper are [not covered by it](NOTICE.md).
+
 ## In this repository
 
 - `src/`: the compiler and runtime. No dependencies.
