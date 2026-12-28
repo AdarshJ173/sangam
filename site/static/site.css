@@ -258,3 +258,5 @@ article.paper { padding: 0 var(--edge); margin-top: clamp(60px, 7vw, 110px); dis
 @media (max-width: 860px) { article.paper { display: block } .toc { position: static; columns: 2; margin-bottom: 50px } .events { columns: 1 } .pic { overflow-x: auto } .body figure.wide img { min-width: 640px } }
 
 .standing td small { font-size: .9rem; line-height: 1.4; margin-top: 4px }
+
+.status { border-top: 1.5px dashed var(--clay); padding-top: 14px } .other .status { grid-column: 6 / -1; margin-top: 26px }

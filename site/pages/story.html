@@ -3,7 +3,7 @@ nav: Story
 card: What worked and what failed
 description: How Sangam started, which ideas failed their tests, what two experiments changed about its purpose, and where it stands, with a commit for every step.
 ---
-<header class="page"><h1>The story so far</h1>
+<header class="page"><h1>The story</h1>
 <p class="lead">Sangam began on {{ day(f.started) }}, and it is {{ f.ncommits }} commits old. It set out to be a language for any small program an agent writes. Two measurements ended that within hours, and this is how it went.</p></header>
 <section class="river" aria-labelledby="step-by-step"><h2 class="unseen" id="step-by-step">Step by step</h2>
 <canvas data-story aria-hidden="true"></canvas>
@@ -14,7 +14,8 @@ description: How Sangam started, which ideas failed their tests, what two experi
 </section>
 <section class="prose" aria-labelledby="where-it-stands">
 <h2 id="where-it-stands">Where it stands</h2>
-<p>For an agent with a big file, Sangam is level with DuckDB and ahead of Python. That is less than we hoped for, and the figures stand beside it. We had an AI agent that was told nothing about the project tear it apart. It filed {{ issue("", str(R["issues"]) + " issues") }} against it, from wrong answers to claims that went too far. They are being worked through in the open. It is young, it changes every day, and it has been used by us and by our test agents, as far as we know by nobody else.</p>
+{{ status() }}
+<p>For an agent with a big file, Sangam is level with DuckDB and ahead of Python. That is less than we hoped for, and the figures stand beside it. We had an AI agent that was told nothing about the project tear it apart. It filed {{ issue("", str(R["issues"]) + " issues") }} against it, from wrong answers to claims that went too far. Most were fixed, and the rest are still open there. It is young, and it has been used by us and by our test agents, as far as we know by nobody else.</p>
 <h3>Open questions</h3>
 <ul>
 <li>Whether fewer surprises in the language make agents quicker. The programs take a small part of a run now, and agents lost the gain in extra turns.</li>

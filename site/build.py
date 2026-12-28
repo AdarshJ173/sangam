@@ -213,6 +213,27 @@ def issue(n, words):
     return f'<a href="{C["repository"]}/issues{"/" + str(n) if n else ""}">{esc(words)}</a>'
 
 
+def from_disk():
+    """The first run again, with the file read from disk: where most big files start."""
+    out = []
+    for k in facts.JOBS:
+        d = f.bench[k]["disk"]
+        if d:
+            rest = {t: v for t, v in d.items() if t not in ("sangam", "ducktab")}
+            b = min(rest, key=rest.get)
+            name = next(x["name"] for x in f.bench[k]["rows"] if x["id"] == b)
+            out.append(f'{facts.JOBS[k][0]}: Sangam {dur(d["sangam"])}, {name} {dur(rest[b])}')
+    return '<p class="cond">In these runs the file was in memory already. With it dropped from memory and read from disk, the tools move closer. First run, Sangam and the fastest other tool: ' + "; ".join(out) + ".</p>"
+
+
+STATUS = ("Sangam is a research project. Active development paused on 28 December 2026. For AI agents with big files it ended level with DuckDB and did not beat it. "
+          "A last test against DuckDB was planned and not run.")
+
+
+def status(lead=""):
+    return f'<p class="status">{lead}{STATUS} Known problems are in {issue("", "the issues")}, so check an answer that matters with another tool.</p>'
+
+
 def ending(file, n=0, series=None):
     """How the race stood after question n (the last), against DuckDB at its best, in words that hold whichever way it went."""
     r = (series or f.race)[file]

@@ -129,11 +129,15 @@ def bench():
     names = eval(names.group(1), {"__builtins__": {}})
     runs = [json.load(open(p)) for p in glob.glob(path("bench/results/*.json"))]
     runs = sorted((r for r in runs if isinstance(r.get("jobs"), dict)), key=lambda r: r["when"])
-    jobs = {}
+    jobs, disk = {}, {}
     good = lambda v: [x["s"] * 1e3 for x in v or [] if "failed" not in x]
     for r in runs:
         for k, j in r["jobs"].items():
             if k not in JOBS or not j.get("real"):
+                continue
+            if good(j["rows"]["sangam"].get("disk")):  # a run of its own, with the file dropped from memory first
+                disk[k] = {t: statistics.median(good(x["disk"])) for t, x in j["rows"].items() if good(x.get("disk"))}
+            if not good(j["rows"]["sangam"].get("loop")):
                 continue
             rows = []
             for t, x in j["rows"].items():
@@ -158,6 +162,8 @@ def bench():
                 # As in bench/RESULTS.md: level if some runs of the two overlap and the medians are within a quarter.
                 level = ratio < 1.25 and me[ends[0]] <= b[ends[1]] and b[ends[0]] <= me[ends[1]]
                 jobs[k][what] = {"rival": b["name"], "how": "level" if level else "win" if me[what] < b[what] else "loss", "times": ratio, "me": me[what], "other": b[what], "first": (me["run"], b["run"])}
+    for k in jobs:
+        jobs[k]["disk"] = disk.get(k, {})
     return {k: jobs[k] for k in JOBS if k in jobs}
 
 

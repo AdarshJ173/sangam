@@ -23,7 +23,7 @@ then ask everything in one `sangam run` program. For smaller files use Python.</
 {{ strip([("Vulnerability list, 1.7 GB of JSON", 5, "J"), ("Uber pickups, 740 MB of CSV", 5, "K"), ("Chromium’s history, 1.9 GB of text", 5, "L")], 240) }}
 {{ runs_table([("Vulnerability list, 1.7 GB of JSON", 5, "J"), ("Uber pickups, 740 MB of CSV", 5, "K"), ("Chromium’s history, 1.9 GB of text", 5, "L")]) }}
 <div class="under"><p class="cond">Seconds from first word to last answer, five runs for each tool and file, one model. {{ src("experiments/agents/round5/README.md", "Plan, transcripts and results") }}. <a href="{{ url("benchmarks/") }}#coding-agents">All rounds</a></p>
-<p class="loses"><b>The programs weren't the slow part.</b> Sangam's ran in about half the time of DuckDB's, and extra turns used up the gain. Agents tripped over things that work differently in a language they had never seen. We are removing those one by one.</p></div>
+<p class="loses"><b>The programs weren't the slow part.</b> Sangam's ran in about half the time of DuckDB's, and extra turns used up the gain. Agents tripped over things that work differently in a language they had never seen. Some of those were removed afterwards, and the main test was not run again.</p></div>
 </section>
 
 <section class="other" aria-labelledby="when-to-leave-it-out">

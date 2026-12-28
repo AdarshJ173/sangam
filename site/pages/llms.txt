@@ -2,6 +2,7 @@
 
 > {{ C["description"] }} Sangam (संगम) means the place where rivers merge.
 
+- Status: {{ STATUS }} Known problems: {{ C["repository"] }}/issues
 - A `flow` loop runs its body on all cores and may only merge into what is outside it (`+=`, `max=`, `push`, map entries). The compiler rejects anything else, so answers don't depend on the number of cores and results can be kept and used again.
 - It reads like Python; blocks are indented or in braces. `sangam look FILE` lists the fields of an unknown file.
 - Licence: MIT.
