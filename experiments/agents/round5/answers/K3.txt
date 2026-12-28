@@ -1,0 +1,20 @@
+247|West Concourse|Bronx|33.6|117.9|3.51
+216|South Ozone Park|Queens|33.3|87.4|2.63
+39|Canarsie|Brooklyn|46.8|122.7|2.62
+197|Richmond Hill|Queens|34.1|86.7|2.54
+76|East New York|Brooklyn|46.7|113.0|2.42
+91|Flatlands|Brooklyn|51.0|118.9|2.33
+130|Jamaica|Queens|51.9|120.8|2.33
+72|East Flatbush/Remsen Village|Brooklyn|45.0|103.5|2.30
+85|Erasmus|Brooklyn|33.9|75.1|2.22
+127|Inwood|Manhattan|51.5|113.9|2.21
+134|Kew Gardens|Queens|41.0|90.0|2.20
+92|Flushing|Queens|64.3|140.8|2.19
+26|Borough Park|Brooklyn|56.2|121.8|2.17
+177|Ocean Hill|Brooklyn|44.7|96.8|2.16
+168|Mott Haven/Port Morris|Bronx|39.8|85.6|2.15
+82|Elmhurst|Queens|78.9|168.4|2.13
+157|Maspeth|Queens|48.8|103.8|2.13
+129|Jackson Heights|Queens|129.2|274.5|2.12
+220|Spuyten Duyvil/Kingsbridge|Bronx|53.4|112.6|2.11
+243|Washington Heights North|Manhattan|124.1|261.6|2.11

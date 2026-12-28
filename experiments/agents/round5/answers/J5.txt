@@ -1,0 +1,23 @@
+CVE-2026-96783|2026-12-07|10.0|dromara|MaxKey|GitHub_M
+CVE-2026-102659|2026-12-22|10.0|pheditor|pheditor|GitHub_M
+CVE-2026-152979|2026-12-15|10.0|sooperset|mcp-atlassian|VulnCheck
+CVE-2022-51036|2026-12-17|9.8|Shenzhen Landray Software Co., Ltd.|Landray Office Automation (OA)|VulnCheck
+CVE-2026-64854|2026-12-07|9.8|versity|versitygw|GitHub_M
+CVE-2026-76636|2026-12-08|9.8|Diamond Key International|Omega 5000|VulnCheck
+CVE-2026-86037|2026-12-11|9.8|Receipt-Wrangler|receipt-wrangler|GitHub_M
+CVE-2026-129697|2026-12-18|9.8|Myddleware|Myddleware|sba-research
+CVE-2026-132152|2026-12-08|9.8|ADTRAN|SmartOS|certcc
+CVE-2026-137330|2026-12-02|9.8|vBulletin|vBulletin|VulnCheck
+CVE-2026-145051|2026-12-04|9.8|WWBN|AVideo|VulnCheck
+CVE-2026-147579|2026-12-08|9.8|bytedance|AIO Sandbox|VulnCheck
+CVE-2026-147791|2026-12-09|9.8|OpenL Tablets|OpenL Studio|VulnCheck
+CVE-2026-147792|2026-12-09|9.8|OpenL Tablets|OpenL Studio|VulnCheck
+CVE-2026-150649|2026-12-12|9.8|letta-ai|letta|VulnCheck
+CVE-2026-151973|2026-12-14|9.8|net-snmp|net-snmp|VulnCheck
+CVE-2026-154822|2026-12-17|9.8|minthcm|minthcm|VulnCheck
+CVE-2026-154827|2026-12-17|9.8|monoscope-tech|monoscope|VulnCheck
+CVE-2026-155815|2026-12-21|9.8|yzfly|mcp-python-interpreter|VulnCheck
+CVE-2026-155912|2026-12-18|9.8|LinkPi|ENC1|VulnCheck
+CVE-2026-156316|2026-12-20|9.8|floci-io|floci|VulnCheck
+CVE-2026-157914|2026-12-22|9.8|lucee|Lucee|VulnCheck
+CVE-2026-158243|2026-12-22|9.8|kalcaddle|kodbox|VulnCheck
