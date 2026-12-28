@@ -1,4 +1,5 @@
-# `sangam look` for JSON lines: which fields the records have, from every line of the file.
+# `sangam look` for JSON lines: which fields the records have, from every line of the file. Fields in under one
+# record of a hundred are only named, unless `field` asks for them.
 struct Item { at: str, v: str }
 struct F { n: int, nulls: int, ints: int, floats: int, texts: int, bools: int, records: int, lists: int, lo: float = inf, hi: float = -inf, first: str, last: str }
 
@@ -31,21 +32,26 @@ fn kind(f: F) -> str {
 fn number(x: float) -> str { return str(int(x)) if abs(x) < 1e15 and x == floor(x) else str(x) }
 
 # The type to write in a program, without a name.
-fn type_of(by: {str: F}, at: str, depth: int) -> str {
+fn type_of(by: {str: F}, at: str, depth: int, whole: bool) -> str {
     let f = by[at]
     let k = kind(f)
     if [f.records, f.lists, f.texts, f.bools, f.ints + f.floats].sorted()[3] > 0 or k == "null" or at.ends_with("[]") and f.nulls > 0 { return "str" }
-    if k == "list" { return "[" + (type_of(by, at + "[]", depth) if by.has(at + "[]") else "str") + "]" }
+    if k == "list" { return "[" + (type_of(by, at + "[]", depth, whole) if by.has(at + "[]") else "str") + "]" }
     if k != "record" { return k }
-    if by.has(at + ".*") { return "\{str: " + type_of(by, at + ".*", depth) + "}" }
-    return record(by, at + ".", f.records, depth + 1)
+    if by.has(at + ".*") { return "\{str: " + type_of(by, at + ".*", depth, whole) + "}" }
+    return record(by, at + ".", f.records, depth - 1, whole)
 }
-fn record(by: {str: F}, at: str, n: int, depth: int) -> str {
+# Is this too rare to show? The fields of a small file never are.
+fn rare(f: F, of: int) -> bool { return of > 1000 and f.n * 100 < of }
+
+# `depth` is how many records deep it goes; what lies deeper is left out.
+fn record(by: {str: F}, at: str, n: int, depth: int, whole: bool) -> str {
     var out: [str] = []
     for k, f in by {
         let name = k[at.len():]
         if !k.starts_with(at) or name.matches(r"[.\[]") or !name.matches(r"\w") { continue }
-        let t = type_of(by, k, depth)
+        if !whole and rare(f, n) or depth == 0 and (f.records > 0 or by.get(k + "[]", {}).records > 0) { continue }
+        let t = type_of(by, k, depth, whole)
         let name = name.replace_all(r"^\W+|\W+$", "").replace_all(r"\W+", "_")
         let name = "_" + name if name[0].isdigit() else name
         let sure = f.n - f.nulls == n
@@ -57,7 +63,10 @@ fn record(by: {str: F}, at: str, n: int, depth: int) -> str {
     return "\{" + ", ".join(out) + "}"
 }
 
-fn main(path: str) reads path {
+# Is this the field that was asked for, or in it?
+fn within(at: str, field: str) -> bool { return ".{at}.".replace("[]", "").contains(".{field}.") }
+
+fn main(path: str, field: str = "") reads path {
     # Records with ever new keys are maps. The start of the file shows which.
     var maps: {str: bool} = {}
     var seen: {str: {str: int}} = {}
@@ -115,16 +124,41 @@ fn main(path: str) reads path {
         }
     }
     print("{path}: {n} record{"s" if n != 1 else ""}\n")
-    show(by, seen, "", n, 0)
-    print("\nflow r in json(\"{path}\", {record(by, "", n, 0)}) \{ .. }")
+    let whole = field != ""
+    var part: {str: F} = {}
+    if whole {
+        var found = [k for k in by if within(k, field)]
+        if !found { found = [k for k in by if k.lower().contains(field.lower())] }
+        if !found { fail("no field is called `{field}`; `sangam look {path}` shows them all") }
+        for k, f in by {
+            # With the records that lead to them.
+            var show = k in found
+            for x in found { if x.starts_with(k + ".") or x.starts_with(k + "[]") { show = true } }
+            if show { part[k] = f }
+        }
+    } else { part = by.copy() }
+    show(part, seen, "", n, 0, whole)
+    var depth = 6
+    var types = record(part, "", n, depth, whole)
+    while !whole and len(types) > 1200 and depth > 0 {
+        depth -= 1
+        types = record(part, "", n, depth, whole)
+    }
+    print("\nflow r in json(\"{path}\", {types}) \{ .. }")
+    if depth < 6 or len(types) > 400 { print("(name only the fields you need; `sangam look FILE FIELD` shows one field with all that is in it)") }
 }
 
 # The fields right below `at`, each followed by what is in it.
-fn show(by: {str: F}, seen: {str: {str: int}}, at: str, of: int, depth: int) {
+fn show(by: {str: F}, seen: {str: {str: int}}, at: str, of: int, depth: int, whole: bool) {
+    var few: [str] = []
     for k, f in by {
         if !k.starts_with(at) { continue }
         let name = k[at.len():]
         if at and !name.matches(r"^(\.[^.\[]+|\[\])$") or !at and name.matches(r"[.\[]") { continue }
+        if !whole and rare(f, of) and !k.ends_with("[]") and !k.ends_with("*") {
+            few.push(name.replace(".", ""))
+            continue
+        }
         var notes: [str] = []
         if !k.ends_with("[]") and !k.ends_with("*") and f.n < of { notes.push("in {100 * f.n / of:.3}%") }
         if f.nulls > 0 { notes.push("null in {f.nulls}") }
@@ -134,8 +168,10 @@ fn show(by: {str: F}, seen: {str: {str: int}}, at: str, of: int, depth: int) {
         if f.texts > 0 { notes.push("always \"{f.first}\"" if f.first == f.last and f.n > 1 else (("\"{f.first}\" to " if f.first != f.last else "") + "\"{f.last}\"")) }
         let some = seen.get(k, {})
         if f.first != f.last and len(some) > 0 and sum(some.values()) >= 5 * len(some) { notes.push("often " + ", ".join([v for v, c in some.top(5)])) }
+        if depth == 4 and !whole and (f.records > 0 or by.get(k + "[]", {}).records > 0) { notes.push("records in it not shown here") }
         let label = " ".repeat(depth * 2) + ("each" if name == "[]" else ("any key" if name.ends_with("*") else name.replace(".", "")))
         print("  {label:<24} {(types if types else "null"):<8} {", ".join(notes)}")
-        if depth < 4 { show(by, seen, k, f.records, depth + 1) }
+        if depth < 4 or whole { show(by, seen, k, f.records, depth + 1, whole) }
     }
+    if few { print("  {" ".repeat(depth * 2)}and in under 1%: {", ".join(few.first(8))}{", and {len(few) - 8} more" if len(few) > 8 else ""}") }
 }

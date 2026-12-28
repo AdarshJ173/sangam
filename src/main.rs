@@ -44,7 +44,8 @@ const HELP: &str = "sangam: a small, fast language for programs that agents writ
 
   sangam run FILE [ARGS]     compile in memory and run (`-` reads the program from standard input)
   sangam -e 'PROGRAM' [ARGS] run a program given on the command line
-  sangam look FILE           show what is in a data file: its fields, their types and values, and how to read it
+  sangam look FILE [FIELD]   show what is in a data file: its fields, their types and values, and how to read it;
+                             with FIELD only that one and all that is in it (JSON)
   sangam check FILE          report errors without running
   sangam test FILE [NAME]    run its `test` blocks, or those whose name contains NAME
   sangam fix FILE            apply the suggested fixes, then check again

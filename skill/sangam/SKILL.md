@@ -19,7 +19,8 @@ nothing to load or index, and what the first ones read is kept on disk for the n
 their types, how often one is missing, their values, and the loop that reads it, with types and defaults filled in.
 
 ```sh
-sangam look app.jsonl                      # about a second for each GB
+sangam look app.jsonl                      # one to two seconds for each GB
+sangam look app.jsonl user                 # one field of nested JSON, with all that is in it
 sangam run - <<'EOF'                       # program on standard input (quote 'EOF' so the shell leaves it alone)
 var by = {}
 flow r in json("app.jsonl", {service, ms: float}) { by[r.service] += r.ms }

@@ -628,6 +628,17 @@ fn look() {
     std::fs::write(format!("{}/b.log", d), "10:01 start, a\n10:02 stop\n").unwrap();
     let (_, o, _) = sangam(&["look", &format!("{}/b.log", d)]);
     assert!(o.contains("2 lines") && o.contains("10:02 stop"), "{}", o);
+    // Rare fields are named, and shown when asked for.
+    std::fs::write(format!("{}/d.jsonl", d), (0..3000).map(|i| if i % 500 == 0 { format!("{{\"id\":{},\"in\":{{\"a\":1,\"odd\":{{\"deep\":[{{\"x\":2}}]}}}}}}\n", i) } else { format!("{{\"id\":{},\"in\":{{\"a\":1}}}}\n", i) }).collect::<String>()).unwrap();
+    let f = format!("{}/d.jsonl", d);
+    let (_, o, e) = sangam(&["look", &f]);
+    assert!(o.contains("and in under 1%: odd\n") && o.contains("{id: int, in: {a: int}}"), "{}{}", o, e);
+    for field in ["odd", "in.odd", "OD"] {
+        let (_, o, e) = sangam(&["look", &f, field]);
+        assert!(o.contains("odd: {deep: [{x: int}]}") && !o.contains("id "), "{}{}", o, e);
+    }
+    let (c, _, e) = sangam(&["look", &f, "nothing"]);
+    assert!(c == 101 && e.contains("no field is called `nothing`"), "{}", e);
     // Long text: every line is counted, the shapes come from some of them, and it says so.
     std::fs::write(format!("{}/c.log", d), (0..600_000).map(|i| match i % 3 { 0 => format!("commit {:040x}\n", i * 7919 + 99), 1 => format!("Date: 2026-01-{:02}\n", i % 28 + 1), _ => "\n".into() }).collect::<String>()).unwrap();
     let (_, o, _) = sangam(&["look", &format!("{}/c.log", d)]);
