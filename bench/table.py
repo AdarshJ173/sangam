@@ -69,17 +69,19 @@ def standing(jobs):
     out = ["| Job | Data | Answer after an edit | Run time only |", "|---|---|---|---|"]
     for job, j in jobs.items():
         cells = []
-        for k in (key, lambda r: statistics.median(x["s"] for x in ok(r["run"])) if ok(r["run"]) else 1e9):
+        for v in (lambda r: ok(r.get("loop") or r.get("report") or []), lambda r: ok(r["run"])):
+            k = lambda r: statistics.median(x["s"] for x in v(r)) if v(r) else 1e9
             s = k(j["rows"]["sangam"])
-            rest = sorted((k(r), NAMES[n]) for n, r in j["rows"].items() if n not in ("sangam", "ducktab"))
+            rest = sorted((k(r), NAMES[n], n) for n, r in j["rows"].items() if n not in ("sangam", "ducktab"))
             if s == 1e9:
                 cells.append("**fails**")
             elif not rest or rest[0][0] == 1e9:
                 cells.append("no rival")
             else:
-                b, who = rest[0]
+                b, who, n = rest[0]
                 f = max(b / s, s / b)
-                cells.append(f"level with {who}" if f < 1.05 else f"wins, {f:.1f}x faster than {who}" if s < b else f"**loses**, {f:.1f}x slower than {who}")
+                a, c = ([x["s"] for x in v(j["rows"][t])] for t in ("sangam", n))
+                cells.append(f"level with {who}, {s * 1e3:.0f} against {b * 1e3:.0f} ms" if min(a) <= max(c) and min(c) <= max(a) and f < 1.25 else f"wins, {f:.1f}x faster than {who}" if s < b else f"**loses**, {f:.1f}x slower than {who}")
         if "sangam" in outliers(j):
             cells[0] += "; its answer is wrong"
         out.append(f"| {TITLES[job]} | {'real' if j['real'] else 'generated'} | {cells[0]} | {cells[1]} |")
@@ -130,7 +132,7 @@ def main():
            "`run.py` has the details. Losses and failures stay in.", ""]
     if missing := [t for t in list(TITLES) if t not in d["jobs"]]:
         out += [f"**Partial:** not in this round: {', '.join(missing)}.", ""]
-    out += ["## Where Sangam stands", "", "Against the fastest other tool that starts from the raw file, on each job.", ""] + standing(d["jobs"]) + [""]
+    out += ["## Where Sangam stands", "", "Against the fastest other tool that starts from the raw file, on each job. Level means that some of either's runs overlap and the medians are within a quarter.", ""] + standing(d["jobs"]) + [""]
     if real:
         out += ["## Real data", ""] + [l for k, j in real.items() for l in job_table(k, j)]
     for s in swarms:
