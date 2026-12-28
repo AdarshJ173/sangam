@@ -1,0 +1,65 @@
+# Can Sangam's engine run the Python that coding agents already write?
+
+Written on 2026-12-28, **before** any script or timing was looked at. Later changes go under
+"Changes", with the reason, and never move a threshold.
+
+## The question
+
+Agents write short Python and run it once. Suppose they keep doing exactly that, and a front end runs
+the scripts it fully understands on Sangam's engine and passes everything else to CPython untouched.
+Would enough scripts fit, and would a person running agents notice?
+
+## Data
+
+| | Source | Licence | Why | How it is sampled |
+|---|---|---|---|---|
+| A | [nvidia/Open-SWE-Traces](https://huggingface.co/datasets/nvidia/Open-SWE-Traces), 1.1 M runs | CC BY 4.0 | large, five agent harnesses, but benchmark tasks and no clock | rows drawn by a seeded generator (`sample.py`) from v1.2 and v2.0, the same number per harness |
+| B | [trace-commons/agent-traces](https://huggingface.co/datasets/trace-commons/agent-traces), Claude Code sessions | CC BY 4.0 | real people's work, with a time on every event | every session, no selection |
+
+The machine this runs on can't open huggingface.co directly, so rows are read through the Hugging Face
+connector. It returns about the first 66,000 characters of a row in A. So **A is the opening part of each
+run**, not whole runs, and nothing about whole runs or repeats is claimed from it.
+
+All of it is untrusted text. It is parsed. Nothing from it runs outside a folder with no network and no
+credentials.
+
+## What is counted
+
+A **script** is Python passed with `-c` or on standard input (`python - <<EOF`). Files the agent writes and
+then runs are counted separately. `python -m pytest` and the like are commands, not scripts.
+
+Each script gets the first class that applies:
+
+1. **broken**: doesn't parse as Python 3.
+2. **project**: imports the code being worked on, or any package outside the standard library.
+3. **process**: starts other programs, uses the network, threads, signals.
+4. **stdlib-other**: imports standard modules outside the common set below.
+5. **dynamic**: `eval`, `exec`, `__import__`, `getattr` with a computed name, `globals`, metaclasses,
+   decorators other than the standard ones, `async`.
+6. **fits-write**: none of the above, and changes files.
+7. **fits-read**: none of the above, and changes nothing.
+
+Common set: `re json sys os os.path pathlib glob collections itertools functools math csv time datetime
+string textwrap random statistics hashlib shutil io typing dataclasses operator bisect heapq base64
+struct difflib fnmatch`. That is generous on purpose. Building all of it exactly is months of work.
+
+So **fits = 6 + 7 is an upper bound**: no first version would reach it.
+
+## Go or no-go
+
+Go only if **both** hold, on the upper bound:
+
+- **G1, coverage:** at least 30% of scripts fit, in A and in B.
+- **G2, time:** if every script that fits took no time at all, the time the user waits (model time plus
+  tool time, without the gaps where the agent waits for a person) would fall by at least 5% over all
+  sessions of B together.
+
+If an upper bound misses, a real version misses by more, so a miss is final. A pass isn't final: it only
+earns a build, which must then show the same with real runs.
+
+Why 5%: agents' waits vary by more than that from one run to the next, so less can't be noticed.
+
+## Also measured, for what to do instead
+
+For every shell command in B: the tool time by kind (tests, builds, search, file reads, git, installs,
+Python scripts, waiting), how often a command is repeated exactly, and how often with no edit in between.
