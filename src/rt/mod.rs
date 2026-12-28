@@ -13,6 +13,7 @@ pub mod share;
 pub mod simd;
 pub mod time;
 pub mod value;
+pub mod walk;
 
 use crate::hir::{Merge, Ty, Types};
 use std::sync::Mutex;

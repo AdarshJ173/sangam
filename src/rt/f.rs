@@ -833,8 +833,18 @@ pub unsafe extern "C" fn rt_builtin(c: C, b: i64, ty: Ty, a: *const i64, o: *mut
             if let Err(e) = c.shared.access.lock().unwrap().check(&p, false) {
                 return c.trap(e);
             }
-            let v = super::flow::expand(&p).unwrap_or_default();
-            let v: Vec<&[u8]> = v.iter().filter(|f| p.contains('*') || std::path::Path::new(f).exists()).map(|p| std::slice::from_raw_parts(c.arena.copy(p.as_bytes()), p.len())).collect();
+            let v = if p.contains(['*', '?', '[', '{']) && (p.contains('*') || !std::path::Path::new(&p).exists()) {
+                super::walk::find(Some(c), &p)
+            } else if std::path::Path::new(&p).exists() {
+                super::walk::Paths { ends: vec![p.len()], text: p.into_bytes() }
+            } else {
+                Default::default()
+            };
+            let base = c.arena.copy(&v.text);
+            let v: Vec<&[u8]> = (0..v.ends.len()).map(|i| {
+                let a = if i == 0 { 0 } else { v.ends[i - 1] };
+                std::slice::from_raw_parts(base.add(a), v.ends[i] - a)
+            }).collect();
             *o = strs(c, &v);
         }
         Bi::Write | Bi::Append => {

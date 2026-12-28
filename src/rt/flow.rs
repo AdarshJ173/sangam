@@ -245,7 +245,7 @@ fn pool(sh: &'static Shared) -> &'static Pool {
     })
 }
 /// Runs `f` on every thread, the caller included, and waits for all of them.
-fn everywhere(sh: &'static Shared, me: &mut Ctx, f: &(dyn Fn(&mut Ctx) + Sync)) {
+pub fn everywhere(sh: &'static Shared, me: &mut Ctx, f: &(dyn Fn(&mut Ctx) + Sync)) {
     let p = pool(sh);
     if p.threads == 0 {
         return f(me);
@@ -552,52 +552,14 @@ pub unsafe extern "C" fn rt_flow_range(ctx: *mut Ctx, id: usize, lo: i64, hi: i6
 
 /// Files behind a path: `-` is standard input, `*` matches within a name and `**` any directories.
 /// Hidden names are skipped unless the pattern spells out the dot. Sorted, so runs agree.
-pub fn expand(path: &str) -> std::io::Result<Vec<String>> {
+pub fn expand(ctx: Option<&mut Ctx>, path: &str) -> std::io::Result<Vec<String>> {
     if path == "-" {
         return Ok(vec!["/dev/stdin".into()]);
     }
     if !path.contains(['*', '?', '[', '{']) || !path.contains('*') && std::path::Path::new(path).exists() {
         return Ok(vec![path.to_string()]);
     }
-    fn go(dir: &str, pat: &[&str], deep: bool, out: &mut Vec<String>) {
-        let Some((p, rest)) = pat.split_first() else { return };
-        if *p == "**" {
-            go(dir, if rest.is_empty() { &["*"] } else { rest }, true, out);
-        } else if !p.contains(['*', '?', '[']) && !rest.is_empty() {
-            return go(&format!("{}{}/", dir, p), rest, deep, out);
-        }
-        let Ok(rd) = std::fs::read_dir(if dir.is_empty() { "." } else { dir }) else { return };
-        for e in rd.flatten() {
-            let n = e.file_name().to_string_lossy().to_string();
-            if n.starts_with('.') && !p.starts_with('.') || !super::glob(p, &n) && *p != "**" {
-                continue;
-            }
-            // Links aren't followed below `**`: they can lead in circles, and a file would count twice.
-            let kind = e.file_type();
-            if deep && kind.as_ref().is_ok_and(|k| k.is_symlink()) {
-                continue;
-            }
-            let is_dir = kind.as_ref().is_ok_and(|k| k.is_dir()) || *p != "**" && kind.is_ok_and(|k| k.is_symlink()) && e.path().is_dir();
-            if *p == "**" {
-                if is_dir {
-                    go(&format!("{}{}/", dir, n), pat, true, out);
-                }
-            } else if !rest.is_empty() {
-                if is_dir {
-                    go(&format!("{}{}/", dir, n), rest, deep, out);
-                }
-            } else if !is_dir {
-                out.push(format!("{}{}", dir, n));
-            }
-        }
-    }
-    let (root, rel) = match path.strip_prefix('/') { Some(r) => ("/", r), None => ("", path) };
-    let mut v = vec![];
-    for p in super::braces(rel) {
-        go(root, &p.split('/').collect::<Vec<_>>(), false, &mut v);
-    }
-    v.sort();
-    v.dedup();
+    let v: Vec<String> = super::walk::find(ctx, path).iter().map(|p| String::from_utf8_lossy(p).into_owned()).collect();
     if v.is_empty() {
         return Err(std::io::Error::new(std::io::ErrorKind::NotFound, "no file matches"));
     }
@@ -636,7 +598,7 @@ pub fn write(sh: &Shared, path: &str, b: &[u8]) -> std::io::Result<()> {
 pub fn open(ctx: &mut Ctx, path: &str) -> Result<Vec<(String, FMap)>, String> {
     let sh = ctx.shared;
     sh.access.lock().unwrap().check(path, false)?;
-    let names = expand(path).map_err(|e| format!("can't read `{}`: {}", path, super::io_text(&e)))?;
+    let names = expand(Some(ctx), path).map_err(|e| format!("can't read `{}`: {}", path, super::io_text(&e)))?;
     let one = |p: &String| -> Result<FMap, String> {
         if let Some(f) = sh.files.lock().unwrap().get(p) {
             return Ok(f.0);

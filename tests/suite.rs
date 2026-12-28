@@ -147,3 +147,39 @@ fn main(f: str) reads f {
     assert!(one.0 == 0 || one.2.contains("R002") || one.2.contains("doesn't fit"), "{}", one.2);
     std::fs::remove_file(d).unwrap();
 }
+
+/// Patterns over a tree with links, hidden names and enough directories for all threads.
+#[test]
+fn file_patterns() {
+    let d = "/tmp/sangam-walk";
+    let _ = std::fs::remove_dir_all(d);
+    let mut all = vec![];
+    for i in 0..60 {
+        for s in ["", "/k", "/k/m", "/.h"] {
+            let p = format!("{}/d{}{}", d, i, s);
+            std::fs::create_dir_all(&p).unwrap();
+            for f in ["a.c", "a-b.c", "k.h", ".x"] {
+                std::fs::write(format!("{}/{}", p, f), "").unwrap();
+                all.push(format!("d{}{}/{}", i, s, f));
+            }
+        }
+        std::os::unix::fs::symlink("..", format!("{}/d{}/up", d, i)).unwrap();
+    }
+    all.sort();
+    let p = "/tmp/sangam-walk.sgm";
+    std::fs::write(p, "fn main(p: str) reads \"*\" {\n    for f in files(p) { print(f) }\n}\n").unwrap();
+    let seen = |f: &&String| !f.contains("/.");
+    let check = |pat: &str, want: Vec<&String>| {
+        let want: String = want.iter().map(|f| format!("{}/{}\n", d, f)).collect();
+        for t in ["1", "4"] {
+            assert_eq!(sangam(&["--threads", t, "run", p, &format!("{}/{}", d, pat)]).1, want, "{} on {}", pat, t);
+        }
+    };
+    check("**", all.iter().filter(seen).collect());
+    check("**/*.c", all.iter().filter(seen).filter(|f| f.ends_with(".c")).collect());
+    check("*/k/*.{h,c}", all.iter().filter(seen).filter(|f| f.matches('/').count() == 2).collect());
+    check("d1*/**/m/a*", all.iter().filter(|f| f.starts_with("d1") && f.contains("/m/a")).collect());
+    check("**/.x", all.iter().filter(|f| f.ends_with("/.x") && !f.contains(".h/")).collect());
+    check("d7/.h/**", all.iter().filter(|f| f.starts_with("d7/.h/") && !f.ends_with(".x")).collect());
+    std::fs::remove_dir_all(d).unwrap();
+}
