@@ -1,0 +1,12 @@
+2021-01 Africa=4.1 Asia=12.4 Europe=34.0 North America=36.1 Oceania=0.0 South America=13.4
+2021-02 Africa=3.1 Asia=17.2 Europe=34.1 North America=26.4 Oceania=0.0 South America=19.1
+2021-03 Africa=2.3 Asia=22.5 Europe=38.1 North America=15.2 Oceania=0.0 South America=21.7
+2021-04 Africa=1.7 Asia=44.6 Europe=24.5 North America=11.5 Oceania=0.0 South America=17.7
+2021-05 Africa=1.4 Asia=60.1 Europe=12.5 North America=7.4 Oceania=0.0 South America=18.6
+2021-06 Africa=5.3 Asia=41.0 Europe=11.3 North America=6.6 Oceania=0.1 South America=35.8
+2021-07 Africa=7.9 Asia=37.6 Europe=22.7 North America=12.0 Oceania=0.2 South America=19.6
+2021-08 Africa=5.9 Asia=41.1 Europe=19.4 North America=25.4 Oceania=0.3 South America=7.9
+2021-09 Africa=3.4 Asia=36.9 Europe=21.7 North America=31.9 Oceania=0.4 South America=5.5
+2021-10 Africa=1.6 Asia=28.4 Europe=40.4 North America=24.1 Oceania=0.6 South America=4.8
+2021-11 Africa=1.2 Asia=18.1 Europe=58.9 North America=17.8 Oceania=0.3 South America=3.7
+2021-12 Africa=4.4 Asia=11.4 Europe=58.4 North America=22.1 Oceania=0.8 South America=2.8

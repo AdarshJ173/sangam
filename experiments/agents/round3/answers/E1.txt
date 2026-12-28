@@ -1,0 +1,13 @@
+versions 533377
+crates 53582
+yanked 17353
+1469 swc
+1322 canic
+1245 icydb-build
+1087 swc_bundler
+999 swc_html
+907 vize_atelier_sfc
+669 vtcode-config
+661 ids-apis
+638 swc_ecma_codegen
+624 tycho-execution

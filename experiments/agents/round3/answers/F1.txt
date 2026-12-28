@@ -1,0 +1,11 @@
+drivers 8162 13417
+net 2143 1761
+arch 1972 1136
+sound 626 1561
+kernel 618 1178
+fs 851 833
+lib 876 520
+mm 445 230
+crypto 42 314
+block 129 194
+total 16000 21212

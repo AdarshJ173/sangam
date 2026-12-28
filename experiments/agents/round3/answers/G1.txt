@@ -1,0 +1,6 @@
+Africa Tunisia 2427.77
+Asia Georgia 4519.36
+Europe Bulgaria 5669.61
+North America United States 3493.55
+Oceania Guam 2536.43
+South America Peru 6601.11

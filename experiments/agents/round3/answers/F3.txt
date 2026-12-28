@@ -1,0 +1,11 @@
+22604 GPL-2.0
+15009 GPL-2.0-only
+8397 GPL-2.0-or-later
+2861 GPL-2.0+
+2563 MIT
+1110 GPL-2.0 WITH Linux-syscall-note
+674 GPL-2.0 OR BSD-3-Clause
+605 (GPL-2.0-only OR BSD-2-Clause)
+521 GPL-2.0 OR Linux-OpenIB
+398 BSD-3-Clause-Clear
+none 7602

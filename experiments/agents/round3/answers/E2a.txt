@@ -1,0 +1,10 @@
+20257 serde
+16520 serde_json
+11996 thiserror
+10098 tokio
+7278 anyhow
+7053 tracing
+6963 clap
+5479 chrono
+4688 log
+4679 reqwest
