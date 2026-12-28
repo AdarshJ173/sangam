@@ -1,0 +1,223 @@
+//! Lexer. Newlines end statements, as in Python or Go, unless the line plainly continues.
+
+use crate::diag::{Diag, Span};
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Tok {
+    Ident(String),
+    Int(i64),
+    Float(f64),
+    /// A string literal: pieces of text and `{expression}` holes, given as source spans.
+    Str(Vec<StrPart>),
+    P(&'static str),
+    Newline,
+    Eof,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum StrPart {
+    Text(String),
+    Hole(Span),
+}
+
+#[derive(Clone, Debug)]
+pub struct Token {
+    pub tok: Tok,
+    pub span: Span,
+}
+
+const PUNCT: &[&str] = &[
+    "..=", "...", "->", "=>", "==", "!=", "<=", ">=", "+=", "-=", "*=", "/=", "%=", "|=", "&=", "&&", "||", "..", "<<", ">>", "(", ")",
+    "[", "]", "{", "}", ",", ":", ";", ".", "+", "-", "*", "/", "%", "<", ">", "=", "!", "?", "|", "&", "^", "~",
+];
+
+pub fn lex(src: &str, base: usize, end: usize) -> Result<Vec<Token>, Diag> {
+    let b = &src.as_bytes()[..end];
+    let mut i = base;
+    let mut out: Vec<Token> = Vec::with_capacity((end - base) / 4 + 4);
+    let mut depth: Vec<u8> = vec![];
+    while i < b.len() {
+        let c = b[i];
+        match c {
+            b' ' | b'\t' | b'\r' => i += 1,
+            b'\n' => {
+                let nl = !matches!(depth.last(), Some(b'(') | Some(b'['));
+                if nl && !matches!(out.last().map(|t| &t.tok), None | Some(Tok::Newline)) {
+                    out.push(Token { tok: Tok::Newline, span: Span::new(i, i + 1) });
+                }
+                i += 1;
+            }
+            b'/' if b.get(i + 1) == Some(&b'/') => {
+                while i < b.len() && b[i] != b'\n' {
+                    i += 1;
+                }
+            }
+            b'#' => {
+                while i < b.len() && b[i] != b'\n' {
+                    i += 1;
+                }
+            }
+            b'0'..=b'9' => {
+                let s = i;
+                if c == b'0' && matches!(b.get(i + 1), Some(b'x') | Some(b'b')) {
+                    let radix = if b[i + 1] == b'x' { 16 } else { 2 };
+                    i += 2;
+                    let st = i;
+                    while i < b.len() && (b[i].is_ascii_alphanumeric() || b[i] == b'_') {
+                        i += 1;
+                    }
+                    let t: String = src[st..i].chars().filter(|&c| c != '_').collect();
+                    let v = u64::from_str_radix(&t, radix).map_err(|_| Diag::new("E001", Span::new(s, i), format!("`{}` is not a valid number", &src[s..i])))?;
+                    out.push(Token { tok: Tok::Int(v as i64), span: Span::new(s, i) });
+                    continue;
+                }
+                let mut fl = false;
+                while i < b.len() && (b[i].is_ascii_digit() || b[i] == b'_') {
+                    i += 1;
+                }
+                if i + 1 < b.len() && b[i] == b'.' && b[i + 1].is_ascii_digit() {
+                    fl = true;
+                    i += 1;
+                    while i < b.len() && (b[i].is_ascii_digit() || b[i] == b'_') {
+                        i += 1;
+                    }
+                }
+                if i < b.len() && (b[i] == b'e' || b[i] == b'E') {
+                    let mut j = i + 1;
+                    if j < b.len() && (b[j] == b'+' || b[j] == b'-') {
+                        j += 1;
+                    }
+                    if j < b.len() && b[j].is_ascii_digit() {
+                        fl = true;
+                        i = j;
+                        while i < b.len() && b[i].is_ascii_digit() {
+                            i += 1;
+                        }
+                    }
+                }
+                let t: String = src[s..i].chars().filter(|&c| c != '_').collect();
+                let sp = Span::new(s, i);
+                if fl {
+                    out.push(Token { tok: Tok::Float(t.parse().unwrap()), span: sp });
+                } else {
+                    let v: i64 = t.parse().map_err(|_| Diag::new("E001", sp, format!("`{}` doesn't fit in a 64-bit int", t)))?;
+                    out.push(Token { tok: Tok::Int(v), span: sp });
+                }
+            }
+            b'a'..=b'z' | b'A'..=b'Z' | b'_' => {
+                let s = i;
+                while i < b.len() && (b[i].is_ascii_alphanumeric() || b[i] == b'_') {
+                    i += 1;
+                }
+                out.push(Token { tok: Tok::Ident(src[s..i].to_string()), span: Span::new(s, i) });
+            }
+            b'"' => {
+                let (parts, e) = lex_str(src, i, b.len())?;
+                out.push(Token { tok: Tok::Str(parts), span: Span::new(i, e) });
+                i = e;
+            }
+            _ => {
+                let rest = &src[i..b.len()];
+                let Some(p) = PUNCT.iter().find(|p| rest.starts_with(**p)) else {
+                    let ch = rest.chars().next().unwrap();
+                    return Err(Diag::new("E001", Span::new(i, i + ch.len_utf8()), format!("unexpected character `{}`", ch)));
+                };
+                match *p {
+                    "(" | "[" | "{" => depth.push(c),
+                    ")" | "]" | "}" => {
+                        depth.pop();
+                    }
+                    _ => {}
+                }
+                // A line that starts with an operator or `.` continues the one before.
+                if matches!(*p, "." | "&&" | "||" | "|") {
+                    if matches!(out.last().map(|t| &t.tok), Some(Tok::Newline)) {
+                        out.pop();
+                    }
+                }
+                out.push(Token { tok: Tok::P(p), span: Span::new(i, i + p.len()) });
+                i += p.len();
+            }
+        }
+    }
+    out.push(Token { tok: Tok::Newline, span: Span::new(end, end) });
+    out.push(Token { tok: Tok::Eof, span: Span::new(end, end) });
+    Ok(out)
+}
+
+fn lex_str(src: &str, start: usize, end: usize) -> Result<(Vec<StrPart>, usize), Diag> {
+    let b = &src.as_bytes()[..end];
+    let mut parts = vec![];
+    let mut cur: Vec<u8> = vec![];
+    let mut i = start + 1;
+    loop {
+        if i >= b.len() || b[i] == b'\n' {
+            return Err(Diag::new("E002", Span::new(start, i), "this string has no closing quote"));
+        }
+        match b[i] {
+            b'"' => {
+                i += 1;
+                break;
+            }
+            b'\\' => {
+                let e = *b.get(i + 1).unwrap_or(&b' ');
+                let c = match e {
+                    b'n' => b'\n',
+                    b't' => b'\t',
+                    b'r' => b'\r',
+                    b'0' => 0,
+                    b'\\' | b'"' | b'{' | b'}' | b'\'' => e,
+                    _ => {
+                        return Err(Diag::new("E002", Span::new(i, i + 2), "unknown escape").note(None, "known escapes: \\n \\t \\r \\0 \\\\ \\\" \\{ \\}")
+                            .fix("escape the backslash", Span::new(i, i + 1), "\\\\"))
+                    }
+                };
+                cur.push(c);
+                i += 2;
+            }
+            b'{' if b.get(i + 1) == Some(&b'{') => {
+                cur.push(b'{');
+                i += 2;
+            }
+            b'}' if b.get(i + 1) == Some(&b'}') => {
+                cur.push(b'}');
+                i += 2;
+            }
+            b'{' => {
+                if !cur.is_empty() {
+                    parts.push(StrPart::Text(String::from_utf8(std::mem::take(&mut cur)).unwrap()));
+                }
+                let s = i + 1;
+                let mut d = 1;
+                i += 1;
+                while i < b.len() && d > 0 && b[i] != b'\n' {
+                    match b[i] {
+                        b'{' => d += 1,
+                        b'}' => d -= 1,
+                        b'"' => {
+                            i += 1;
+                            while i < b.len() && b[i] != b'"' && b[i] != b'\n' {
+                                i += 1;
+                            }
+                        }
+                        _ => {}
+                    }
+                    i += 1;
+                }
+                if d > 0 {
+                    return Err(Diag::new("E002", Span::new(s - 1, i.min(end)), "`{` in a string starts an expression, and this one is never closed")
+                        .fix("write a plain brace", Span::new(s - 1, s), "{{"));
+                }
+                parts.push(StrPart::Hole(Span::new(s, i - 1)));
+            }
+            c => {
+                cur.push(c);
+                i += 1;
+            }
+        }
+    }
+    if !cur.is_empty() || parts.is_empty() {
+        parts.push(StrPart::Text(String::from_utf8(cur).unwrap()));
+    }
+    Ok((parts, i))
+}
