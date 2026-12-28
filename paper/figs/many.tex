@@ -1,0 +1,17 @@
+\begin{tikzpicture}
+\pgfplotsset{manyline/.style={mark=*,mark size=1.6pt,mark options={solid,draw=white,line width=0.3pt,fill=#1},draw=#1}}
+\begin{groupplot}[group style={group size=2 by 1,horizontal sep=8mm},scale only axis,width=0.375\columnwidth,height=33mm,xmode=log,log basis x=2,xlabel={Processes at once},ymode=log]
+\nextgroupplot[title={Sharing off and on},ylabel={Seconds to the last answer},xmin=3.3,xmax=78,ymin=0.1,ymax=4,ytick={0.1,1},yticklabels={0.1,1},xtick={4,16,64},xticklabels={4,16,64}]
+\addplot[manyline=rest] table[x=n,y=alone]{gen/share.dat} node[pos=0.6,above left,text=ink,inner sep=2pt]{off};
+\addplot[manyline=sangam,line width=1.4pt] table[x=n,y=with]{gen/share.dat} node[pos=0.72,below right,text=ink,font=\sffamily\scriptsize\bfseries,inner sep=2pt]{on};
+\nextgroupplot[title={Against other tools},xmin=0.8,xmax=900,ymin=0.04,ymax=20,ytick={0.1,1,10},yticklabels={0.1,1,10},xtick={1,4,16,64},xticklabels={1,4,16,64}]
+\addplot[manyline=duck] table[x=n,y=duck]{gen/swarm.dat};
+\addplot[manyline=rest] table[x=n,y=polars]{gen/swarm.dat};
+\addplot[manyline=duck,densely dashed] table[x=n,y=table]{gen/swarm.dat};
+\addplot[manyline=sangam,line width=1.4pt] table[x=n,y=sangam]{gen/swarm.dat};
+\node[anchor=west,text=ink,font=\sffamily\tiny] at (axis cs:78,\val{raw.swarm.duck}) {DuckDB, raw};
+\node[anchor=west,text=ink,font=\sffamily\tiny] at (axis cs:78,\val{raw.swarm.polars}) {Polars};
+\node[anchor=west,text=ink,font=\sffamily\tiny\bfseries] at (axis cs:78,\val{raw.swarm.sangam}) {\sys};
+\node[anchor=west,text=ink,font=\sffamily\tiny,align=left] at (axis cs:78,\val{raw.swarm.table}) {DuckDB,\\loaded};
+\end{groupplot}
+\end{tikzpicture}

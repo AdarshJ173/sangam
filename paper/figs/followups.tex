@@ -1,0 +1,27 @@
+\newcommand{\band}[3]{\addplot[draw=none,forget plot,name path=#1#2a] table[x=q,y=#2lo]{gen/fu-#1.dat}; \addplot[draw=none,forget plot,name path=#1#2b] table[x=q,y=#2hi]{gen/fu-#1.dat}; \addplot[fill=#3!22,draw=none,forget plot] fill between[of=#1#2a and #1#2b];}
+\begin{tikzpicture}
+\begin{groupplot}[group style={group size=3 by 1,horizontal sep=11mm},height=48mm,width=0.354\textwidth,xmin=0,xmax=36,xtick={1,5,10,20,35},xlabel={Questions asked so far}]
+\nextgroupplot[title={Package index, 936\,MB of JSON},ylabel={Seconds, everything included},ymin=0,ymax=8]
+\ifrepeated
+ \band{json}{proc}{duck}\band{json}{open}{duck}\band{json}{sangam}{sangam}
+\fi
+\addplot[duck] table[x=q,y=proc]{gen/fu-json.dat} node[pos=0.72,above left,text=ink,inner sep=1pt,align=right]{DuckDB, a new\\process each time};
+\addplot[duck,densely dashed] table[x=q,y=open]{gen/fu-json.dat} node[pos=0.6,below,text=ink,yshift=-1pt]{DuckDB, session kept open};
+\addplot[sangam,line width=1.5pt] table[x=q,y=sangam]{gen/fu-json.dat} node[pos=0.6,above,text=ink,font=\sffamily\scriptsize\bfseries]{\sys};
+\ifmorebaselines\addplot[rest,densely dotted] table[x=q,y=part]{gen/fu-json.dat};\fi
+\nextgroupplot[title={COVID table, 98\,MB of CSV},ymin=0,ymax=5.6]
+\ifrepeated
+ \band{csv}{proc}{duck}\band{csv}{open}{duck}\band{csv}{sangam}{sangam}
+\fi
+\addplot[duck] table[x=q,y=proc]{gen/fu-csv.dat} node[pos=0.7,above left,text=ink,inner sep=1pt,align=right]{DuckDB, a new\\process each time};
+\addplot[duck,densely dashed] table[x=q,y=open]{gen/fu-csv.dat} node[pos=0.62,above,text=ink]{DuckDB, kept open};
+\addplot[sangam,line width=1.5pt] table[x=q,y=sangam]{gen/fu-csv.dat} node[pos=0.8,above,text=ink,font=\sffamily\scriptsize\bfseries]{\sys};
+\ifmorebaselines\addplot[rest,densely dotted] table[x=q,y=part]{gen/fu-csv.dat};\fi
+\nextgroupplot[title={Each question on the JSON file},ylabel={Milliseconds},ymode=log,ymin=0.55,ymax=420,xlabel={Question, in the order asked},ytick={1,10,100},yticklabels={1,10,100}]
+\addplot[dots=duck,mark size=1.5pt] table[x=q,y=open]{gen/fu-json-each.dat};
+\addplot[dots=sangam,mark size=1.9pt] table[x=q,y=ms]{gen/fu-json-each.dat};
+\node[anchor=west,font=\sffamily\scriptsize\bfseries,text=ink] at (axis cs:4.1,238) {\sys: raw file read};
+\node[anchor=south west,font=\sffamily\scriptsize,text=ink] at (axis cs:19.2,46) {\sys: kept fields};
+\node[anchor=north east,font=\sffamily\scriptsize,text=ink] at (axis cs:35.8,1.18) {query in an open DuckDB};
+\end{groupplot}
+\end{tikzpicture}
