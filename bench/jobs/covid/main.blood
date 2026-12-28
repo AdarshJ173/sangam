@@ -1,0 +1,72 @@
+namespace covid
+
+@derive(Copy)
+struct Span { lo: u64, hi: u64 }
+
+/// 4 MiB pieces that end at line ends.
+fn spans(d: [u8], from: u64) -> Vec<Span> {
+    let v: Vec<Span> = []
+    let at = from
+    while at < d.len() {
+        let e = std.num.min(at + 4194304, d.len())
+        let hi = if e < d.len() { std.num.min(d.find_byte(e, d.len(), '\n') + 1, d.len()) } else { e }
+        v.push(Span { lo: at, hi })
+        at = hi
+    }
+    v
+}
+
+struct Stat { path: str, cases: f64, worst: f64 }
+
+struct Part { by: Map<str, u64>, stats: Vec<Stat> }
+
+fn add(mut p: Part, path: str, cases: f64, worst: f64) {
+    match p.by.lookup(path) {
+        .Some(i) => {
+            p.stats[i].cases += cases
+            if worst > p.stats[i].worst { p.stats[i].worst = worst }
+        },
+        .None => {
+            p.by.insert(path.clone(), p.stats.len())
+            p.stats.push(Stat { path: path.clone(), cases, worst })
+        },
+    }
+}
+
+/// Splits on commas by hand: this file has no quoted fields. Columns 3, 6 and 9 are the ones used.
+fn piece(d: [u8]) -> Part {
+    let p = Part { by: Map.new(), stats: [] }
+    let at: u64 = 0
+    while at < d.len() {
+        let e = d.find_byte(at, d.len(), '\n')
+        for _ in 0..2 { at = d.find_byte(at, e, ',') + 1 }
+        let c1 = d.find_byte(at, e, ',')
+        let c2 = d.find_byte(d.find_byte(c1 + 1, e, ',') + 1, e, ',')
+        let c3 = d.find_byte(c2 + 1, e, ',')
+        let c5 = d.find_byte(d.find_byte(c3 + 1, e, ',') + 1, e, ',')
+        let c6 = d.find_byte(c5 + 1, e, ',')
+        let path = std.text.from_utf8_slice(d[at..c1]) ?? ""
+        let cases = std.num.parse_f64(std.text.from_utf8_slice(d[c2 + 1..c3]) ?? "") ?? 0.0
+        let worst = std.num.parse_f64(std.text.from_utf8_slice(d[c5 + 1..c6]) ?? "") ?? 0.0
+        add(mut p, path, cases, worst)
+        at = e + 1
+    }
+    p
+}
+
+pub fn main() fails { std.sys.IoError, std.os.Errno } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let m = std.sys.Fs.mmap_ro_os(std.path.OsPath.from_str(std.os.args()[0]))?
+        let d = m.view_of()
+        let all = Part { by: Map.new(), stats: [] }
+        let parts = std.tasks.par_map_dynamic(spans(d, d.find_byte(0, d.len(), '\n') + 1), 1) { s => piece(d[s.lo..s.hi]) }
+        for p in parts { for s in p.stats { add(mut all, s.path, s.cases, s.worst) } }
+        all.stats.sort_by { a, b => if b.cases > a.cases { .Greater } else if b.cases < a.cases { .Less } else { a.path.cmp(b.path) } }
+        let out = ""
+        for i in 0..std.num.min(all.stats.len(), 10) {
+            out.push("${std.text.fmt_f64_fixed(all.stats[i].cases, 0)} ${std.text.fmt_f64_fixed(all.stats[i].worst, 0)} ${all.stats[i].path}\n")
+        }
+        m.close()?
+        std.sys.Stdio.write_out(out)?
+    }
+}

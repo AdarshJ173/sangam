@@ -1,0 +1,13 @@
+struct Row { location: str, new_cases: float = 0.0, new_deaths: float = 0.0 }
+struct S { cases: float, worst: float }
+
+fn main(data: str) reads data {
+    var by: {str: S} = {}
+    flow r in csv(data, Row) {
+        by[r.location].cases += r.new_cases
+        by[r.location].worst max= r.new_deaths
+    }
+    var places = by.keys()
+    places.sort(by: -by[it].cases, it)
+    for p in places.first(10) { print("{by[p].cases:.0} {by[p].worst:.0} {p}") }
+}
