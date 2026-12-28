@@ -32,12 +32,15 @@ and used again piece by piece.
 
 All on real public files, on 4 cores of a virtual machine, with the files already in memory.
 
-| 35 different questions in a row, each a new process | Sangam | DuckDB, with its load | DuckDB, one open session |
-|---|---:|---:|---:|
-| crates.io index, 936 MB of JSON | 1.3 s | 7.6 s | 3.5 s |
-| Our World in Data COVID, 98 MB of CSV | 0.5 s | 5.3 s | 1.1 s |
+| 35 different questions in a row, load included | crates.io index, 936 MB of JSON | COVID table, 98 MB of CSV |
+|---|---:|---:|
+| Sangam, a new process for each | 1.43 s | 0.48 s |
+| DuckDB kept open, loaded with only the columns that the questions need | 1.74 s | 0.71 s |
+| DuckDB kept open | 4.44 s | 1.26 s |
+| DuckDB, a new process for each | 7.25 s | 3.39 s |
+| DuckDB on the raw file, no load | 15.85 s | 6.82 s |
 
-One run, 2026-12-28, DuckDB with its default settings; [method and limits](experiments/followups/README.md). [bench/RESULTS.md](bench/RESULTS.md)
+Medians of 6 runs on 2026-12-28; [method, spread and limits](experiments/followups/README.md). [bench/RESULTS.md](bench/RESULTS.md)
 compares single jobs with twelve or so other tools, wins and losses alike.
 
 | Fresh AI agents, five questions in a row on one file | Sangam | DuckDB | Python |
@@ -53,8 +56,9 @@ with Sangam had its guide, and it saved time but no tokens.
 
 **Where it isn't better**
 
-- A query in a DuckDB session that is already open takes 2 to 5 ms, a new Sangam program about 10. After enough
-  questions (about 350 on the JSON file, 95 on the CSV) DuckDB is ahead.
+- A query in a DuckDB session that is already open takes 2 to 4 ms, a new Sangam program about 13. If you know which columns
+  you will need, DuckDB is ahead after about 65 questions on the JSON file and 55 on the CSV; if you load them all, after
+  about 340 and 110.
 - On [small files](experiments/agents/round2/README.md) agents with Python finished sooner, 25 seconds against 46, and on one
   question about [large ones](experiments/agents/round3/README.md) the two were level.
 - Ripgrep was faster at searching a source tree when we last compared all tools, and Blood, once compiled, at reading CSV.
