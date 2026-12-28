@@ -253,20 +253,21 @@ use `for`. Every `flow` above works with `for` too.
 - A record in a loop's `{name, n: int, ok = false, note = ""}`: a bare name is `str`, a default gives the type.
 - Numbers work as in Python: `7 / 2` is `3.5`, an `int` becomes a `float` beside one, and a `var total = 0` that
   floats are added to is a float. `int(a / b)` drops the fraction, and so does `/` in an index or map key:
-  `xs[xs.len() / 2]`, `hist[ms / 50 * 50]` with an int `ms`. `int(x)`, `float(x)`, `str(x)` and `round(x, 2)` convert.
+  `xs[xs.len() / 2]`, `hist[ms / 50 * 50]` with an int `ms`. `a // 60` with a number is Python's whole division, `x ** 2` a power,
+  and `-7 % 3` is `2`. Before anything but a plain number, `//` may read as a comment: write `int(a / b)`. `int(x)`, `float(x)`, `str(x)` and `round(x, 2)` convert.
 - `&& || !` or `and or not`, `x in xs`, `x not in xs`. `if name { .. }` asks whether text, an array or a map isn't
   empty. Strings compare by bytes with `<` and `==`.
-- Much of Python's spelling works too: `xs[:3]`, `a if c else b`, `{k: v for k, v in m}`, `sorted(xs, key=lambda r: -r.n)`,
-  `enumerate(xs)`, `len(xs)`, `f"{x}"`, `s.strip()`, `xs.append(x)`. Blocks still need braces.
+- Much of Python's spelling works too: `xs[:3]`, `xs[-1]`, `s[:-1]`, `a if c else b`, `{k: v for k, v in m}`, `sorted(xs, key=lambda r: -r.n)`,
+  `enumerate(xs)`, `len(xs)`, `f"{x}"`, `s.strip()`, `", ".join(xs)`, `xs.append(x)`. Blocks still need braces.
 - Strings use double quotes. `"{expr}"` inserts a value, `"{x:.2}"` gives two decimals, `"{n:>6}"` and
   `"{s:<20}"` pad, `"\{"` is a plain brace.
   `r"C:\new"` and `r#"{"a": 1}"#` are raw: no escapes, no `{expr}`, any number of lines.
 - `if`, `else if`, `else`, also as a value: `let t = if a > b { "x" } else { "y" }`. `for`, `while`,
   `loop`, `break`, `continue`. Ranges `0..n` and `1..=n`. Comprehensions `[f(x) for x in xs if c]`.
-- str: `len contains starts_with ends_with find split lines words trim lower upper replace repeat byte
-  first(n) last(n) int float int_or float_or`, pieces `s[2..5]`. `find` gives -1 when absent. Positions are
-  bytes; `s.byte(i)` is a number (`"a"` is 97) and `s[i..i + 1]` is one character. A piece outside the
-  string stops the program.
+- str: `len contains starts_with ends_with find rfind split lines words trim lower upper title replace repeat count
+  first(n) last(n) int float int_or float_or isdigit isalpha isupper byte`, `split(sep, n)` with at most `n` cuts,
+  `strip("x")`, `lstrip`, `rstrip`. `find` gives -1 when absent. Positions are bytes: `s[2:5]` is a piece, cut short at the
+  string's end, `s[0]` and `s[-1]` are one character, and `s.byte(i)` is a number (`"a"` is 97).
 - str, patterns: `s.matches(r"^\d+$")`, `s.captures(r"(\w+)=(\d+)")` is `[whole, group 1, ...]` or `[]`,
   `s.find_all(p)`, `s.replace_all(p, "$2-$1")`, `s.split_all(p)`. `split`, `replace` and `find` take plain text.
 - times: `time(s)` reads ISO, web log, mail and syslog times as seconds, `time(s, "%d.%m.%Y")` others;
@@ -285,6 +286,7 @@ use `for`. Every `flow` above works with `for` too.
   array or a map. A key that may be absent or null needs a default, and takes it. `from_json(text, T)` reads a string.
 - A field has the key's or column's exact name, capitals too, with `_` for spaces and signs:
   `dev-dependencies` is `dev_dependencies`, `userId` is `userId`, `order id` is `order_id`.
+- When no record has a field that has a default, a note on standard error says so: check its spelling.
 - `csv`: an empty cell needs a default, as in `age: float = -1.0`. The separator may be `,`, `;` or a tab.
 - `json(path, {a, b}, skip: true)` and `csv` with the same pass over records that don't fit.
 - Only a program that takes arguments needs `main`, which names what it touches: `reads log`, `reads "a.txt", "b.txt"`,
