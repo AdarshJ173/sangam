@@ -1,0 +1,12 @@
+// Read JSON lines and write a CSV. `writes` declares the output, as `reads` does the input.
+struct User { id: int }
+struct Event { ts: str, level: str, user: User, ms: float }
+
+fn main(log: str, out: str) reads log writes out {
+    var rows = ["hour,user,ms"]
+    flow e in json(log, Event) {
+        if e.level != "info" { rows.push("{e.ts[11..13]},{e.user.id},{e.ms}") }
+    }
+    write(out, rows.join("\n") + "\n")
+    print("{rows.len() - 1} rows")
+}
