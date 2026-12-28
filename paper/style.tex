@@ -1,0 +1,64 @@
+% Type, colour and plot settings for the paper.
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath}
+\usepackage{newtxtext,newtxmath}
+\usepackage[scaled=0.9]{helvet}
+\usepackage[scaled=0.92,varqu]{inconsolata}
+\usepackage[protrusion=true,expansion=true,tracking=smallcaps]{microtype}
+\usepackage{booktabs,array,tabularx,multirow}
+\usepackage{xcolor,graphicx}
+\usepackage{listings}
+\usepackage{cite}
+\usepackage{enumitem}
+\usepackage{pgfplots,pgfplotstable}
+\pgfplotsset{compat=1.18}
+\usepgfplotslibrary{groupplots,fillbetween}
+\usetikzlibrary{arrows.meta,positioning,calc,fit,backgrounds,decorations.pathreplacing}
+\usepackage[hidelinks,bookmarksnumbered]{hyperref}
+\usepackage{bookmark}
+\urlstyle{same}
+
+% One colour for each tool through the whole paper; chosen to stay apart for colour-blind readers.
+\definecolor{sangam}{HTML}{257DE0}
+\definecolor{duck}{HTML}{F47230}
+\definecolor{pyth}{HTML}{00B894}
+\definecolor{ink}{HTML}{191919}
+\definecolor{soft}{HTML}{666666}
+\definecolor{rest}{HTML}{A7ACB2}
+\definecolor{grid}{HTML}{E4E6E9}
+\definecolor{wash}{HTML}{F4F7FB}
+\definecolor{link}{HTML}{0F4A96}
+\hypersetup{colorlinks=true,linkcolor=link,citecolor=link,urlcolor=link}
+
+\makeatletter
+\newcommand{\val}[1]{\ifcsname v@#1\endcsname\csname v@#1\endcsname\else\PackageError{paper}{No number called #1}{Run build.py}\fi}
+\newcommand{\jobkey}[2]{\csname job#1@#2\endcsname}
+\makeatother
+\makeatletter\let\rawinput\@@input\makeatother
+\newif\ifrepeated \newif\ifmorebaselines
+
+\newcommand{\sys}{Sangam}
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\fig}{\figurename~}
+\newcommand{\singlerun}{\textsuperscript{\textsf{\scriptsize 1}}}
+\newcommand{\win}[1]{\textcolor{sangam}{\textbf{#1}}}
+\newcommand{\loss}[1]{\textcolor{soft}{\textit{$-$#1}}}
+\newcommand{\missed}[1]{\textcolor{soft}{\textit{#1}}}
+\newcommand{\tofill}[1]{\colorbox{yellow!35}{\strut\textsf{\footnotesize #1}}}
+\newcommand{\para}[1]{\smallskip\noindent\textbf{#1}\hspace{0.45em}}
+\setlist{leftmargin=1.25em,itemsep=1.5pt,topsep=3pt,parsep=0pt}
+
+\lstdefinelanguage{sangam}{morekeywords={var,let,flow,for,in,if,else,fn,return,struct,continue,reads,writes,mut},sensitive=true,morecomment=[l]{//},morestring=[b]"}
+\lstset{language=sangam,basicstyle=\ttfamily\footnotesize,keywordstyle=\color{sangam}\bfseries,commentstyle=\color{soft}\itshape,stringstyle=\color{ink!70},columns=fullflexible,keepspaces=true,showstringspaces=false,aboveskip=5pt,belowskip=4pt,xleftmargin=0.6em,breaklines=true}
+
+\pgfplotsset{
+  every axis/.append style={
+    font=\sffamily\scriptsize, axis line style={draw=soft!60,line width=0.35pt}, axis x line*=bottom, axis y line*=left,
+    tick style={draw=soft!60,line width=0.35pt}, tick align=outside, major tick length=2pt, minor tick length=0pt,
+    grid=major, grid style={draw=grid,line width=0.35pt}, label style={font=\sffamily\scriptsize,text=ink}, tick label style={font=\sffamily\scriptsize,text=ink},
+    title style={font=\sffamily\scriptsize\bfseries,text=ink,yshift=-3pt}, legend style={draw=none,fill=none,font=\sffamily\scriptsize,inner sep=1pt}, legend cell align=left,
+    every axis plot/.append style={line width=1pt}, clip mode=individual, axis on top=false, /pgf/number format/assume math mode=true},
+  dots/.style={only marks,mark=*,mark options={draw=white,line width=0.35pt,fill=#1}},
+  rings/.style={only marks,mark=*,mark options={draw=#1,line width=0.8pt,fill=white}},
+}
