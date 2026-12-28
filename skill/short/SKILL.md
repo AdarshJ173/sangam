@@ -12,7 +12,8 @@ Write the Python you would write, indentation and all. It compiles in a millisec
    `max=`, `min=` (numbers or text), `append`, `add`, `|=`, all of them through `m[key].field` too, `last[k] = r` and
    `if r.ms > best[k].ms: best[k] = r` (the first of a group always goes in). No reading them, no `print`, no `break`.
 3. **`by = {}` gets its type from what goes in**: `by[k] += 1`, `by[k].n += 1`, `by[k].append(x)`, `by[k].add(x)`, `by[a][b] += 1`,
-   `by[a, b] += 1`. A missing key or field starts at zero or empty.
+   `by[a, b] += 1`. A missing key or field starts at zero or empty; one that no
+   `min=` or `max=` reached stops the program when read: `s.get("fastest", 0)`.
 4. No classes, no `None`, no modules but `re` and `math`, no `lambda` outside `key=`.
 
 ```sh

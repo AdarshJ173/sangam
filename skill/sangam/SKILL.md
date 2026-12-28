@@ -276,7 +276,8 @@ use `for`. Every `flow` above works with `for` too.
   `xs[xs.len() / 2]`, `hist[ms / 50 * 50]` with an int `ms`. `a // 60` is Python's whole division, `x ** 2` a power,
   and `-7 % 3` is `2`. After a value `//` always divides; comments start with `#`. `int(x)`, `float(x)`, `str(x)` and `round(x, 2)` convert; `round(x)` is an int.
 - `&& || !` or `and or not`, `x in xs`, `x not in xs`. `if name { .. }` asks whether text, an array or a map isn't
-  empty. Strings compare by bytes with `<` and `==`.
+  empty. A field that no `min=` or `max=` has reached prints as `null` and stops the program when it is used:
+  `s.get("fastest", 0)`. Strings compare by bytes with `<` and `==`.
 - Much of Python's spelling works too: `xs[:3]`, `xs[-1]`, `s[:-1]`, `a if c else b`, `{k: v for k, v in m}`, `sorted(xs, key=lambda r: -r.n)`,
   `enumerate(xs)`, `len(xs)`, `f"{x}"`, `s.strip()`, `", ".join(xs)`, `xs.append(x)`. Blocks still need braces.
 - Strings use double quotes. `"{expr}"` inserts a value, `"{x:.2}"` gives two decimals, `"{n:>6}"` and

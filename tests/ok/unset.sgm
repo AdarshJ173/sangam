@@ -1,0 +1,14 @@
+# A field that nothing has reached with `min=` or `max=` is nothing, and not the largest number there is.
+test "never set" {
+    by = {}
+    for k, v, e in [("api", 12, 2.5), ("web", 5, 0.0)]:
+        by[k].n += 1
+        if e > 0.0:
+            by[k].low min= v
+            by[k].high max= e
+            by[k].name max= k
+    assert by["api"].low == 12 and by["api"].high == 2.5 and by["web"].n == 1 and by["web"].name == ""
+    assert by["web"].get("low", 0) == 0 and by["api"].get("low", 0) == 12 and by["web"].get("high", -1.0) == -1.0
+    assert str(by["web"]) == "\{\"n\":1,\"low\":null,\"high\":null,\"name\":\"\"\}"
+    assert str(by["api"]) == "\{\"n\":1,\"low\":12,\"high\":2.5,\"name\":\"api\"\}"
+}

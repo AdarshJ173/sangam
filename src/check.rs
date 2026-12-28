@@ -215,6 +215,18 @@ fn to_float(e: HExpr) -> HExpr {
     HExpr { k, ty: FLOAT, span: e.span }
 }
 /// The key of `{name: ...}` or `{"name": ...}`, when it stands for a record's field.
+pub fn never_set(d: &HExpr) -> Option<HExpr> {
+    let k = match &d.k {
+        HK::Int(n @ (i64::MAX | i64::MIN)) => HK::Int(*n),
+        HK::Float(x) if x.is_infinite() => HK::Float(*x),
+        HK::Neg(x) => match never_set(x)?.k {
+            HK::Float(x) => HK::Float(-x),
+            _ => return None,
+        },
+        _ => return None,
+    };
+    Some(HExpr { k, ty: d.ty, span: d.span })
+}
 fn field_name(e: &Expr) -> Option<Name> {
     let s = match &e.k {
         ExprKind::Name(n) => n.clone(),
@@ -1033,6 +1045,14 @@ impl<'a> Checker<'a> {
                 Err(d)
             }
         }
+    }
+
+    /// What a field holds as long as nothing has been merged into it with `min=` or `max=`.
+    fn never(&self, t: Ty, i: usize) -> Option<HExpr> {
+        let T::Struct(s) = self.types.get(t) else { return None };
+        // In a type that the program wrote, the start is its own choice.
+        let sd = &self.types.structs[s as usize];
+        never_set(sd.fields[i].default.as_ref().filter(|_| sd.name.contains('['))?)
     }
 
     // ---- the merge rule ----
@@ -2243,7 +2263,16 @@ impl<'a> Checker<'a> {
             ExprKind::Field(a, f) => {
                 let h = self.expr(a, None)?;
                 let (i, t) = self.field(h.ty, f)?;
-                mk(HK::Field(Box::new(h), i), t)
+                let never = self.never(h.ty, i);
+                let h = HExpr { k: HK::Field(Box::new(h), i), ty: t, span: sp };
+                match never {
+                    // What `min=` starts from isn't a value to go on with.
+                    Some(n) => {
+                        let what = format!("nothing has reached `{}` here with `{}=`; `.get(\"{}\", 0)` on the record gives another value then", f.s, if matches!(n.k, HK::Int(i64::MAX)) || matches!(n.k, HK::Float(x) if x > 0.0) { "min" } else { "max" }, f.s);
+                        mk(HK::B(Bi::WasSet, vec![h, n, HExpr { k: HK::Str(what), ty: STR, span: sp }]), t)
+                    }
+                    None => Ok(h),
+                }
             }
             ExprKind::Index(a, i) if pairs(a) => {
                 let name = |s: &str| Name { s: s.into(), span: a.span };
@@ -3242,6 +3271,21 @@ impl<'a> Checker<'a> {
             None => n,
         };
         let mk = |b, v, ty| Ok(HExpr { k: HK::B(b, v), ty, span: sp });
+        if let ("get", [name, other]) = (n.s.as_str(), a) {
+            // `s.get("fastest", 0)` of a record: the other value if nothing was merged into the field.
+            if let (Some(f), ExprKind::Str(..), false) = (field_name(&name.e), &name.e.k, matches!(&o.k, ExprKind::Map(v) if v.is_empty())) {
+                let h = self.expr(o, None)?;
+                if matches!(self.types.get(h.ty), T::Struct(_)) && self.is_tuple(h.ty).is_none() {
+                    let (i, t) = self.field(h.ty, &f)?;
+                    let y = self.expr_as(&other.e, t)?;
+                    let Some(no) = self.never(h.ty, i) else { return Ok(HExpr { k: HK::Field(Box::new(h), i), ty: t, span: sp }) };
+                    let mut s = vec![];
+                    let x = self.twice(HExpr { k: HK::Field(Box::new(h), i), ty: t, span: sp }, &mut s);
+                    let is = HExpr { k: HK::Bin(BinOp::Eq, Box::new(x.clone()), Box::new(no)), ty: BOOL, span: sp };
+                    return Ok(block(s, HExpr { k: HK::If(Box::new(is), Box::new(y), Box::new(x)), ty: t, span: sp }));
+                }
+            }
+        }
         if n.s == "pop" && is_place(o) {
             let p = self.mut_place(o)?;
             if let T::Array(e) = self.types.get(p.ty) {

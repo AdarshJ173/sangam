@@ -1,0 +1,7 @@
+//! R004 7
+by = {}
+for k, v in [("a", 1), ("b", 0)]:
+    by[k].n += 1
+    if v > 0:
+        by[k].low min= v
+print(by["b"].low)

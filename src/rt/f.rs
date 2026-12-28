@@ -893,6 +893,12 @@ pub unsafe extern "C" fn rt_builtin(c: C, b: i64, ty: Ty, a: *const i64, o: *mut
             sub(o, &h[from_end(h, (*a.add(2)).clamp(0, h.len() as i64)).unwrap_or(0)..]);
         }
         Bi::Chars => *o = chars(c, str1()),
+        Bi::WasSet => {
+            if *a == *a.add(1) {
+                return c.trap(String::from_utf8_lossy(str_of(a.add(2))).to_string());
+            }
+            *o = *a;
+        }
         Bi::FloorDiv => {
             // As Python: from the rest, which is exact, and not from the rounded quotient.
             let (x, y) = (f64::from_bits(*a as u64), f64::from_bits(*a.add(1) as u64));

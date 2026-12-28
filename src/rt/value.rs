@@ -488,6 +488,7 @@ impl Ops<'_> {
             T::Struct(s) => {
                 // A tuple is written as an array.
                 let tuple = self.t.structs[s as usize].name.starts_with('(');
+                let made = self.t.structs[s as usize].name.contains('[');
                 o.push(if tuple { b'[' } else { b'{' });
                 let mut at = 0;
                 for (i, f) in self.t.structs[s as usize].fields.iter().enumerate() {
@@ -498,7 +499,12 @@ impl Ops<'_> {
                         o.extend_from_slice(json_str(&f.name).as_bytes());
                         o.push(b':');
                     }
-                    self.show(f.ty, w.add(at), o);
+                    match f.default.as_ref().filter(|_| made).and_then(crate::check::never_set).map(|d| d.k) {
+                        // Nothing was merged into it.
+                        Some(HK::Int(n)) if n == *w.add(at) => o.extend(b"null"),
+                        Some(HK::Float(x)) if x.to_bits() as i64 == *w.add(at) => o.extend(b"null"),
+                        _ => self.show(f.ty, w.add(at), o),
+                    }
                     at += self.t.words(f.ty);
                 }
                 o.push(if tuple { b']' } else { b'}' });
