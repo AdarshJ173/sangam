@@ -12,6 +12,7 @@ import datetime, glob, hashlib, html, json, math, os, re, shutil, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import facts, tomarkdown
+import paper as thesis
 
 C = json.load(open(os.path.join(HERE, "config.json")))
 FLAT = "--flat" in sys.argv
@@ -497,6 +498,32 @@ def more(name):
     return f'<section class="further" aria-labelledby="more"><h2 id="more">More</h2><ul>{uses(name)}<li><a href="{url("language/")}">The language on one page</a></li><li><a href="{url()}#try-it">Install it</a></li></ul></section>'
 
 
+# ---- the paper as a page ----
+
+PAPER = thesis.Paper()
+# Where the numbers of a figure stand as a table.
+BEHIND = {"followups": "questions-in-a-row", "harder": "questions-in-a-row", "jobs": "four-jobs", "many": "many-programs-at-once", "ledger": "every-try-at-more-speed", "agents": "coding-agents"}
+
+
+def paper_body():
+    def figure(m):
+        n, name = int(m.group(1)), m.group(2)
+        out = ""
+        if n in FIGURES:
+            file, w, h = FIGURES[n]
+            out = f'<img src="{url("img/paper/" + file)}" width="{w * 2}" height="{h * 2}" alt="Figure {n} of the paper, described below it" loading="lazy">'
+            if n in PAPER.wide:
+                out = f'<div class="pic" tabindex="0" role="group" aria-label="Figure {n}">{out}</div>'
+        if name == "timeline":
+            out += "<ol class=\"events\">" + "".join(f"<li>{PAPER.words(a)} {commit(h)}</li>" for a, h in re.findall(r"\\evkey\{\d+\}\{(.*?)\}\{(\w+)\}", facts.text("paper/gen/events.tex"))) + "</ol>"
+        if name in BEHIND:
+            out += f'<p class="cond"><a href="{url("benchmarks/")}#{BEHIND[name]}">The numbers as a table</a></p>'
+        if name == "wait":
+            out += f'<p class="cond">{src("experiments/agent-time/RESULTS.md", "The numbers as a table")}</p>'
+        return out
+    return re.sub(r"\{\{figure (\d+) (\w+)\}\}", figure, PAPER.body)
+
+
 # ---- questions and answers ----
 
 def faq():
@@ -577,6 +604,8 @@ def structured(page, meta, address, when):
         here["@type"] = "FAQPage"
         here["name"] = here.pop("headline")
         here["mainEntity"] = [{"@type": "Question", "name": q, "acceptedAnswer": {"@type": "Answer", "text": re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", "", a))).strip()}} for q, a in faq()]
+    if page == "paper":
+        here.update({"@type": "ScholarlyArticle", "abstract": html.unescape(re.sub("<[^>]+>", "", PAPER.abstract)), "keywords": PAPER.keywords, "creativeWorkStatus": "Draft, not submitted", "associatedMedia": {"@type": "MediaObject", "encodingFormat": "application/pdf", "contentUrl": C["site"] + "sangam-paper.pdf"}})
     if page == "benchmarks":
         graph.append({"@type": "Dataset", "name": "Sangam benchmark results", "description": "Timings of Sangam and other tools on public data files, and of coding agents given different tools, with every loss included.", "url": address, "creator": {"@id": person["@id"]}, "dateModified": f.updated, "distribution": [{"@type": "DataDownload", "encodingFormat": "application/json", "contentUrl": C["site"] + "data/results.json"}]})
     return json.dumps({"@context": "https://schema.org", "@graph": graph}, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
@@ -598,11 +627,12 @@ def paper():
 
 
 def main():
-    global ROOT, METAS
+    global ROOT, METAS, FIGURES
     shutil.rmtree(DIST, ignore_errors=True)
     shutil.copytree(os.path.join(HERE, "static"), DIST)
     if paper():
         shutil.copy(paper(), os.path.join(DIST, "sangam-paper.pdf"))
+    FIGURES = thesis.cut_figures(paper(), os.path.join(DIST, "img/paper"), PAPER.wide) if paper() else {}
     css, js = (open(os.path.join(HERE, "static", p), "rb").read() for p in ("site.css", "js/site.js"))
     stamp = hashlib.sha256(css + js + open(os.path.join(HERE, "static/js/river.js"), "rb").read()).hexdigest()[:8]
     layout = open(os.path.join(HERE, "pages/layout.html"), encoding="utf-8").read()
@@ -620,8 +650,6 @@ def main():
         address = C["site"] + where
         current = ' aria-current="page"'
         nav = "".join(f'<a href="{url(n + "/")}"{current if n == name else ''}>{esc(m["nav"])}</a>' for n, (m, _) in metas.items() if m.get("nav") and n != "index")
-        if paper():
-            nav += f'<a href="{url("sangam-paper.pdf")}">Paper</a>'
         inner = anchored(fill(body))
         when = changed(name) if name != "404" else ""
         page = fill(layout, name=name, meta=meta, address=address, nav=nav, body=inner, stamp=stamp, when=when, image=C["site"] + picture(name), data=structured(name, meta, address, when) if name != "404" else "")

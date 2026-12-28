@@ -1,0 +1,20 @@
+title: Sangam: Successive Questions over Raw Files Without a Load Step or a Server
+nav: Paper
+short: The paper
+card: The research paper
+description: The research paper on Sangam in full: one checked merge rule, fields that short-lived programs share through files, timings against DuckDB and others, and tests with live agents.
+---
+<header class="page"><h1>{{ PAPER.title }}</h1>
+<p class="lead">{{ C["author"] }}</p>
+<p class="draft">Draft of {{ day(facts.changed("paper/sangam.tex")) }}: work in progress, not yet checked by the author, not submitted anywhere. {{ f'<a href="{url("sangam-paper.pdf")}">The same as a PDF</a>, laid out for print.' if paper() else "" }}</p></header>
+<article class="paper">
+<nav class="toc" aria-label="Sections" data-page-only><ol>{{ "".join(f'<li><a href="#{a}">{w}</a></li>' for a, w in [("abstract", "Abstract"), *PAPER.toc, ("references", "References")]) }}</ol></nav>
+<div class="body">
+<h2 id="abstract">Abstract</h2>
+<p>{{ PAPER.abstract }}</p>
+<p class="cond">Keywords: {{ PAPER.keywords }}.</p>
+{{ paper_body() }}
+<h2 id="references">References</h2>
+{{ PAPER.references() }}
+</div>
+</article>

@@ -32,6 +32,23 @@ b{font:400 42px/1 N;position:absolute;left:66px;top:56px;letter-spacing:-.02em}b
 <b>Sangam <i>संगम</i></b><h1>Ask the<br>raw file.</h1><p>A small language for questions about big JSON, CSV, logs and source trees.</p>`);
 await page.evaluate(() => document.fonts.ready); await page.waitForTimeout(400);
 await page.screenshot({ path: out + "social.png" });
+// One for each inner page, with its own words over another piece of the map.
+fs.mkdirSync(out + "social", { recursive: true });
+const pages = new URL("pages/", import.meta.url).pathname;
+let turn = 0;
+for (const file of fs.readdirSync(pages).filter((x) => x.endsWith(".html"))) {
+  const card = fs.readFileSync(pages + file, "utf8").split("\n---\n")[0].match(/^card: (.*)$/m)?.[1];
+  if (!card) continue;
+  await page.evaluate(([card, x]) => {
+    document.querySelector("h1").textContent = card;
+    Object.assign(document.querySelector("h1").style, { fontSize: card.length > 22 ? "96px" : "112px", width: "640px", top: "auto", bottom: "168px", lineHeight: ".98" });
+    Object.assign(document.querySelector("p").style, { top: "auto", bottom: "56px", width: "460px" });
+    document.querySelector("p").textContent = "Sangam: ask big raw files, with nothing to load first.";
+    document.body.style.backgroundRepeat = "no-repeat";
+    document.body.style.backgroundPosition = `${x}px 0`;
+  }, [card, 210 + (turn++ % 3) * 45]);
+  await page.screenshot({ path: `${out}social/${file.replace(".html", ".jpg")}`, type: "jpeg", quality: 84 });
+}
 await page.setViewportSize({ width: 180, height: 180 });
 await page.setContent(`<style>body{margin:0;background:#f8f6f0}img{width:180px;display:block}</style><img src="${at}static/img/mark.svg">`);
 await page.waitForTimeout(300);
