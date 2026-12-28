@@ -11,10 +11,10 @@ repeats keep the original order, the others shuffle it), and the contenders take
   duckdb                 loads the file into a table first, which counts; then a new Python process for each question
   duckdb_kept_open       the same table in one process that stays open: only the queries count
   duckdb_cli             the same table, and a new process of DuckDB's own command line for each question
-  duckdb_columns         loads only the columns that the 35 questions use, which someone has to know beforehand;
+  duckdb_columns         loads only the columns that the 35 questions use, with their types, which someone has to know beforehand;
                          then its command line for each question
   duckdb_columns_open    that smaller table in one process that stays open
-  duckdb_raw             never loads: its command line reads the raw file for each question
+  duckdb_raw             never loads: its command line reads the raw file for each question, with the types given
 
 Lists of times are in the order in which the questions were asked. Answers are compared in every repeat.
 """
@@ -40,6 +40,24 @@ def clock(cmd, env=ENV):
     return round(t, 6), o.stdout
 
 
+def source(path, reader, sql):
+    """The raw file as DuckDB reads it fastest: with the types given, as a Sangam program gives them, so it needn't
+    guess. For JSON only the fields that the query uses; a CSV's columns can only be given all together."""
+    if path not in TYPES:
+        TYPES[path] = [r[:2] for r in duckdb.sql(f"describe from {reader}('{path}')").fetchall()]
+    used = set(re.findall(r"\w+", sql))
+    names = [n for n, _ in TYPES[path] if n in used]
+    if reader == "read_json":
+        cols = {n: "STRUCT(name VARCHAR)[]" if n == "deps" else t for n, t in TYPES[path] if n in used}
+        more = "format='newline_delimited', records=true"  # without it, a query of one field takes three times as long
+    else:
+        cols, more = dict(TYPES[path]), "auto_detect=false, header=true, delim=',', quote='\"', escape='\"'"
+    return names, f"{reader}('{path}', {more}, columns={{{', '.join(f"'{n}': '{t}'" for n, t in cols.items())}}})"
+
+
+TYPES = {}
+
+
 def ask(who, qs, path, reader, tmp):
     """-> (seconds to load, seconds for each question, answers, questions answered from kept fields)"""
     db, times, outs, load, kept = f"{tmp}/{who}.db", [], [], 0.0, 0
@@ -58,16 +76,15 @@ def ask(who, qs, path, reader, tmp):
         return load, times, outs, kept
     if who == "duckdb_raw":
         for _, q in qs:
-            t, o = clock([*cli, "-c", q.replace(" from t ", f" from {reader}('{path}') ", 1)])
+            t, o = clock([*cli, "-c", q.replace(" from t ", f" from {source(path, reader, q)[1]} ", 1)])
             times.append(t)
             outs.append(o)
         return load, times, outs, kept
-    what = "from"
+    what = f"from {reader}('{path}')"
     if "columns" in who:
-        names = [r[0] for r in duckdb.sql(f"describe from {reader}('{path}')").fetchall()]
-        used = set(re.findall(r"\w+", " ".join(q for _, q in qs)))
-        what = "select " + ", ".join(n for n in names if n in used) + " from"
-    load, _ = clock(["duckdb", "-batch", db, "-c", f"create table t as {what} {reader}('{path}')"])
+        names, raw = source(path, reader, " ".join(q for _, q in qs))
+        what = f"select {', '.join(names)} from {raw}"
+    load, _ = clock(["duckdb", "-batch", db, "-c", f"create table t as {what}"])
     if who.endswith("open"):
         c = duckdb.connect(db, read_only=True)
         for _, q in qs:
@@ -102,6 +119,7 @@ def main():
         with open(path, "rb") as f:  # into the page cache
             while f.read(1 << 24):
                 pass
+        source(path, reader, "")  # finds the types once, untimed
         lines = []
         for i in range(a.rounds):
             rnd = random.Random(i + 1)
