@@ -8,7 +8,8 @@
 // Every file read stays mapped until the program ends, with two maps each, and Linux allows a process 65,530.
 //
 // It is also slow before it stops: 3.3 s of CPU for 32,000 one-line files, and the time per file grows with the
-// number already read. There are four `statx` calls for each file.
+// number already read: 1,000 files take 7 ms, 4,000 take 35, 16,000 take 363 and 30,000 take 2,037. Each file
+// also costs four `statx` calls.
 fn main(dir: str) reads dir {
     var n = 0
     for path in files(dir + "/*") {
