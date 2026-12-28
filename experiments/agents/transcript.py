@@ -4,7 +4,7 @@ transcript.py OUT_DIR ID=NAME... -- EVENT_FILE...
 
 Keeps what the agent said, each tool call and what came back. Leaves out thinking, and the harness's
 own notes, which aren't part of the run. Results over 6000 characters are cut, and say so.
-Prints, per run: turns (model replies), tool calls, runs that ended in an error."""
+Prints, per run: turns (model replies) and tool calls, both with the closing report counted."""
 import json, re, sys
 cut = sys.argv.index("--")
 out, names = sys.argv[1], dict(a.split("=") for a in sys.argv[2:cut])
@@ -46,5 +46,7 @@ for a, name in names.items():
                 r = clean(text(x.get("content")))
                 r = r[:6000] + "\n[cut]" if len(r) > 6000 else r
                 lines.append(f"Result:\n\n~~~\n{r}\n~~~\n")
-    open(f"{out}/{name}.md", "w").write("\n".join(lines))
+    # Contributors' addresses in the data are public, but there's no need to repeat them.
+    body = re.sub(r"[\w.+-]+@[\w-]+\.(?:com|net|org|ca|io|me|dev)\b", "[address]", "\n".join(lines))
+    open(f"{out}/{name}.md", "w").write(body)
     print(name, "turns", len(turns), "tool calls", calls)
