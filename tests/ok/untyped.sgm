@@ -43,3 +43,21 @@ var mixed = {}
 mixed["a"] += 1
 mixed["a"] += 0.5
 assert mixed["a"] == 1.5
+var top = {}
+for r in json("/tmp/sangam-u.json", {d, ms: float}) {
+    if !top.has(r.d) or r.ms > top[r.d].ms { top[r.d] = r }
+}
+assert top["a"].ms == 4.0
+var runs = {}
+var log = []
+var n = 2
+for w in words {
+    let first = "f"
+    if n > runs[w].n { runs[w] = {n: n, first: first, last: w} }
+    log.push({"word": w, "size": w.len()})
+    n += 1
+}
+assert runs["a"].n == 3 and runs["b"] == {n: 4, first: "f", last: "b"} and log[2].word == "b" and log[0].size == 1
+fn pair(x: int) -> Pair { return {a: x, b: "y"} }
+struct Pair { a: int, b: str = "" }
+assert pair(2).a == 2

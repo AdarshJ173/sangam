@@ -130,6 +130,15 @@ fn same_expr(a: &Expr, b: &Expr) -> bool {
     }
 }
 
+/// The key of `{name: ...}` or `{"name": ...}`, when it stands for a record's field.
+fn field_name(e: &Expr) -> Option<Name> {
+    let s = match &e.k {
+        ExprKind::Name(n) => n.clone(),
+        ExprKind::Str(p, raw) if p.iter().all(|x| matches!(x, StrPieceX::Text(_))) && !raw.is_empty() && raw.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_') => raw.clone(),
+        _ => return None,
+    };
+    Some(Name { s, span: e.span })
+}
 pub fn check(src: &str, p: Program) -> (Hir, Vec<Diag>) {
     let mut shapes: Vec<(u32, String, Shape)> = vec![];
     loop {
@@ -139,8 +148,10 @@ pub fn check(src: &str, p: Program) -> (Hir, Vec<Diag>) {
             vars: vec![], scopes: vec![], flows: vec![], looping: vec![], loops: 0, ret: VOID, cur: 0, calls: vec![], effects: vec![],
             written: HashMap::new(), loose: HashMap::new(), shapes, new: false,
         };
-        for (at, _, s) in c.shapes.iter().filter(|s| s.2.known()) {
-            let t = s.write(Span { lo: *at, hi: *at + 2 }, &mut q.structs);
+        for (i, (at, name, s)) in c.shapes.iter().enumerate().filter(|s| s.1 .2.known()) {
+            let same = c.shapes[..i].iter().filter(|s| s.1 == *name).count();
+            let name = if same > 0 { format!("{}#{}", name, same + 1) } else { name.clone() };
+            let t = s.write(&name, Span { lo: *at, hi: *at + 2 }, &mut q.structs);
             c.written.insert(*at, t);
         }
         let h = c.program(q);
@@ -456,22 +467,14 @@ impl<'a> Checker<'a> {
         let Some(i) = self.lookup(root).and_then(|v| self.loose.get(&v).copied()) else { return };
         // The keys and the value are checked again when the statement is.
         let (calls, effects, errs, vars) = (self.calls.len(), self.effects.len(), self.errs.len(), self.vars.len());
-        let kind = |me: &mut Self, e: &Expr| match &e.k {
-            ExprKind::Map(v) if v.is_empty() => Some(Shape::Map(None, Box::new(Shape::Unknown))),
-            ExprKind::Array(v) if v.is_empty() => Some(Shape::List(Box::new(Shape::Unknown))),
-            _ => {
-                let t = me.expr(e, None).ok()?.ty;
-                me.shape(t)
-            }
-        };
         let steps: Option<Vec<Step>> = path.iter().rev().map(|p| match p {
-            Ok(k) => match kind(self, k)? {
+            Ok(k) => match self.shape_of(k)? {
                 Shape::Is(t) => Some(Step::Key(t)),
                 _ => None,
             },
             Err(f) => Some(Step::Field(f.s.clone())),
         }).collect();
-        let leaf = kind(self, with);
+        let leaf = self.shape_of(with);
         self.calls.truncate(calls);
         self.effects.truncate(effects);
         self.errs.truncate(errs);
@@ -486,9 +489,24 @@ impl<'a> Checker<'a> {
         if push {
             leaf = Shape::List(Box::new(leaf));
         }
-        let same = self.shapes[..i].iter().filter(|s| s.1 == *root).count();
-        let name = if same > 0 { format!("{}#{}", root, same + 1) } else { root.clone() };
-        self.new |= self.shapes[i].2.learn(&steps, leaf, start, &name);
+        self.new |= self.shapes[i].2.learn(&steps, leaf, start);
+    }
+    fn shape_of(&mut self, e: &Expr) -> Option<Shape> {
+        match &e.k {
+            ExprKind::Map(v) if v.is_empty() => return Some(Shape::Map(None, Box::new(Shape::Unknown))),
+            ExprKind::Array(v) if v.is_empty() => return Some(Shape::List(Box::new(Shape::Unknown))),
+            _ => {}
+        }
+        if let Ok(h) = self.expr(e, None) {
+            return self.shape(h.ty);
+        }
+        // `{n: 1, first: day}` isn't a map if that makes no sense, but a record.
+        let ExprKind::Map(v) = &e.k else { return None };
+        let mut f = vec![];
+        for (k, x) in v {
+            f.push((field_name(k)?.s, self.shape_of(x)?, None));
+        }
+        Some(Shape::Rec(f))
     }
     fn shape(&self, t: Ty) -> Option<Shape> {
         Some(match self.types.get(t) {
@@ -859,16 +877,20 @@ impl<'a> Checker<'a> {
                 put!(SK::Expr(h));
             }
             StmtKind::If(c, t, e) => {
-                let c = self.expr_as(c, BOOL)?;
+                let c = self.expr_as(c, BOOL);
+                let c = self.err(c);
                 let t = self.block(t);
                 let e = e.as_ref().map(|b| self.block(b)).unwrap_or_default();
+                let c = c.ok_or(Diag::new("", sp, ""))?;
                 put!(SK::If(c, t, e));
             }
             StmtKind::While(c, b) => {
-                let c = self.expr_as(c, BOOL)?;
+                let c = self.expr_as(c, BOOL);
+                let c = self.err(c);
                 self.loops += 1;
                 let b = self.block(b);
                 self.loops -= 1;
+                let c = c.ok_or(Diag::new("", sp, ""))?;
                 put!(SK::While(c, b));
             }
             StmtKind::For { flow, names, it, body } => {
@@ -1529,6 +1551,12 @@ impl<'a> Checker<'a> {
                 let n = self.expr_as(n, INT)?;
                 let t = self.types.array(x.ty);
                 mk(HK::Fill(Box::new(x), Box::new(n)), t)
+            }
+            ExprKind::Map(v) if !v.is_empty() && matches!(want.map(|t| self.types.get(t)), Some(T::Struct(_))) && v.iter().all(|x| field_name(&x.0).is_some()) => {
+                // Where a struct is wanted, `{a: 1}` is one.
+                let s = Name { s: self.types.name(want.unwrap()), span: Span { lo: sp.lo, hi: sp.lo + 1 } };
+                let f = v.iter().map(|(k, x)| (field_name(k).unwrap(), x.clone())).collect();
+                self.expr(&Expr { k: ExprKind::Struct(s, f), span: sp }, want)
             }
             ExprKind::Map(v) => {
                 let kv = match want.map(|t| self.types.get(t)) {
