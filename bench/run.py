@@ -277,7 +277,9 @@ def main():
         jobs = {j: (REAL | GENERATED)[j] for j in a.jobs.split(",")}
     only = set(a.only.split(",")) - {""}
     sh = subprocess.getoutput
-    res = {"when": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "commit": sh(f"git -C {ROOT} rev-parse --short HEAD"), "compiler": sh(f"git -C {ROOT} log -1 --format=%h -- src Cargo.toml"),
+    if "SANGAM" not in os.environ:  # so that the commit we record is the compiler we run
+        subprocess.run(["cargo", "build", "--release", "--quiet"], cwd=ROOT, check=True)
+    res = {"when": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "commit": sh(f"git -C {ROOT} rev-parse --short HEAD"), "compiler": sh(f"git -C {ROOT} log -1 --format=%h -- src Cargo.toml") + ("+" if sh(f"git -C {ROOT} status --short src") else ""),
            "cpu": next((l.split(":")[1].strip() for l in open("/proc/cpuinfo") if l.startswith("model name")), platform.machine()), "cores": os.cpu_count(),
            "versions": {"rust": sh("rustc --version"), "gcc": sh("gcc -dumpfullversion"), "go": sh("go version"), "blood": sh(f"{BLOOD} --version"), "python": sh(f"{PY} --version"), "node": sh("node --version"), "bun": sh("bun --version"),
                         "duckdb, polars, numpy, pandas": sh(f"{PY} -c 'import duckdb,polars,numpy,pandas; print(duckdb.__version__, polars.__version__, numpy.__version__, pandas.__version__)'"), "jq": sh("jq --version"),
