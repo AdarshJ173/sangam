@@ -136,12 +136,12 @@ export class Plate {
     const p = r.course(age, g);
     if (!r.into) return p;
     // End where the bed of the other river begins, then bend into its direction. Former courses end there too.
-    const stop = g < 1 ? this.line(r, age, 1).mouth - r.width * 2.2 : Infinity;
+    const stop = g < 1 ? this.line(r, age, 1).mouth - r.width * 1.5 : Infinity;
     const m = r.into.course(age, g), near = r.into.width * 0.3;
     for (let i = Math.floor(p.length * 0.5); i < p.length; i++) {
       const [x, y, far] = p[i], j = m.findIndex((q) => Math.abs(q[0] - x) < near && Math.hypot(q[0] - x, q[1] - y) < near);
       if (j >= 0 || far > stop) {
-        const line = p.slice(0, i).concat(j >= 0 ? m.slice(j + 1, j + 5) : []);
+        const line = p.slice(0, i).concat(j >= 0 ? m.slice(j, j + 3) : []);
         line.mouth = far;
         return line;
       }
@@ -155,14 +155,16 @@ export class Plate {
     return (t) => joins.reduce((w, j) => w + j.width * j.joinGain * Math.max(0, Math.min(1, (t - j.at) * 12 + 0.4)), r.width * mix(0.7, 1, Math.min(1, t * 3)));
   }
 
-  shape(c, r, line) {
-    const [a, b] = banks(line, this.widthOf(r));
+  shape(c, r, line, taper) {
+    const w = this.widthOf(r), n = line.length - 1;
+    // Former courses of a side river thin out where it meets the other one.
+    const [a, b] = banks(line, taper && r.into ? (t) => w(t) * Math.min(1, ((1 - t) * n) / 9) : w);
     c.beginPath(); trace(c, a, true); trace(c, b, false); c.closePath();
   }
 
   band(c, age, k) {
     this.rivers.forEach((r, i) => {
-      this.shape(c, r, this.line(r, age, k / this.bands));
+      this.shape(c, r, this.line(r, age, k / this.bands), true);
       c.globalAlpha = 1; c.fillStyle = BANDS[(k + age * 3 + i * 4) % BANDS.length]; c.fill();
       c.globalAlpha = 0.32; c.strokeStyle = "#17201F"; c.lineWidth = 0.7; c.stroke();
     });
@@ -190,10 +192,16 @@ export class Plate {
   }
 }
 
+// One wide river from side to side, for the foot of each page.
+export function delta() {
+  const main = new River({ name: "", seed: 42, width: 34, bend: 3.6, swing: [1.1, 1.9], points: [[-120, 190], [400, 170], [900, 200], [1300, 175], [1740, 185]] });
+  return new Plate([main]);
+}
+
 export function confluence() {
-  const main = new River({ name: "JSON", seed: 11, width: 25, bend: 3.9, points: [[1080, -80], [1090, 160], [980, 380], [880, 580], [740, 800], [600, 1100]] });
+  const main = new River({ name: "JSON", seed: 11, width: 25, bend: 3.9, points: [[1080, -80], [1090, 160], [1010, 380], [935, 580], [850, 800], [770, 1120]] });
   const b = new River({ name: "CSV", seed: 5, width: 19, bend: 3.9, into: main, at: 0.33, points: [[1500, -80], [1420, 120], [1240, 260]] });
-  const d = new River({ name: "logs", seed: 23, width: 17, bend: 4.1, into: main, at: 0.55, points: [[1700, 340], [1500, 400], [1230, 530]] });
+  const d = new River({ name: "logs", seed: 23, width: 17, bend: 4.1, into: main, at: 0.50, points: [[1700, 340], [1500, 400], [1230, 530]] });
   const e = new River({ name: "source trees", seed: 8, width: 19, bend: 4, into: main, at: 0.76, points: [[1700, 900], [1430, 830], [1080, 850]] });
   return new Plate([b, d, e, main]);
 }
