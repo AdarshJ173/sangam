@@ -717,7 +717,7 @@ impl<'a> Checker<'a> {
                     .note(None, "iterations run in parallel, so what one writes the others can't see; use `+=`, `max=`, `min=`, `|=`, `&=` or `push`");
                 return Err(match (p.proj.first(), idx) {
                     (Some(Proj::Index(_)), Some(i)) => d.note(None, format!("`{}[{}] = ...` is allowed: each iteration may write the slot of its own index", name, i)),
-                    _ => d.note(None, "if each step needs the one before, use `for`"),
+                    _ => d.note(None, "to keep the best record, hold it in a map: `if r.ms > best[\"all\"].ms { best[\"all\"] = r }`; if each step needs the one before, use `for`"),
                 });
             }
             if m == Merge::Last && !wraps.last().is_some_and(|w| w.2) {
@@ -753,6 +753,80 @@ impl<'a> Checker<'a> {
             // Key and index expressions were recorded as reads when they were checked.
         }
         Ok(())
+    }
+
+    /// `if e.ms > best[k].ms { best[k] = e }` in a `flow`, with or without `!best.has(k) or` in front, or with
+    /// that alone. Reading `best` there does no harm: each chunk finds its own best, and the best of those is
+    /// the best of all.
+    fn keeps(&mut self, c: &Expr, l: &Expr, r: &Expr, sp: Span) -> R<Option<SK>> {
+        let ExprKind::Index(m, k) = &l.k else { return Ok(None) };
+        let no = |e: &Expr| match &e.k {
+            ExprKind::Not(e) => match &e.k {
+                ExprKind::Method(o, n, a) => n.s == "has" && a.len() == 1 && same_expr(o, m) && same_expr(&a[0].e, k),
+                ExprKind::Bin(BinOp::In, x, o) => same_expr(o, m) && same_expr(x, k),
+                _ => false,
+            },
+            _ => false,
+        };
+        let better = match &c.k {
+            _ if no(c) => None,
+            ExprKind::Bin(BinOp::Or, a, b) if no(a) => Some(&**b),
+            ExprKind::Bin(BinOp::Gt | BinOp::Ge | BinOp::Lt | BinOp::Le, ..) => Some(c),
+            _ => return Ok(None),
+        };
+        let mut rule = None;
+        if let Some(b) = better {
+            let ExprKind::Bin(op @ (BinOp::Gt | BinOp::Ge | BinOp::Lt | BinOp::Le), x, y) = &b.k else { return Ok(None) };
+            let of = |e: &Expr| match &e.k {
+                ExprKind::Field(o, f) if same_expr(o, l) => Some(f.clone()),
+                _ => None,
+            };
+            let mut less = matches!(op, BinOp::Lt | BinOp::Le);
+            let (f, new) = match (of(x), of(y)) {
+                (None, Some(f)) => (f, x),
+                (Some(f), None) => {
+                    less = !less;
+                    (f, y)
+                }
+                _ => return Ok(None),
+            };
+            // What is compared has to be what is stored in that field.
+            let stored = match &r.k {
+                ExprKind::Name(_) => matches!(&new.k, ExprKind::Field(o, g) if g.s == f.s && same_expr(o, r)),
+                ExprKind::Map(v) => v.iter().any(|(n, x)| field_name(n).is_some_and(|n| n.s == f.s) && same_expr(x, new)),
+                ExprKind::Struct(_, v) => v.iter().any(|(n, x)| n.s == f.s && same_expr(x, new)),
+                _ => false,
+            };
+            if !stored {
+                return Ok(None);
+            }
+            rule = Some((f, less, matches!(op, BinOp::Ge | BinOp::Le)));
+        }
+        self.learn(l, r, None, false);
+        let p = self.mut_place(l)?;
+        if self.vars[p.root as usize].depth >= self.flows.len() || !matches!(p.proj.last(), Some(Proj::Key(_))) {
+            return Ok(None);
+        }
+        let how = match rule {
+            None => Merge::First,
+            Some((f, less, equal)) => {
+                let (i, t) = self.field(p.ty, &f)?;
+                let T::Struct(s) = self.types.get(p.ty) else { return Ok(None) };
+                if !matches!(t, INT | FLOAT | STR) {
+                    return Ok(None);
+                }
+                Merge::Best(self.types.structs[s as usize].fields[..i].iter().map(|f| self.types.words(f.ty)).sum(), t, less, equal)
+            }
+        };
+        let seen: Vec<usize> = self.flows.iter().map(|f| f.reads.len()).collect();
+        let c = self.expr_as(c, BOOL)?;
+        for (f, n) in self.flows.iter_mut().zip(seen) {
+            let new = f.reads.split_off(n);
+            f.reads.extend(new.into_iter().filter(|r| r.0 != p.root));
+        }
+        let h = self.expr_as(r, p.ty)?;
+        self.merge(&p, how, sp)?;
+        Ok(Some(SK::If(c, vec![HS { k: SK::Assign(p, AssignOp::Set, h), span: sp }], vec![])))
     }
 
     fn stmt(&mut self, s: &Stmt, out: &mut Vec<HS>) -> R<()> {
@@ -899,6 +973,12 @@ impl<'a> Checker<'a> {
                 put!(SK::Expr(h));
             }
             StmtKind::If(c, t, e) => {
+                if let (true, None, [Stmt { k: StmtKind::Assign(l, AssignOp::Set, r), span }]) = (!self.flows.is_empty(), e, &t.stmts[..]) {
+                    if let Some(k) = self.keeps(c, l, r, *span)? {
+                        put!(k);
+                        return Ok(());
+                    }
+                }
                 let c = self.expr_as(c, BOOL);
                 let c = self.err(c);
                 let t = self.block(t);

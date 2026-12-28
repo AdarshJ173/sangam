@@ -249,6 +249,11 @@ pub enum Merge {
     Push,
     /// The latest iteration that wrote it wins (map entries only).
     Last,
+    /// The first one wins (map entries only).
+    First,
+    /// The one with the largest or smallest field wins (map entries only): the field's place in words, its
+    /// type, whether smaller is better, and whether the later of two equals wins.
+    Best(usize, Ty, bool, bool),
     Struct(Vec<Merge>),
     Arr(Box<Merge>),
     Map(Box<Merge>),

@@ -138,8 +138,8 @@ flow e in json("data/app.jsonl", {ts, level, service, user: {id: int}, ms: float
 }
 for id, e in last.sorted().first(3) { print(id, e.service, e.level, e.ts) }
 var slowest = {}
-for e in json("data/app.jsonl", {service, ms: float, ts}) {
-    if e.ms > slowest[e.service].ms { slowest[e.service] = e }           // the first one if two are equal
+flow e in json("data/app.jsonl", {service, ms: float, ts}) {
+    if e.ms > slowest[e.service].ms { slowest[e.service] = e }           // `if !m.has(k) or e.ms < m[k].ms` for the smallest
 }
 for s, e in slowest.sorted(by: -it.ms) { print(s, e.ms, e.ts) }
 ```
@@ -239,7 +239,7 @@ test "helpers" {
 
 `flow` runs its body on all cores. Inside it, a variable from outside can only be **merged into**: `+=`,
 `-=`, `max=`, `min=`, `|=`, `&=`, `.push(x)`, `.add(x)`, the same through `m[key]`, `m[key].field` or `xs[i]`,
-`m[key] = x` (the last one in the file stays), and `out[i] = x` where `i` is the loop's own index. It can't read
+`m[key] = x` (the last one in the file stays), `if x.f > m[key].f { m[key] = x }` (the best one stays), and `out[i] = x` where `i` is the loop's own index. It can't read
 that variable, `print`, or `break`, and it has no line numbers over one file. When a step needs an earlier one,
 use `for`. Every `flow` above works with `for` too.
 

@@ -69,3 +69,32 @@ flow r in scan("/tmp/sangam-u.log", "{k} {n:int}") {
     newest[r.k] = r
 }
 assert rows.len() == 3 and rows[2].n == 3 and newest["a"].n == 3
+
+// The best, the smallest and the first record of each key, in chunks.
+var s = ""
+var csv_rows = ["k,n,w"]
+for i in 0..90000 { csv_rows.push("{i % 5},{(i * 7919) % 10007 - 3000},{"ab" * (i % 40)}{i}") }
+write("/tmp/sangam-u.csv", csv_rows.join("\n") + "\n")
+var most = {}
+var least = {}
+var early = {}
+var long = {}
+flow r in csv("/tmp/sangam-u.csv", {k, n: int, w}) {
+    if r.n > most[r.k].n { most[r.k] = r }
+    if !least.has(r.k) or r.n <= least[r.k].n { least[r.k] = {n: r.n, w: r.w} }
+    if !(r.k in early) { early[r.k] = r.w }
+    if r.w > long[r.k].w { long[r.k] = r }
+}
+var most2 = {}
+var least2 = {}
+var early2 = {}
+var long2 = {}
+for r in csv("/tmp/sangam-u.csv", {k, n: int, w}) {
+    if r.n > most2[r.k].n { most2[r.k] = r }
+    if !least2.has(r.k) or r.n <= least2[r.k].n { least2[r.k] = {n: r.n, w: r.w} }
+    if !(r.k in early2) { early2[r.k] = r.w }
+    if r.w > long2[r.k].w { long2[r.k] = r }
+}
+for k in ["0", "1", "2", "3", "4"] {
+    assert most[k] == most2[k] and least[k].n == least2[k].n and least[k].w == least2[k].w and early[k] == early2[k] and long[k] == long2[k]
+}

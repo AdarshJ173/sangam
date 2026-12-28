@@ -37,7 +37,7 @@ impl Ops<'_> {
             Merge::Max => if f { f64::NEG_INFINITY.to_bits() as i64 } else { i64::MIN },
             Merge::Min => if f { f64::INFINITY.to_bits() as i64 } else { i64::MAX },
             Merge::And => if ty == BOOL { 1 } else { -1 },
-            Merge::Last => return self.init(ty, o, a),
+            Merge::Last | Merge::First | Merge::Best(..) => return self.init(ty, o, a),
             Merge::Push => {
                 let T::Array(e) = self.t.get(ty) else { unreachable!() };
                 new_arr(a, 0, 0, self.t.stride(e)) as i64
@@ -106,6 +106,7 @@ impl Ops<'_> {
                 self.copy(ty, s, d, self.arena_of(ty, d), true);
                 return true;
             }
+            Merge::First | Merge::Best(..) => unreachable!("these are only for map entries"),
             Merge::Push => {
                 let T::Array(e) = self.t.get(ty) else { unreachable!() };
                 let (dh, sh) = (&mut *(x as *mut Arr), &*(y as *const Arr));
@@ -181,8 +182,27 @@ impl Ops<'_> {
             if new {
                 self.fresh(dh, v, dv);
             }
-            if *m == Merge::Last {
-                self.copy(v, sv, dv, dh.arena, true);
+            let takes = match *m {
+                Merge::Last => Some(true),
+                Merge::First => Some(false),
+                Merge::Best(at, ty, less, equal) => {
+                    let (a, b) = (sv.add(at), dv.add(at) as *const i64);
+                    let (a, b) = if less { (b, a) } else { (a, b) };
+                    Some(match ty {
+                        FLOAT => {
+                            let (a, b) = (f64::from_bits(*a as u64), f64::from_bits(*b as u64));
+                            a > b || equal && a == b
+                        }
+                        STR => str_of(a) > str_of(b) || equal && str_of(a) == str_of(b),
+                        _ => *a > *b || equal && *a == *b,
+                    })
+                }
+                _ => None,
+            };
+            if let Some(t) = takes {
+                if t {
+                    self.copy(v, sv, dv, dh.arena, true);
+                }
             } else if !self.merge(m, v, dv, sv) {
                 return false;
             }
