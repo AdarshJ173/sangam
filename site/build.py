@@ -95,7 +95,7 @@ def commit(h):
 # ---- code ----
 
 WORDS = "flow for in if else elif lambda def import from let var fn struct return break continue while loop test assert reads writes mut and or not".split()
-TOKEN = re.compile(r'''(?P<c>//[^\n]*|\#[^\n]*)|(?P<s>r\#".*?"\#|r?"(?:\\.|[^"\\])*")|(?P<m>\b(?:max|min)=|\+=|-=|\|=|&=|\.(?:push|append|add)\b)|(?P<n>\b\d[\d_.]*\b)|(?P<w>\b\w+\b)''', re.S)
+TOKEN = re.compile(r'''(?P<c>\#[^\n]*)|(?P<s>r\#".*?"\#|r?"(?:\\.|[^"\\])*")|(?P<m>\b(?:max|min)=|\+=|-=|\|=|&=|\.(?:push|append|add)\b)|(?P<n>\b\d[\d_.]*\b)|(?P<w>\b\w+\b)''', re.S)
 
 
 def color(code):
@@ -398,8 +398,8 @@ def guide(start, end):
 def example(name, title):
     p = facts.text(f"skill/sangam/examples/{name}.sgm").rstrip()
     o = facts.path(f"skill/sangam/examples/{name}.out")
-    m = re.match(r"(?://[^\n]*\n)+", p)
-    first, rest = " ".join(l.lstrip("/ ") for l in m.group().splitlines()), p[m.end():]
+    m = re.match(r"(?:(?:#|//)[^\n]*\n)*", p)  # the comment at the top is the description
+    first, rest = " ".join(l.lstrip("#/ ") for l in m.group().splitlines()), p[m.end():]
     said = output(re.sub(r"\nexit 0$", "", open(o).read().rstrip())) if os.path.exists(o) else ""
     return f'<section class="example" id="{name.replace("_", "-")}"><div><h3>{esc(title)}</h3>{markdown(first)}</div><div>{code(rest)}{said}</div></section>'
 
