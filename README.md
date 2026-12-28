@@ -56,16 +56,21 @@ At 35 questions Sangam is level with the fastest DuckDB on the JSON file and sli
 Medians of 6 runs on 2026-12-28, compiler 484e065; [method, spread and limits](experiments/followups/README.md). [bench/RESULTS.md](bench/RESULTS.md)
 compares single jobs with twelve or so other tools, wins and losses alike.
 
-| Fresh AI agents, five questions in a row on one file | Sangam | DuckDB | Python |
+| Fresh AI agents, five questions in a row on one file: median time of a run | Sangam | DuckDB | Python |
 |---|---:|---:|---:|
-| right answers | 30 of 30 | 30 of 30 | 30 of 30 |
-| median time of a run | 66 s | 130 s | 130 s |
-| … package index, 7.2 GB of JSON | 75 s | 96 s | 311 s |
-| … Linux commit log, 1.3 GB of text | 60 s | 159 s | 95 s |
+| vulnerability list, 1.7 GB of JSON | 70 s | 83 s | 132 s |
+| Uber pickups, 740 MB of CSV | 61 s | **41 s** | 83 s |
+| Chromium's commit log, 1.9 GB of text | 127 s | 107 s | 109 s |
+| all three: median, mean | 70 s, 82 s | 83 s, 85 s | 109 s, 101 s |
+| right answers | 75 of 75 | 74 of 75 | 75 of 75 |
 
-18 agents of one model, with the pass mark written down first; [every run](experiments/agents/round4/README.md). On the package
-index Sangam's mean was worse than DuckDB's, 107 seconds against 92. The log is free text, which SQL isn't made for. The agents
-with Sangam had its guide, and it saved time but no tokens.
+**For an agent, Sangam is level with DuckDB and ahead of Python.** On all three files its lead over DuckDB is within chance; on the CSV DuckDB is clearly
+quicker, and it won on the two structured files together, 52 s against 69. Five runs for each tool and file, one model, Sangam `f54366f`. Sangam and DuckDB
+each had a guide of the same size, Python none. An agent that saw only the files wrote the questions, and the pass mark was written down first.
+[Every run, and what went wrong](experiments/agents/round5/README.md).
+
+An [earlier test](experiments/agents/round4/README.md) looked better for Sangam: 75 s against DuckDB's 96 and Python's 311 on 7.2 GB of JSON, and
+60 s against 159 and 95 on the Linux log. That was 3 runs each, one model, an older version, and only Sangam had a guide.
 
 **Where it isn't better**
 
