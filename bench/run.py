@@ -1,146 +1,289 @@
 #!/usr/bin/env python3
 """Times every job in every language on this machine, and checks that all of them print the same.
 
-    python3 bench/run.py [--jobs errors,csv] [--only sangam,rust] [--reps 5] [--small]
+    python3 bench/run.py [--set real|generated] [--jobs crates,covid] [--only sangam,rust] [--reps 5] [--save FILE]
 
-Each contender has a build step (its compiler, timed from an edited source file) and a run step.
-"Time to answer" is build + run: what someone waits for after writing or editing the program.
+Four things are timed apart, on copies of the programs:
+
+  cold     building a program the compiler hasn't seen, with its standard library and dependencies ready
+  rebuild  building again after a real edit of the code (see edits.py), so nothing can be skipped
+  run      running the original program. Sangam starts with no saved results and stores them, as it does by default
+  answer   rebuild + run of the edited program, after a run of the original: what someone waits for
+
+There are two edits, one in the part that reads the data and one in the part that prints. Sangam may reuse
+saved results in the second, and in `again`, a second run of the same program; no other tool here saves any.
+For each we keep every sample: wall time, CPU time of all processes, and peak memory of the largest one.
 """
-import argparse, hashlib, json, os, platform, shutil, statistics, subprocess, sys, tempfile, time
+import argparse, hashlib, json, os, platform, random, re, shutil, signal, statistics, subprocess, sys, tempfile, threading, time
+
+from edits import EDITS, edited
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
-SGM = f"{ROOT}/target/release/sangam"
-PY = os.environ.get("BENCH_PYTHON", "python3")
-BLOOD = os.environ.get("BLOOD", "blood")
+SGM = os.environ.get("SANGAM", f"{ROOT}/target/release/sangam")
+PY = os.environ.get("BENCH_PYTHON", "python3")  # one that has DuckDB, Polars, pandas and NumPy
+BLOOD = shutil.which(os.environ.get("BLOOD", "blood")) or os.path.expanduser("~/.blood/bin/blood")
 OUT = tempfile.mkdtemp(prefix="sangam-bench-")
 
-JOBS = {
+REAL = {"crates": ["real/crates.jsonl"], "covid": ["real/covid.csv"], "weblog": ["real/weblog.log"], "tree": ["real/linux"]}
+GENERATED = {
     "hello": [], "errors": ["log.jsonl"], "csv": ["log.csv"], "access": ["access.log"], "ips": ["access.log"], "grep": ["access.log"],
     "nbody": ["5000000"], "mandel": ["1600"], "matmul": ["700"], "sieve": ["50000000"], "fib": ["40"], "sort": ["5000000"], "collatz": ["3000000"], "memo": ["20000000"],
 }
-SMALL = {"nbody": ["50000"], "mandel": ["200"], "matmul": ["150"], "sieve": ["500000"], "fib": ["28"], "sort": ["100000"], "collatz": ["50000"], "memo": ["200000"]}
-NAMES = {"sangam": "Sangam", "rust": "Rust", "sonic": "Rust, sonic-rs", "c": "C, gcc -O3", "go": "Go", "blood": "Blood", "python": "Python", "numpy": "NumPy", "duckdb": "DuckDB", "polars": "Polars", "node": "Node", "bun": "Bun", "jq": "jq", "awk": "mawk", "rg": "ripgrep", "grep": "GNU grep"}
+NAMES = {"sangam": "Sangam", "rust": "Rust", "sonic": "Rust, sonic-rs", "c": "C, gcc -O3", "cc": "C++, g++ -O3", "go": "Go", "blood": "Blood", "blooddev": "Blood, dev build", "python": "Python",
+         "numpy": "NumPy", "pandas": "pandas", "duckdb": "DuckDB", "polars": "Polars", "node": "Node", "bun": "Bun", "jq": "jq", "awk": "mawk", "rg": "ripgrep", "grep": "GNU grep", "gitgrep": "git grep"}
+ENV = dict(os.environ, RUSTFLAGS="-C target-cpu=native", CARGO_TARGET_DIR=f"{OUT}/rust-target", GOCACHE=f"{OUT}/gocache", GOAMD64="v3", GOFLAGS="-mod=mod", PYTHONDONTWRITEBYTECODE="1")
+SLOW = 3.0  # seconds; slower runs are repeated less, as their spread is small next to the gaps
 
 
-def contenders(job):
+def execute(cmd, limit=60, env=ENV, cwd=None):
+    """Runs a command and measures it: wall and CPU seconds, peak memory in MB, and its output."""
+    with tempfile.TemporaryFile() as o, tempfile.TemporaryFile() as e:
+        t = time.perf_counter()
+        p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=o, stderr=e, env=env, cwd=cwd, start_new_session=True)
+        late = threading.Timer(limit, lambda: os.killpg(p.pid, signal.SIGKILL))
+        late.start()
+        _, st, ru = os.wait4(p.pid, 0)
+        t = time.perf_counter() - t
+        late.cancel()
+        p.returncode = os.waitstatus_to_exitcode(st)
+        o.seek(0)
+        e.seek(0)
+        out = "\n".join(l.rstrip() for l in o.read().decode(errors="replace").strip().splitlines())
+        err = e.read().decode(errors="replace")
+    r = {"s": round(t, 6), "cpu": round(ru.ru_utime + ru.ru_stime, 4), "mb": ru.ru_maxrss // 1024}
+    if p.returncode:
+        r["failed"] = f"over {limit} s" if t >= limit else (err.strip().splitlines() or [f"exit {p.returncode}"])[0][:300]
+    return r, out
+
+
+class Tool:
+    """One program in one language: where its copy is, how it is built and run."""
+    def __init__(self, job, name, src, run, build=None, clean=None, env=ENV):
+        self.job, self.name, self.src, self.run, self.build, self.clean, self.env = job, name, src, run, build, clean, env
+        self.text = open(src).read()
+
+    def write(self, text):
+        # A new time stamp for each edit, for tools that look at nothing else.
+        open(self.src, "w").write(text)
+
+
+def prepare(jobs, only):
+    """Everything that isn't timed: copies, dependencies, and caches as they are before a first build."""
+    if not only or only & {"rust", "sonic"}:
+        shutil.copytree(f"{HERE}/rust", f"{OUT}/rust", ignore=shutil.ignore_patterns("target"))
+        subprocess.run(["cargo", "build", "--release", "--quiet", "--locked", "--bin", "hello", "--manifest-path", f"{OUT}/rust/Cargo.toml"], check=True, env=ENV)
+        subprocess.run(["cargo", "build", "--release", "--quiet", "--locked", "--manifest-path", f"{OUT}/rust/Cargo.toml"], check=True, env=ENV)
+    if not only or "go" in only:
+        # Go compiles the packages of its standard library on first use; do that once, for all jobs together.
+        pk = sorted({m for j in jobs for f in [f"{HERE}/jobs/{j}/main.go"] if os.path.exists(f) for m in re.findall(r'^(?:import )?\s*"([\w/]+)"$', open(f).read(), re.M)})
+        os.makedirs(f"{OUT}/warm")
+        open(f"{OUT}/warm/main.go", "w").write("package main\n\nimport (\n" + "".join(f'\t_ "{p}"\n' for p in pk) + ")\n\nfunc main() {}\n")
+        subprocess.run(["go", "build", "-o", f"{OUT}/warm/x", f"{OUT}/warm/main.go"], check=True, env=ENV)
+        shutil.move(f"{OUT}/gocache", f"{OUT}/gocache.ready")
+        shutil.copytree(f"{OUT}/gocache.ready", f"{OUT}/gocache")
+    for mode in ("blood", "blooddev"):
+        if os.path.exists(BLOOD) and (not only or mode in only):
+            d = f"{OUT}/{mode}-warm"
+            os.makedirs(d)
+            shutil.copy(f"{HERE}/jobs/hello/main.blood", d)
+            open(f"{d}/package.blood", "w").write('Package { name: "hello", entry: "hello.main" }\n')
+            subprocess.run([BLOOD, "build", "--dev" if mode == "blooddev" else "--release", "-o", "x"], cwd=d, check=True, env=dict(ENV, XDG_CACHE_HOME=f"{OUT}/{mode}-ready"), stdout=subprocess.DEVNULL)
+
+
+def fresh(src, dst):
+    shutil.rmtree(dst, ignore_errors=True)
+    shutil.copytree(src, dst, symlinks=True)
+
+
+def tools(job, only):
     d = f"{HERE}/jobs/{job}"
-    has = lambda f: os.path.exists(f"{d}/{f}")
-    v = {"sangam": (None, [SGM, "run", f"{d}/sangam.sgm"], f"{d}/sangam.sgm")}
-    rs = f"{HERE}/rust/src/bin/{job}.rs"
-    if os.path.exists(rs):
-        v["rust"] = (["cargo", "build", "--release", "--quiet", "--manifest-path", f"{HERE}/rust/Cargo.toml", "--bin", job], [f"{HERE}/rust/target/release/{job}"], rs)
-    if job == "errors":
-        v["sonic"] = (["cargo", "build", "--release", "--quiet", "--manifest-path", f"{HERE}/rust/Cargo.toml", "--bin", "errors_sonic"], [f"{HERE}/rust/target/release/errors_sonic"], rs.replace("errors", "errors_sonic"))
-    if has("main.c"):
-        v["c"] = (["gcc", "-O3", "-march=native", "-fopenmp", f"{d}/main.c", "-lm", "-o", f"{OUT}/{job}-c"], [f"{OUT}/{job}-c"], None)
-    if has("main.go"):
-        v["go"] = (["go", "build", "-o", f"{OUT}/{job}-go", f"{d}/main.go"], [f"{OUT}/{job}-go"], f"{d}/main.go")
-    if has("main.blood") and shutil.which(BLOOD):
-        # Blood builds packages, so each job gets a small one of its own.
-        p = f"{OUT}/{job}.pkg"
-        os.makedirs(p, exist_ok=True)
-        shutil.copy(f"{d}/main.blood", p)
-        open(f"{p}/package.blood", "w").write(f'Package {{ name: "{job}", entry: "{job}.main" }}\n')
-        v["blood"] = (["sh", "-c", f"cd {p} && {BLOOD} build --release -o {OUT}/{job}-blood"], [f"{OUT}/{job}-blood"], f"{p}/main.blood")
-    for n, f, c in [("python", "main.py", [PY, "-I"]), ("numpy", "numpy.py", [PY]), ("duckdb", "duckdb.py", [PY]), ("polars", "polars.py", [PY]), ("node", "main.mjs", ["node"]), ("bun", "main.mjs", ["bun"]),
-                    ("jq", "jq.sh", ["sh"]), ("awk", "awk.sh", ["sh"]), ("rg", "rg.sh", ["sh"]), ("grep", "grep.sh", ["sh"])]:
-        if has(f):
-            v[n] = (None, c + [f"{d}/{f}"], None)
-    return v
+    out = []
+
+    def copy(name, path, as_name=None):
+        w = f"{OUT}/{job}/{name}"
+        os.makedirs(w, exist_ok=True)
+        return shutil.copy(path, f"{w}/{as_name or os.path.basename(path)}")
+
+    def want(name, path):
+        return (not only or name in only) and os.path.exists(path)
+
+    if want("sangam", f"{d}/sangam.sgm"):
+        cache = f"{OUT}/{job}/sangam-cache"
+        s = copy("sangam", f"{d}/sangam.sgm")
+        t = Tool(job, "sangam", s, [SGM, "run", s], env=dict(ENV, XDG_CACHE_HOME=cache))
+        t.cache = cache
+        out.append(t)
+    for name, b in (("rust", job), ("sonic", f"{job}_sonic")):
+        if want(name, f"{HERE}/rust/src/bin/{b}.rs"):
+            m = ["--manifest-path", f"{OUT}/rust/Cargo.toml"]
+            out.append(Tool(job, name, f"{OUT}/rust/src/bin/{b}.rs", [f"{ENV['CARGO_TARGET_DIR']}/release/{b}"], ["cargo", "build", "--release", "--quiet", "--locked", "--offline", *m, "--bin", b],
+                            lambda m=m: subprocess.run(["cargo", "clean", "--release", "--quiet", "--offline", *m, "-p", "rivals"], check=True, env=ENV)))
+    for name, f, cc in (("c", "main.c", "gcc"), ("cc", "main.cc", "g++")):
+        if want(name, f"{d}/{f}"):
+            s = copy(name, f"{d}/{f}")
+            out.append(Tool(job, name, s, [s + ".out"], [cc, "-O3", "-march=native", "-fopenmp", s, "-lm", "-o", s + ".out"]))
+    if want("go", f"{d}/main.go"):
+        s = copy("go", f"{d}/main.go")
+        out.append(Tool(job, "go", s, [f"{s}.out"], ["go", "build", "-o", f"{s}.out", s], lambda: fresh(f"{OUT}/gocache.ready", f"{OUT}/gocache")))
+    for name, flag in (("blood", "--release"), ("blooddev", "--dev")):
+        if want(name, f"{d}/main.blood") and os.path.exists(BLOOD):
+            s = copy(name, f"{d}/main.blood")
+            w = os.path.dirname(s)
+            open(f"{w}/package.blood", "w").write(f'Package {{ name: "{job}", entry: "{job}.main" }}\n')
+            c = f"{OUT}/{name}-cache"
+            out.append(Tool(job, name, s, [f"{w}/x"], ["sh", "-c", f"cd {w} && exec {BLOOD} build {flag} -o x"], lambda c=c, name=name: fresh(f"{OUT}/{name}-ready", c), dict(ENV, XDG_CACHE_HOME=c)))
+    for name, f, c in [("python", "main.py", [PY, "-I"]), ("numpy", "numpy.py", [PY]), ("pandas", "pandas.py", [PY]), ("duckdb", "duckdb.py", [PY]), ("polars", "polars.py", [PY]), ("node", "main.mjs", ["node"]), ("bun", "main.mjs", ["bun"]),
+                       ("jq", "jq.sh", ["sh"]), ("awk", "awk.sh", ["sh"]), ("rg", "rg.sh", ["sh"]), ("grep", "grep.sh", ["sh"]), ("gitgrep", "gitgrep.sh", ["sh"])]:
+        if want(name, f"{d}/{f}"):
+            s = copy(name, f"{d}/{f}")
+            out.append(Tool(job, name, s, c + [s]))
+    return out
 
 
-def timed(cmd, limit):
-    t = time.perf_counter()
-    try:
-        r = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, timeout=limit)
-    except subprocess.TimeoutExpired:
-        return None, None
-    t = time.perf_counter() - t
-    if r.returncode:
-        sys.exit(f"{' '.join(cmd)} failed:\n{r.stderr.decode()[-2000:]}")
-    return t, r.stdout
+def quiet(res):
+    """Waits until nothing else uses the processor, and notes the time stolen by other virtual machines."""
+    def used():
+        v = [int(x) for x in open("/proc/stat").readline().split()[1:]]
+        return sum(v) - v[3] - v[4], sum(v), v[7]
+    for _ in range(60):
+        a = used()
+        time.sleep(0.5)
+        b = used()
+        busy = (b[0] - a[0]) / max(1, b[1] - a[1])
+        if busy < 0.03:
+            break
+    res["busy_before"] = round(busy, 3)
+    return used
 
 
-def build(name, b, src, reps):
-    """Each build sees a source file that has just been edited: its last line, a comment, is new."""
-    if not b:
-        return [0.0]
-    ts = []
-    old = open(src).read() if src else None
-    try:
-        for i in range(reps):
-            if src:
-                open(src, "w").write(old + f"// edit {time.time_ns()}\n")
-            ts.append(timed(b, 300)[0])
-    finally:
-        if src:
-            open(src, "w").write(old)
-    return ts
+def bench(job, args, a, only):
+    ts = tools(job, only)
+    rows = {t.name: {"cold": [], "rebuild": [], "run": [], "again": [], "loop": [], "report": []} for t in ts}
+    answers, disagree = {}, {}
+    info = {"args": [os.path.basename(x) for x in args]}
+    used = quiet(info)
+    before = used()
+
+    def note(t, key, out):
+        # The first tool to answer sets the expected output; differences are listed, whoever is right.
+        h = hashlib.sha256(out.encode()).hexdigest()[:16]
+        answers.setdefault(key, {}).setdefault(h, []).append(t.name)
+        if len(answers[key]) > 1:
+            disagree[key] = {k: v for k, v in answers[key].items()}
+
+    def build(t, col):
+        if not t.build:
+            return None
+        r, _ = execute(t.build, 300, t.env)
+        if "failed" in r:
+            sys.exit(f"{job}, {t.name}: {r['failed']}")
+        if col:
+            rows[t.name][col].append(r)
+        return r
+
+    def slow(t):
+        r = rows[t.name]["run"]
+        return bool(r) and (r[0]["s"] > SLOW or "failed" in r[0])
+
+    order = list(ts)
+    rnd = random.Random(1)
+    # Go around the tools in a new order each time, so that slow drifts hit all of them alike.
+    for i in range(a.reps):
+        rnd.shuffle(order)
+        for t in order:
+            if i >= 2 and slow(t) or i and rows[t.name]["run"] and "failed" in rows[t.name]["run"][0]:
+                continue
+            if i < a.builds and t.build:
+                t.write(t.text)
+                if t.clean:
+                    t.clean()
+                if os.path.exists(t.run[0]):
+                    os.remove(t.run[0])  # Go skips linking when the old program is still right
+                build(t, "cold")
+            if t.name == "sangam":
+                shutil.rmtree(t.cache, ignore_errors=True)
+            r, out = execute(t.run + args, a.limit, t.env)
+            rows[t.name]["run"].append(r)
+            if "failed" not in r:
+                note(t, "original", out)
+                if t.name == "sangam":
+                    r, out = execute(t.run + args, a.limit, t.env)
+                    rows[t.name]["again"].append(r)
+                    note(t, "original", out)
+    for kind in EDITS[job]:
+        for i in range(a.edits):
+            rnd.shuffle(order)
+            for t in order:
+                if i >= 1 and slow(t) or not rows[t.name]["run"] or "failed" in rows[t.name]["run"][0]:
+                    continue
+                t.write(edited(job, kind, i, t.text, t.src))
+                b = build(t, "rebuild")
+                r, out = execute(t.run + args, a.limit, t.env)
+                if "failed" not in r:
+                    note(t, f"{kind} {i}", out)
+                rows[t.name][kind].append({k: round(r[k] + (b[k] if b else 0), 6) if k != "mb" else r[k] for k in ("s", "cpu", "mb")} | ({"failed": r["failed"]} if "failed" in r else {}))
+    after = used()
+    info |= {"stolen": round((after[2] - before[2]) / max(1, after[1] - before[1]), 4), "disagree": disagree, "rows": {k: {c: v for c, v in r.items() if v} for k, r in rows.items()}}
+    return info
+
+
+def med(v):
+    v = [x["s"] for x in v if "failed" not in x]
+    return statistics.median(v) * 1e3 if v else None
 
 
 def main():
-    a = argparse.ArgumentParser()
-    a.add_argument("--jobs", default="")
-    a.add_argument("--only", default="")
-    a.add_argument("--reps", type=int, default=5)
-    a.add_argument("--small", action="store_true", help="first 20,000 lines, or a small problem size")
-    a.add_argument("--limit", type=float, default=60, help="give up on a run after this many seconds")
-    a.add_argument("--save", default="")
-    a = a.parse_args()
-    data = f"{HERE}/data" + ("/small" if a.small else "")
-    if a.small and not os.path.exists(data):
-        os.makedirs(data)
-        for f in os.listdir(f"{HERE}/data"):
-            if os.path.isfile(f"{HERE}/data/{f}"):
-                with open(f"{HERE}/data/{f}", "rb") as i, open(f"{data}/{f}", "wb") as o:
-                    o.writelines(l for _, l in zip(range(20000), i))
-    res = {"when": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "small": a.small, "commit": subprocess.getoutput(f"git -C {ROOT} rev-parse --short HEAD"),
-           "cpu": next((l.split(":")[1].strip() for l in open("/proc/cpuinfo") if l.startswith("model name")), platform.machine()), "threads": os.cpu_count(), "jobs": {}}
-    for job, args in JOBS.items():
-        if a.jobs and job not in a.jobs.split(","):
-            continue
-        args = [f"{data}/{x}" if not x.isdigit() else x for x in (SMALL.get(job, args) if a.small else args)]
-        for x in args:
-            if x.startswith("/"):
-                with open(x, "rb") as f:  # into the page cache
-                    while f.read(1 << 24):
-                        pass
-        want, rows = None, {}
-        cs = {n: c for n, c in contenders(job).items() if not a.only or n in a.only.split(",")}
-        # Go around the contenders, not five times each in a row, so slow drifts hit all of them alike.
-        for n, (b, _, src) in cs.items():
-            rows[n] = {"build": build(n, b, src, min(a.reps, 3)), "run": []}
-        for i in range(a.reps):
-            for n, (_, cmd, _) in cs.items():
-                r = rows[n]
-                # Slow ones get fewer turns; their spread is small next to the gap.
-                if r.get("timeout") or r["run"] and i > 0 and min(r["run"]) > 5 and i >= 2:
-                    continue
-                t, out = timed(cmd + args, a.limit)
-                if t is None:
-                    r["timeout"] = a.limit
-                    continue
-                r["run"].append(t)
-                h = "\n".join(l.rstrip() for l in out.decode().strip().splitlines())
-                if want is None:
-                    want = h
-                r["agrees"] = h == want
-                if not r["agrees"]:
-                    r["output"] = h[:400]
-        res["jobs"][job] = {"args": [os.path.basename(x) for x in args], "output": hashlib.sha256(want.encode()).hexdigest()[:16], "rows": rows}
-        print(f"\n{job}  ({', '.join(os.path.basename(x) for x in args)})")
-        key = lambda r: statistics.median(r["build"]) + (statistics.median(r["run"]) if r["run"] else 1e9)
-        for n, r in sorted(rows.items(), key=lambda x: key(x[1])):
-            m = statistics.median
-            if r["run"]:
-                print(f"  {NAMES[n]:16} build {m(r['build'])*1e3:8.1f}  run {m(r['run'])*1e3:9.1f}  answer {key(r)*1e3:9.1f} ms{'' if r['agrees'] else '   DIFFERENT OUTPUT'}", flush=True)
-            else:
-                print(f"  {NAMES[n]:16} over {a.limit:.0f} s")
-    if a.save:
-        os.makedirs(os.path.dirname(a.save) or ".", exist_ok=True)
-        json.dump(res, open(a.save, "w"), indent=1)
-    shutil.rmtree(OUT, ignore_errors=True)
+    p = argparse.ArgumentParser()
+    p.add_argument("--set", default="real,generated")
+    p.add_argument("--jobs", default="")
+    p.add_argument("--only", default="")
+    p.add_argument("--reps", type=int, default=7)
+    p.add_argument("--builds", type=int, default=3)
+    p.add_argument("--edits", type=int, default=3)
+    p.add_argument("--limit", type=float, default=60, help="give up on a run after this many seconds")
+    p.add_argument("--save", default="")
+    a = p.parse_args()
+    jobs = {}
+    if "real" in a.set:
+        jobs |= REAL
+    if "generated" in a.set:
+        jobs |= GENERATED
+    if a.jobs:
+        jobs = {j: (REAL | GENERATED)[j] for j in a.jobs.split(",")}
+    only = set(a.only.split(",")) - {""}
+    sh = subprocess.getoutput
+    res = {"when": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "commit": sh(f"git -C {ROOT} rev-parse --short HEAD"), "compiler": sh(f"git -C {ROOT} log -1 --format=%h -- src Cargo.toml"),
+           "cpu": next((l.split(":")[1].strip() for l in open("/proc/cpuinfo") if l.startswith("model name")), platform.machine()), "cores": os.cpu_count(),
+           "versions": {"rust": sh("rustc --version"), "gcc": sh("gcc -dumpfullversion"), "go": sh("go version"), "blood": sh(f"{BLOOD} --version"), "python": sh(f"{PY} --version"), "node": sh("node --version"), "bun": sh("bun --version"),
+                        "duckdb, polars, numpy, pandas": sh(f"{PY} -c 'import duckdb,polars,numpy,pandas; print(duckdb.__version__, polars.__version__, numpy.__version__, pandas.__version__)'"), "jq": sh("jq --version"),
+                        "ripgrep": sh("rg --version | head -1"), "grep": sh("grep --version | head -1"), "git": sh("git --version")}, "jobs": {}}
+    try:
+        prepare(jobs, only)
+        for job, args in jobs.items():
+            args = [x if x.isdigit() else f"{HERE}/data/{x}" for x in args]
+            for x in args:
+                if os.path.isfile(x):  # into the page cache
+                    with open(x, "rb") as f:
+                        while f.read(1 << 24):
+                            pass
+                elif os.path.isdir(x):
+                    sh(f"grep -rqF nothing-has-this-text --exclude-dir=.git {x}")
+            r = res["jobs"][job] = bench(job, args, a, only)
+            r["real"] = job in REAL
+            print(f"\n{job}  ({', '.join(r['args'])})   {'cold':>8} {'rebuild':>8} {'run':>8} {'loop':>8} {'report':>8} ms")
+            f = lambda v: f"{v:8.1f}" if v is not None else "       -"
+            for n, w in sorted(r["rows"].items(), key=lambda x: med(x[1].get("loop") or x[1].get("report") or []) or 1e9):
+                why = next((x["failed"] for c in w.values() for x in c if "failed" in x), "")
+                print(f"  {NAMES[n]:18} {f(med(w.get('cold', [])))} {f(med(w.get('rebuild', [])))} {f(med(w.get('run', [])))} {f(med(w.get('loop', [])))} {f(med(w.get('report', [])))}  {why[:90]}", flush=True)
+            if r["disagree"]:
+                print("  DIFFERENT ANSWERS", json.dumps(r["disagree"]))
+            if a.save:
+                os.makedirs(os.path.dirname(os.path.abspath(a.save)), exist_ok=True)
+                json.dump(res, open(a.save, "w"), indent=1)
+    finally:
+        shutil.rmtree(OUT, ignore_errors=True)
 
 
-main()
+if __name__ == "__main__":
+    main()
