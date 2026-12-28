@@ -1,0 +1,35 @@
+namespace mandel
+
+@derive(Copy)
+struct Row { r: i64, n: i64 }
+
+fn row(q: Row) -> i64 {
+    let n = q.n.to_f64()
+    let ci: f64 = 2.0 * q.r.to_f64() / n - 1.0
+    let c: i64 = 0
+    for p in 0..q.n {
+        let cr: f64 = 3.0 * p.to_f64() / n - 2.0
+        let x: f64 = 0.0
+        let y: f64 = 0.0
+        let i: i64 = 0
+        while i < 200 && x * x + y * y <= 4.0 {
+            let t = x * x - y * y + cr
+            y = 2.0 * x * y + ci
+            x = t
+            i += 1
+        }
+        if i == 200 { c += 1 }
+    }
+    c
+}
+
+pub fn main() fails { std.sys.IoError, std.Malformed, std.Overflow } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let n = std.num.parse_i64(std.os.args()[0])?
+        let rows: Vec<Row> = []
+        for r in 0..n { rows.push(Row { r, n }) }
+        let c: i64 = 0
+        for x in std.tasks.par_map_dynamic(rows, 8, row) { c += x }
+        std.sys.Stdio.write_out("$c\n")?
+    }
+}

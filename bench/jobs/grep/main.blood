@@ -1,0 +1,41 @@
+namespace grep
+
+@derive(Copy)
+struct Span { lo: u64, hi: u64 }
+
+/// 4 MiB pieces that end at line ends.
+fn spans(d: [u8], from: u64) -> Vec<Span> {
+    let v: Vec<Span> = []
+    let at = from
+    while at < d.len() {
+        let e = std.num.min(at + 4194304, d.len())
+        let hi = if e < d.len() { std.num.min(d.find_byte(e, d.len(), '\n') + 1, d.len()) } else { e }
+        v.push(Span { lo: at, hi })
+        at = hi
+    }
+    v
+}
+
+fn count(d: [u8]) -> i64 {
+    let n: i64 = 0
+    let at: u64 = 0
+    loop {
+        let i = std.bytes.find(d, at, d.len(), b" 503 ")
+        if i == d.len() { return n }
+        n += 1
+        at = d.find_byte(i, d.len(), '\n') + 1
+        if at >= d.len() { return n }
+    }
+}
+
+pub fn main() fails { std.sys.IoError, std.os.Errno } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let m = std.sys.Fs.mmap_ro_os(std.path.OsPath.from_str(std.os.args()[0]))?
+        let d = m.view_of()
+        let n: i64 = 0
+        let parts = std.tasks.par_map_dynamic(spans(d, 0), 1) { s => count(d[s.lo..s.hi]) }
+        for k in parts { n += k }
+        m.close()?
+        std.sys.Stdio.write_out("$n\n")?
+    }
+}

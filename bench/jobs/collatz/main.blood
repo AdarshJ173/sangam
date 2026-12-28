@@ -1,0 +1,33 @@
+namespace collatz
+
+@derive(Copy)
+struct Span { lo: i64, hi: i64 }
+
+fn best(s: Span) -> i64 {
+    let b: i64 = 0
+    for i in s.lo..s.hi {
+        let x = i
+        let steps: i64 = 0
+        while x != 1 {
+            x = if x % 2 == 0 { x / 2 } else { 3 * x + 1 }
+            steps += 1
+        }
+        b = std.num.max(b, steps * 100000000 + i)
+    }
+    b
+}
+
+pub fn main() fails { std.sys.IoError, std.Malformed, std.Overflow } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let n = std.num.parse_i64(std.os.args()[0])?
+        let spans: Vec<Span> = []
+        let lo: i64 = 1
+        while lo < n {
+            spans.push(Span { lo, hi: std.num.min(lo + 10000, n) })
+            lo += 10000
+        }
+        let b: i64 = 0
+        for x in std.tasks.par_map_dynamic(spans, 1, best) { b = std.num.max(b, x) }
+        std.sys.Stdio.write_out("${b / 100000000} ${b % 100000000}\n")?
+    }
+}

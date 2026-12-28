@@ -1,0 +1,21 @@
+struct Req { path: str, status: int, ms: float }
+struct Stat { n: int, worst: float }
+
+fn main(log: str) reads log {
+    var total = 0
+    var by: {str: Stat} = {}
+    flow r in json(log, Req) {
+        total += 1
+        if r.status >= 500 {
+            by[r.path].n += 1
+            by[r.path].worst max= r.ms
+        }
+    }
+    show(total, by)
+}
+fn show(total: int, by: {str: Stat}) {
+    print("{total} requests")
+    var paths = by.keys()
+    paths.sort(by: -by[it].n, it)
+    for p in paths.first(10) { print("{by[p].n} {by[p].worst:.3} {p}") }
+}

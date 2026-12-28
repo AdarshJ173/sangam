@@ -1,0 +1,26 @@
+namespace matmul
+
+pub fn main() fails { std.sys.IoError, std.Malformed, std.Overflow } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let n = std.num.parse_u64(std.os.args()[0])?
+        let a: Vec<f64> = Vec.with_capacity<f64>(n * n)
+        let b: Vec<f64> = Vec.with_capacity<f64>(n * n)
+        for i in 0..n * n {
+            a.push((i * 7 % 13).to_f64() + 0.5)
+            b.push((i * 5 % 11).to_f64() - 2.5)
+        }
+        let c: Vec<f64> = Vec.filled<f64>(n * n, 0.0)
+        let av = a.view_of()
+        let bv = b.view_of()
+        std.tasks.par_for_chunks_mut(mut c, n) { i, row =>
+            for k in 0..n {
+                let x = av[i * n + k]
+                let br = bv[k * n..k * n + n]
+                for j in 0..n { row[j] += x * br[j] }
+            }
+        }
+        let s = 0.0
+        for x in c { s += x }
+        std.sys.Stdio.write_out("${std.text.fmt_f64_fixed(s, 1)}\n")?
+    }
+}

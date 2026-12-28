@@ -1,0 +1,18 @@
+fn main(n: int) {
+    var inside = 0
+    flow p in 0..n * n {
+        let cr = 3.0 * float(p % n) / float(n) - 2.0
+        let ci = 2.0 * float(p / n) / float(n) - 1.0
+        var x = 0.0
+        var y = 0.0
+        var i = 0
+        while i < 200 && x * x + y * y <= 4.0 {
+            let t = x * x - y * y + cr
+            y = 2.0 * x * y + ci
+            x = t
+            i += 1
+        }
+        if i == 200 { inside += 1 }
+    }
+    print(inside)
+}

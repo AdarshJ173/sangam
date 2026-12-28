@@ -1,0 +1,26 @@
+namespace sieve
+
+fn count(n: u64) -> u64 {
+    let composite: Vec<u8> = Vec.filled<u8>(n + 1, 0)
+    let c: u64 = 0
+    let i: u64 = 2
+    while i <= n {
+        if composite[i] == 0 {
+            c += 1
+            let j = i * i
+            while j <= n {
+                composite[j] = 1
+                j += i
+            }
+        }
+        i += 1
+    }
+    c
+}
+
+pub fn main() fails { std.sys.IoError, std.Malformed, std.Overflow } {
+    provide { std.sys.Host } {
+        let n = std.num.parse_i64(std.os.args()[0])?
+        std.sys.Stdio.write_out("${count(n.to_u64())}\n")?
+    }
+}

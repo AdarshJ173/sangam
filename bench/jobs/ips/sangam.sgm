@@ -1,0 +1,12 @@
+struct Ip { ip: str, bytes: int }
+
+fn main(log: str) reads log {
+    var by: {str: int} = {}
+    flow r in scan(log, "{ip} - - [{}] \"{}\" {} {bytes:int} {}") {
+        by[r.ip] += r.bytes
+    }
+    print("{by.len()} addresses")
+    var top = [Ip { ip: k, bytes: v } for k, v in by if v > 250000]
+    top.sort(by: -it.bytes, it.ip)
+    for t in top.first(10) { print("{t.bytes} {t.ip}") }
+}

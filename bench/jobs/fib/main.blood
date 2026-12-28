@@ -1,0 +1,12 @@
+namespace fib
+
+fn fib(n: i64) -> i64 {
+    if n < 2 { n } else { fib(n - 1) + fib(n - 2) }
+}
+
+pub fn main() fails { std.sys.IoError, std.Malformed, std.Overflow } {
+    provide { std.sys.Host } {
+        let n = std.num.parse_i64(std.os.args()[0])?
+        std.sys.Stdio.write_out("${fib(n)}\n")?
+    }
+}

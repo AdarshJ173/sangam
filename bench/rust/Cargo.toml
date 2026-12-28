@@ -1,0 +1,17 @@
+[package]
+name = "rivals"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+memchr = "2"
+memmap2 = "0.9"
+rayon = "1"
+rustc-hash = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sonic-rs = "0.5"
+csv = "1"
+
+[profile.release]
+opt-level = 3

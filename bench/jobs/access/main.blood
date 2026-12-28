@@ -1,0 +1,70 @@
+namespace access
+
+@derive(Copy)
+struct Span { lo: u64, hi: u64 }
+
+/// 4 MiB pieces that end at line ends.
+fn spans(d: [u8], from: u64) -> Vec<Span> {
+    let v: Vec<Span> = []
+    let at = from
+    while at < d.len() {
+        let e = std.num.min(at + 4194304, d.len())
+        let hi = if e < d.len() { std.num.min(d.find_byte(e, d.len(), '\n') + 1, d.len()) } else { e }
+        v.push(Span { lo: at, hi })
+        at = hi
+    }
+    v
+}
+
+@inline
+fn number(d: [u8], mut at: u64) -> i64 {
+    let n: i64 = 0
+    while at < d.len() && d[at] >= 48 && d[at] <= 57 {
+        n = n * 10 + (d[at] - 48).to_i64()
+        at += 1
+    }
+    n
+}
+
+struct Part { status: Vec<i64>, bytes: Map<str, i64> }
+
+fn piece(d: [u8]) -> Part {
+    let p = Part { status: Vec.filled<i64>(600, 0), bytes: Map.new() }
+    let at: u64 = 0
+    while at < d.len() {
+        let q = d.find_byte(at, d.len(), '"') + 1
+        let sp = d.find_byte(q, d.len(), ' ')
+        at = d.find_byte(sp, d.len(), '"') + 2
+        let st = number(d, mut at)
+        at += 1
+        let n = number(d, mut at)
+        p.status[st.to_u64()] += 1
+        let k = std.text.from_utf8_slice(d[q..sp]) ?? ""
+        let slot = p.bytes.ensure_str(k, 0)
+        p.bytes.with_value_mut(slot) { v => v += n }
+        at = d.find_byte(at, d.len(), '\n') + 1
+    }
+    p
+}
+
+pub fn main() fails { std.sys.IoError, std.os.Errno } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let m = std.sys.Fs.mmap_ro_os(std.path.OsPath.from_str(std.os.args()[0]))?
+        let d = m.view_of()
+        let status = Vec.filled<i64>(600, 0)
+        let bytes: Map<str, i64> = Map.new()
+        let parts = std.tasks.par_map_dynamic(spans(d, 0), 1) { s => piece(d[s.lo..s.hi]) }
+        for p in parts {
+            for i in 0..600 { status[i] += p.status[i] }
+            p.bytes.for_each { k, v => bytes.insert(k.clone(), (bytes.lookup(k) ?? 0) + v) }
+        }
+        let out = ""
+        for i in 0..600 { if status[i] > 0 { out.push("$i ${status[i]}\n") } }
+        let ks: Vec<str> = []
+        bytes.for_each { k, _v => ks.push(k.clone()) }
+        ks.sort()
+        for k in ks { out.push("$k ${bytes.lookup(k) ?? 0}\n") }
+        m.close()?
+        std.sys.Stdio.write_out(out)?
+    }
+}

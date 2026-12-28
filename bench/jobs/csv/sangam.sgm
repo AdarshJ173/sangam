@@ -1,0 +1,17 @@
+struct Req { path: str, bytes: int, ms: float }
+struct Stat { n: int, bytes: int, ms: float }
+
+fn main(log: str) reads log {
+    var by: {str: Stat} = {}
+    flow r in csv(log, Req) {
+        by[r.path].n += 1
+        by[r.path].bytes += r.bytes
+        by[r.path].ms += r.ms
+    }
+    var paths = by.keys()
+    paths.sort(by: -by[it].bytes, it)
+    for p in paths.first(10) {
+        let s = by[p]
+        print("{p} {s.n} {s.bytes} {s.ms / float(s.n):.2}")
+    }
+}

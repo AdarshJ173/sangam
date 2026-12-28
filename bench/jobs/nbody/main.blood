@@ -1,0 +1,77 @@
+namespace nbody
+
+const SUN: f64 = 39.47841760435743
+const YEAR: f64 = 365.24
+
+@derive(Copy)
+struct Body { x: f64, y: f64, z: f64, vx: f64, vy: f64, vz: f64, m: f64 }
+
+fn body(x: f64, y: f64, z: f64, vx: f64, vy: f64, vz: f64, m: f64) -> Body {
+    Body { x, y, z, vx: vx * YEAR, vy: vy * YEAR, vz: vz * YEAR, m: m * SUN }
+}
+
+fn energy(b: [Body; 5]) -> f64 {
+    let e = 0.0
+    for i in 0..5 {
+        e += 0.5 * b[i].m * (b[i].vx * b[i].vx + b[i].vy * b[i].vy + b[i].vz * b[i].vz)
+        for j in i + 1..5 {
+            let dx = b[i].x - b[j].x
+            let dy = b[i].y - b[j].y
+            let dz = b[i].z - b[j].z
+            e -= b[i].m * b[j].m / std.f64.sqrt(dx * dx + dy * dy + dz * dz)
+        }
+    }
+    e
+}
+
+fn advance(mut b: [Body; 5], dt: f64) {
+    for i in 0..5 {
+        for j in i + 1..5 {
+            let dx = b[i].x - b[j].x
+            let dy = b[i].y - b[j].y
+            let dz = b[i].z - b[j].z
+            let d2 = dx * dx + dy * dy + dz * dz
+            let mag = dt / (d2 * std.f64.sqrt(d2))
+            let mi = b[i].m * mag
+            let mj = b[j].m * mag
+            b[i].vx -= dx * mj
+            b[i].vy -= dy * mj
+            b[i].vz -= dz * mj
+            b[j].vx += dx * mi
+            b[j].vy += dy * mi
+            b[j].vz += dz * mi
+        }
+    }
+    for i in 0..5 {
+        b[i].x += dt * b[i].vx
+        b[i].y += dt * b[i].vy
+        b[i].z += dt * b[i].vz
+    }
+}
+
+pub fn main() fails { std.sys.IoError, std.Malformed, std.Overflow } {
+    provide { std.sys.Host } {
+        let n = std.num.parse_i64(std.os.args()[0])?
+        let b: [Body; 5] = [
+            body(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0),
+            body(4.841431442464721, -1.1603200440274284, -0.10362204447112311, 0.001660076642744037, 0.007699011184197404, -0.000069046001697206302317, 0.0009547919384243266),
+            body(8.34336671824458, 4.124798564124305, -0.4035234171143214, -0.0027674251072624155, 0.004998528012349172, 0.000023041729757376392881, 0.0002858859806661308),
+            body(12.894369562139131, -15.111151401698631, -0.22330757889265573, 0.002964601375647616, 0.0023784717395948095, -0.000029658956854023755569, 0.000043662440433515629814),
+            body(15.379697114850917, -25.919314609987964, 0.17925877295037118, 0.0026806777249038932, 0.001628241700382423, -0.000095159225451971586954, 0.000051513890204661145133)
+        ]
+        let px = 0.0
+        let py = 0.0
+        let pz = 0.0
+        for i in 0..5 {
+            px += b[i].vx * b[i].m
+            py += b[i].vy * b[i].m
+            pz += b[i].vz * b[i].m
+        }
+        b[0].vx = -px / SUN
+        b[0].vy = -py / SUN
+        b[0].vz = -pz / SUN
+        let before = std.text.fmt_f64_fixed(energy(b), 9)
+        for _ in 0..n { advance(mut b, 0.01) }
+        std.sys.Stdio.write_out("$before\n${std.text.fmt_f64_fixed(energy(b), 9)}\n")?
+    }
+}

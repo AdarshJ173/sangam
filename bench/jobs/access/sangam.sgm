@@ -1,0 +1,14 @@
+fn main(log: str) reads log {
+    var status: {int: int} = {}
+    var bytes: {str: int} = {}
+    flow r in scan(log, "{} - - [{}] \"{method} {} {}\" {status:int} {bytes:int} {}") {
+        status[r.status] += 1
+        bytes[r.method] += r.bytes
+    }
+    var codes = status.keys()
+    codes.sort()
+    for c in codes { print("{c} {status[c]}") }
+    var methods = bytes.keys()
+    methods.sort()
+    for m in methods { print("{m} {bytes[m]}") }
+}

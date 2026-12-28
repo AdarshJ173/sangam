@@ -1,0 +1,7 @@
+fn main(log: str) reads log {
+    var n = 0
+    flow l in lines(log) {
+        if l.contains(" 503 ") { n += 1 }
+    }
+    print(n)
+}
