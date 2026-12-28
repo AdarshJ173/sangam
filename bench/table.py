@@ -46,6 +46,8 @@ def job_table(job, j):
     again = j["rows"].get("sangam", {}).get("again")
     if again and ok(again):
         out += ["", f"Sangam, run again unchanged: {ms(again, True)} ms."]
+    if load := ok(j["rows"].get("ducktab", {}).get("load", [])):
+        out += ["", f"Loading the file into DuckDB first took {ms(load)} ms and {statistics.median(x['cpu'] for x in load):.1f} CPU s, and the database is {load[0]['stored_mb']:,} MB. The row above leaves that out."]
     return out + [""]
 
 
@@ -56,7 +58,7 @@ def standing(jobs):
         cells = []
         for k in (key, lambda r: statistics.median(x["s"] for x in ok(r["run"])) if ok(r["run"]) else 1e9):
             s = k(j["rows"]["sangam"])
-            rest = sorted((k(r), NAMES[n]) for n, r in j["rows"].items() if n != "sangam")
+            rest = sorted((k(r), NAMES[n]) for n, r in j["rows"].items() if n not in ("sangam", "ducktab"))
             if s == 1e9:
                 cells.append("**fails**")
             elif not rest or rest[0][0] == 1e9:
@@ -105,7 +107,7 @@ def main():
            "`run.py` says what each column means. Losses and failures stay in.", ""]
     if missing := [t for t in list(TITLES) if t not in d["jobs"]]:
         out += [f"**Partial:** not in this round: {', '.join(missing)}.", ""]
-    out += ["## Where Sangam stands", "", "Against the fastest other tool on each job.", ""] + standing(d["jobs"]) + [""]
+    out += ["## Where Sangam stands", "", "Against the fastest other tool that starts from the raw file, on each job.", ""] + standing(d["jobs"]) + [""]
     if real:
         out += ["## Real data", ""] + [l for k, j in real.items() for l in job_table(k, j)]
     for s in sys.argv[2:]:
