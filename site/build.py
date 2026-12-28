@@ -217,7 +217,8 @@ def standing():
 
 
 def rivals():
-    return len({r["name"] for j in f.bench.values() for r in j["rows"] if r["id"] != "sangam"})
+    """How many different tools, with each tool's variants counted once."""
+    return len({re.split(r",| from ", r["name"])[0] for j in f.bench.values() for r in j["rows"] if r["id"] != "sangam"})
 
 
 # ---- agents ----
@@ -328,14 +329,21 @@ def fill(t, **more):
 
 def plain(h):
     """A page's main part as plain text, for llms-full.txt."""
+    kept = []
+    def keep(m):
+        kept.append("```\n" + html.unescape(re.sub(r"<[^>]+>", "", m.group(1))) + "\n```")
+        return f"\n\n\x00{len(kept) - 1}\x00\n\n"
     h = re.sub(r"<(script|svg|canvas|button|output|noscript)\b.*?</\1>", "", h, flags=re.S)
-    h = re.sub(r'<div class="(controls|ask|xaxis|grid|ends)".*?</div>', "", h, flags=re.S)
-    h = re.sub(r"<pre[^>]*><code>(.*?)</code></pre>", lambda m: "\n\n```\n" + re.sub(r"<[^>]+>", "", m.group(1)).replace("\n", "\x00") + "\x00```\n\n", h, flags=re.S)
-    h = re.sub(r"\s+", " ", h)
-    for a, b in ((r"<h1[^>]*>", "\n\n# "), (r"<h2[^>]*>", "\n\n## "), (r"<h[34][^>]*>", "\n\n### "), (r"</h\d>|</p>|</figcaption>|<ul>|<ol[^>]*>|</table>", "\n\n"), (r"<tr[^>]*>", "\n"), (r"</t[dh]>", " | "), (r"<li[^>]*>", "\n- "), (r"<br>", "\n"), (r"</span>", " "), (r"<[^>]+>", "")):
+    h = re.sub(r'<div class="(controls|ask|xaxis|grid|ends|labels|jobhead)".*?</div>', "", h, flags=re.S)
+    h = re.sub(r"<li class=\"lines\".*?</li>", "", h, flags=re.S)
+    h = re.sub(r"<pre[^>]*><code>(.*?)</code></pre>", keep, h, flags=re.S)
+    h = re.sub(r"[ \t\n]+", " ", h)
+    for a, b in ((r"<h1[^>]*>", "\n\n# "), (r"<h2[^>]*>", "\n\n## "), (r"<h[34][^>]*>", "\n\n### "), (r"</h\d>|</?p[^>]*>|</figcaption>|</?ul>|</?ol[^>]*>|</table>|</dl>|</summary>", "\n\n"),
+                 (r"<tr[^>]*>", "\n"), (r"</t[dh]>", " | "), (r"<li[^>]*>", "\n- "), (r"<dt>", "\n- "), (r"</dt>", ": "), (r"<br>", "\n"), (r"</span>", " "), (r"<[^>]+>", "")):
         h = re.sub(a, b, h)
-    h = html.unescape(h).replace("\x00", "\n")
-    return re.sub(r"\n[ \t]*\n\s*", "\n\n", re.sub(r"[ \t]+\n", "\n", h)).strip()
+    h = re.sub(r" *\n *", "\n", html.unescape(h))
+    h = re.sub(r"\x00(\d+)\x00", lambda m: kept[int(m.group(1))], re.sub(r"\n{3,}", "\n\n", h))
+    return re.sub(r"\n{3,}", "\n\n", h).strip()
 
 
 def structured(page, meta, address):
