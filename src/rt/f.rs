@@ -1026,21 +1026,35 @@ pub unsafe extern "C" fn rt_builtin(c: C, b: i64, ty: Ty, a: *const i64, o: *mut
         }
         Bi::StrSplit => {
             let (h, x) = (str1(), str2());
-            let mut v = vec![];
             if x.is_empty() {
                 return c.trap("`split` needs a separator; `.words()` splits on spaces");
             }
-            let mut at = 0;
-            loop {
-                let k = find(&h[at..], x);
-                if k < 0 {
-                    break;
+            let r = new_arr(&mut c.arena, 0, 8, 16);
+            let put = |w: &[u8]| {
+                if (*r).len == (*r).cap {
+                    grow(r, 16, (*r).len + 1);
                 }
-                v.push(&h[at..at + k as usize]);
-                at += k as usize + x.len();
+                sub(((*r).data as *mut i64).add((*r).len * 2), w);
+                (*r).len += 1;
+            };
+            let mut at = 0;
+            if let [b] = x {
+                super::simd::each(h, *b, |to| {
+                    put(&h[at..to]);
+                    at = to + 1;
+                });
+            } else {
+                loop {
+                    let k = find(&h[at..], x);
+                    if k < 0 {
+                        break;
+                    }
+                    put(&h[at..at + k as usize]);
+                    at += k as usize + x.len();
+                }
             }
-            v.push(&h[at..]);
-            *o = strs(c, &v);
+            put(&h[at..]);
+            *o = r as i64;
         }
         Bi::StrLines => {
             let h = str1();
@@ -1051,8 +1065,21 @@ pub unsafe extern "C" fn rt_builtin(c: C, b: i64, ty: Ty, a: *const i64, o: *mut
             *o = strs(c, &v);
         }
         Bi::StrWords => {
-            let v: Vec<&[u8]> = str1().split(|b| b.is_ascii_whitespace()).filter(|w| !w.is_empty()).collect();
-            *o = strs(c, &v);
+            // Written straight into the array, which can take more room while it is the newest thing here.
+            let h = str1();
+            let r = new_arr(&mut c.arena, 0, 8, 16);
+            let mut at = 0;
+            super::simd::words(h, |to| {
+                if to > at {
+                    if (*r).len == (*r).cap {
+                        grow(r, 16, (*r).len + 1);
+                    }
+                    sub(((*r).data as *mut i64).add((*r).len * 2), &h[at..to]);
+                    (*r).len += 1;
+                }
+                at = to + 1;
+            });
+            *o = r as i64;
         }
         Bi::ArrJoin => {
             let h = &*(*a as *const Arr);
