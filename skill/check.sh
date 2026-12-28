@@ -7,7 +7,7 @@ bad=0
 one() {
     name=$1; shift
     got=$("$S" run "examples/$name.sgm" "$@" 2>&1; echo "exit $?")
-    if [ "$SAVE" ]; then printf '%s\n' "$got" > "examples/$name.out"
+    if [ "$SAVE" ]; then case "$got" in *"exit 0") ;; *) echo "FAIL $name"; bad=1;; esac; printf '%s\n' "$got" > "examples/$name.out"
     elif [ "$got" = "$(cat "examples/$name.out")" ]; then echo "ok   $name"
     else echo "FAIL $name"; printf '%s\n' "$got" | diff "examples/$name.out" -; bad=1; fi
 }
