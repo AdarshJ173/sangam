@@ -12,7 +12,9 @@ Four things are timed apart, on copies of the programs:
   load     reading the data into a database first, for the one tool that works on such a copy
 
 There are two edits, one in the part that reads the data and one in the part that prints. Sangam may reuse
-saved results in the second, and in `again`, a second run of the same program; no other tool here saves any.
+saved results in the second, and in `again`, a second run of the same program. After the first edit of the
+reading part it may also reuse fields that earlier programs left on disk; `kept_mb` is what it left there in
+all. No other tool here saves anything between runs, except the database that `load` makes.
 For each we keep every sample: wall time, CPU time of all processes, and peak memory of the largest one.
 """
 import argparse, hashlib, json, os, platform, random, re, shutil, signal, statistics, subprocess, sys, tempfile, threading, time
@@ -242,6 +244,9 @@ def bench(job, args, a, only):
                 if "failed" not in r:
                     note(t, f"{kind} {i}", out)
                 rows[t.name][kind].append({k: round(r[k] + (b[k] if b else 0), 6) if k != "mb" else r[k] for k in ("s", "cpu", "mb")} | ({"failed": r["failed"]} if "failed" in r else {}))
+    for t in ts:
+        if t.name == "sangam" and os.path.isdir(t.cache):
+            info["kept_mb"] = round(sum(os.path.getsize(os.path.join(d, f)) for d, _, fs in os.walk(t.cache) for f in fs) / 1e6, 1)
     after = used()
     info |= {"stolen": round((after[2] - before[2]) / max(1, after[1] - before[1]), 4), "disagree": disagree, "rows": {k: {c: v for c, v in r.items() if v} for k, r in rows.items()}}
     return info
