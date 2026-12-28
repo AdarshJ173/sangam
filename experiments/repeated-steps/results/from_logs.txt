@@ -1,0 +1,18 @@
+== payments, Sonnet (xorq-labs/bench-dabstep 8772161, baseline)
+3076 scripts in 442 runs, 1.8 h; model 7.9 h
+statements already in an earlier script of the run: 36%
+scripts that open with the same steps as an earlier one, loading data included: 973 (32%); those steps took at most 0.26 h = 2.6% of scripts plus model
+loading again, priced at the run's quickest loading script: 0.08 h = 0.9%
+the same without asking that data was loaded: 1763 scripts (57%), at most 0.66 h = 6.8%
+== payments, Haiku
+2557 scripts in 431 runs, 1.8 h; model 7.6 h
+statements already in an earlier script of the run: 32%
+scripts that open with the same steps as an earlier one, loading data included: 1181 (46%); those steps took at most 0.32 h = 3.4% of scripts plus model
+loading again, priced at the run's quickest loading script: 0.07 h = 0.7%
+the same without asking that data was loaded: 1609 scripts (63%), at most 0.64 h = 6.8%
+== gene data (latchbio/scbench 106726f)
+3188 scripts in 202 runs, 12.3 h; model 18.4 h
+statements already in an earlier script of the run: 42%
+scripts that open with the same steps as an earlier one, loading data included: 1958 (61%); those steps took at most 5.90 h = 19.2% of scripts plus model
+loading again, priced at the run's quickest loading script: 1.13 h = 3.7%
+the same without asking that data was loaded: 2181 scripts (68%), at most 6.11 h = 19.9%

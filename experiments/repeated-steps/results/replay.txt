@@ -1,0 +1,10 @@
+== payments, Sonnet, 40 sessions
+280 scripts, 191 timed, 89 not (a helper is missing, or 60 s passed); 120 open with repeated steps, 9 of those leave something that can't be stored (a connection, a reader)
+seconds in the replay: imports 49.7, lead 21.4, rest 197.4, load 5.6
+wait 0.99 h, in these scripts 0.21 h = 21.4%
+repeated steps 1.72% of the wait; saved by a store on disk 1.27%; by a kept Python process 5.07%
+== payments, Haiku, 40 sessions
+235 scripts, 172 timed, 63 not (a helper is missing, or 60 s passed); 119 open with repeated steps, 7 of those leave something that can't be stored (a connection, a reader)
+seconds in the replay: imports 29.6, lead 19.2, rest 87.8, load 6.9
+wait 0.84 h, in these scripts 0.13 h = 15.1%
+repeated steps 2.27% of the wait; saved by a store on disk 1.48%; by a kept Python process 5.62%
