@@ -84,7 +84,7 @@ description: Ask questions of big JSON, CSV, logs and source trees without loadi
 <div class="text">
 <h2 id="h-agents">Does it help an agent finish sooner?</h2>
 <p>That is the test that counts, because an agent spends most of its time thinking. We gave fresh coding agents the same tasks with different tools and timed each from start to end.</p>
-<p>On small files Python was the better choice: {{ round(f.agents[2]["tools"]["python"]["median"]) }} seconds against {{ round(f.agents[2]["tools"]["sangam"]["median"]) }}. On files up to 1.6 GB the two were level. On 7.2 GB of JSON and 1.3 GB of log, with five questions in a row, Sangam passed the mark we had written down beforehand. On the log it took {{ round(f.by_set(4, "I", "sangam")) }} seconds against {{ round(f.by_set(4, "I", "duckdb")) }} with DuckDB and {{ round(f.by_set(4, "I", "python")) }} with Python. On the JSON it was too close to DuckDB to call. Every answer was right in all three.</p>
+<p>On small files Python was the better choice: {{ round(f.agents[2]["tools"]["python"]["median"]) }} seconds against {{ round(f.agents[2]["tools"]["sangam"]["median"]) }}. On files up to 1.6 GB the two were level. On 7.2 GB of JSON and 1.3 GB of log, with five questions in a row, Sangam passed the mark we had written down beforehand. On the log it took {{ round(f.by_set(4, "I", "sangam")) }} seconds against {{ round(f.by_set(4, "I", "duckdb")) }} with DuckDB and {{ round(f.by_set(4, "I", "python")) }} with Python. On the JSON it was too close to DuckDB to call. In those runs every answer was right, whatever the tool.</p>
 </div>
 {{ strip([("Package index, 7.2 GB of JSON", 4, "H"), ("Kernel history, 1.3 GB of text", 4, "I")], 340) }}
 <div class="under">

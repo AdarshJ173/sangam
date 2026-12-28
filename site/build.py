@@ -228,7 +228,7 @@ def compared():
     """The one sentence on DuckDB that other pages use."""
     if MEMORY:
         return f"DuckDB is at its best with its table in memory and only the needed columns loaded. After our {f.race['crates']['n']} questions Sangam was {ending('crates')} on the JSON file and {ending('covid')} on the CSV, and every further question is cheaper in DuckDB."
-    return f"With its table in memory and only the needed columns loaded, an independent review found the two level after our {f.race['crates']['n']} questions, and every further one is cheaper in DuckDB. {issue(6, 'This comparison is under review')}."
+    return f"With its table in memory and only the needed columns loaded, an automated review that we asked for found the two level after our {f.race['crates']['n']} questions, and every further one is cheaper in DuckDB. {issue(6, 'This comparison is under review')}."
 
 
 def disputed():
@@ -237,7 +237,7 @@ def disputed():
     if MEMORY:  # we have timed it ourselves, and the chart shows it
         return ""
     a, b = r["crates"], r["covid"]
-    return (f'<div class="disputed" role="note"><p><b>Under review.</b> We had DuckDB keep its table on disk. An independent review timed it with the table in memory, which is the ordinary way, and with only the needed columns loaded. '
+    return (f'<div class="disputed" role="note"><p><b>Under review.</b> We had DuckDB keep its table on disk. An automated review that we asked for timed it with the table in memory, which is the ordinary way, and with only the needed columns loaded. '
             f'The two were then level after 35 questions: {a["sangam"]} s for Sangam and {a["columns_in_memory"]} s for DuckDB on the JSON file, {b["sangam"]:.2f} s and {b["columns_in_memory"]:.2f} s on the CSV. '
             f'With every column loaded DuckDB took {a["all_in_memory"]} s and {b["all_in_memory"]} s. We are timing it ourselves and will redraw this chart. {issue(r["issue"], "The reviewer’s method and figures")}</p></div>')
 
@@ -406,9 +406,10 @@ def guide(start, end):
 def example(name, title):
     p = facts.text(f"skill/sangam/examples/{name}.sgm").rstrip()
     o = facts.path(f"skill/sangam/examples/{name}.out")
-    first, rest = p.split("\n", 1)
+    m = re.match(r"(?://[^\n]*\n)+", p)
+    first, rest = " ".join(l.lstrip("/ ") for l in m.group().splitlines()), p[m.end():]
     said = output(re.sub(r"\nexit 0$", "", open(o).read().rstrip())) if os.path.exists(o) else ""
-    return f'<section class="example" id="{name.replace("_", "-")}"><div><h3>{esc(title)}</h3>{markdown(first.lstrip("/ "))}</div><div>{code(rest)}{said}</div></section>'
+    return f'<section class="example" id="{name.replace("_", "-")}"><div><h3>{esc(title)}</h3>{markdown(first)}</div><div>{code(rest)}{said}</div></section>'
 
 
 # ---- questions and answers ----
@@ -425,6 +426,10 @@ def answers(only=None):
 
 
 # ---- pages ----
+
+def canonical(name, address):
+    return f'<link rel="canonical" href="{address}">' if name != "404" else '<meta name="robots" content="noindex">'
+
 
 def fill(t, **more):
     env = dict(globals(), **more)

@@ -1,5 +1,5 @@
 {
- "what": "The independent review of 28 December 2026, filed as issues in this repository. `race` holds the reviewer's own medians from issue 6, in seconds. They are shown until experiments/followups/results.jsonl has DuckDB in memory too.",
+ "what": "The automated review of 28 December 2026, which the author asked for, filed as issues in this repository. `race` holds the reviewer's own medians from issue 6, in seconds. They are shown until experiments/followups/results.jsonl has DuckDB in memory too.",
  "date": "2026-12-28",
  "issues": 22,
  "race": {
