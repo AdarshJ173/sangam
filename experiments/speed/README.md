@@ -35,6 +35,7 @@ the ones `bench/run.py` uses. Rivals, where given, are optimised builds without 
 | 24 | Counting every word of 534 MB (60 million words) | The chunks of a thread already share one map when the order can't show (row 12), but only if the additions per line could be counted beforehand, so not with a loop inside. Now each addition is watched as it happens, and `flow`s over ranges share too | 1,592 ms, 2,084 MB | 1,050 ms, 654 MB | yes |
 | 25 | `split` and `words` | Each made a list of pieces and copied it into the array. Now the places to cut come from comparing 16 bytes at a time, and the pieces go straight into the array | words 1,050 ms; `split` on each line 430 ms | 800 ms (575 when the machine is quiet); 200 to 237 ms | yes |
 | 26 | Pages of 2 MB for a thread's memory beyond its first 4 MB | Fewer page faults and fewer address lookups | filling an array with 60 million ints 230 ms, sort 93, 95th percentiles per path 419 | 148, 85, 321 ms; the word count and `sieve` don't change beyond the noise | yes |
+| 27 | Programs that test agents wrote for source code (round 3), on the Linux source | Their loops keep something from each file: a count under its directory, or its licence line. That was enough to keep every file in memory. Now what goes into a flow's results doesn't count, as it is copied anyway, and a single text that is stored outside its loop is copied then. A flow of `lines` over a whole pattern still holds all files (617 ms, 1.7 GB); left alone, because no agent wrote one | exports per directory 463 ms, 753 MB; licences 529 ms, 1,382 MB | 340 ms, 32 MB; 275 ms, 501 MB | yes |
 
 Vector and scalar code must agree on every bit and every error message. `tests/fuzz_flows.py` checks
 that with random programs; 11,000 ran without a difference before 2 to 4 went in, and the vector version
@@ -53,3 +54,6 @@ sound, with Python. With one planted mistake in the handling of backslashes, 4 o
 
 `tests/fuzz_regex.py`: random patterns against Python's `re`. In 60,000 searches 3 differed, all because `\B`
 matched between the two bytes of an `é`; since that is fixed, none does.
+
+A test for row 27 passed at first with its two copying steps taken out: it compared a wrong answer with
+itself. It now reads another file in between and compares with text that stays, and fails without either.

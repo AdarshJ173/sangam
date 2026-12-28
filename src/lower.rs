@@ -35,8 +35,8 @@ pub struct SrcDesc {
     /// Lines without this text do nothing in the loop's body, so the reader may leave them out.
     pub need: Vec<u8>,
     pub skip: bool,
-    /// No text of a record is needed after its iteration.
-    pub brief: bool,
+    /// See `text_stays`.
+    pub stays: u8,
 }
 pub struct FlowDesc {
     /// Index of the scalar version in `Unit::funcs`, and of the vector one.
@@ -79,6 +79,8 @@ struct Frame {
     /// For an inlined call: where `return` goes.
     ret: Option<B>,
     aliased: Vec<bool>,
+    /// In a loop over a file that may give its memory back before text from it is done with.
+    loose: bool,
 }
 struct LoopCtx {
     brk: B,
@@ -108,6 +110,8 @@ pub struct Lower<'h> {
     bail: bool,
     /// Outside ints whose additions are watched, see `ctx::SUMS`.
     sums: Vec<VarId>,
+    /// The outside variables that this flow writes.
+    accs: Vec<VarId>,
     sizes: &'h [usize],
     /// Which functions might allocate.
     allocs: &'h [bool],
@@ -450,6 +454,44 @@ fn escapes(h: &Hir, vars: &[Var], b: &[HS], inside: &mut Vec<VarId>) -> bool {
     );
     e.get()
 }
+/// Can what a loop's body has read from its file be reached after the loop? 2: no. 1: only as single texts,
+/// which are copied where they are stored. 0: perhaps. What goes into the results of a flow, `accs`, is copied anyway.
+fn text_stays(h: &Hir, vars: &[Var], b: &[HS], accs: &[VarId]) -> u8 {
+    let mut lets = vec![];
+    escapes(h, vars, b, &mut lets);
+    let heap = |t: Ty| if t == STR { 1 } else if h.types.has_heap(t) { 0 } else { 2 };
+    let o = std::cell::Cell::new(2);
+    let least = |x: u8| o.set(x.min(o.get()));
+    let other = |p: &Place| !lets.contains(&p.root) && !accs.contains(&p.root);
+    deep(
+        b,
+        &mut |s| match &s.k {
+            SK::Flow(_) => least(0),
+            SK::Return(Some(x)) => least(heap(x.ty)),
+            SK::Assign(p, ..) if other(p) => {
+                least(heap(p.ty));
+                if p.proj.iter().any(|x| matches!(x, Proj::Key(k) if k.ty == STR)) {
+                    least(1)
+                }
+            }
+            SK::Push(p, e) if other(p) => {
+                least(heap(e.ty));
+                if p.proj.iter().any(|x| matches!(x, Proj::Key(k) if k.ty == STR)) {
+                    least(1)
+                }
+            }
+            _ => {}
+        },
+        &mut |x| {
+            if let HK::Call(_, v) = &x.k {
+                if v.iter().any(|a| matches!(a, HArg::Mut(p) if !lets.contains(&p.root) && h.types.has_heap(vars[p.root as usize].ty))) {
+                    least(0)
+                }
+            }
+        },
+    );
+    o.get()
+}
 /// Might running this body allocate?
 fn allocates(b: &[HS], fns: &[bool]) -> bool {
     let e = std::cell::Cell::new(false);
@@ -511,7 +553,7 @@ impl<'h> Lower<'h> {
     fn new(h: &'h Hir, u: &'h mut Unit, opt: &'h Options, sizes: &'h [usize], allocs: &'h [bool], src: &'h str) -> Lower<'h> {
         Lower {
             h, u, opt, f: Func::default(), cur: 0, dead: false, env: vec![], frames: vec![], gvn: HashMap::new(), log: vec![], epoch: [0; 6], epochs: 0, depth: 0,
-            loops: vec![], in_flow: false, bail: false, sums: vec![], sizes, allocs, src, rems: HashMap::new(),
+            loops: vec![], in_flow: false, bail: false, sums: vec![], accs: vec![], sizes, allocs, src, rems: HashMap::new(),
         }
     }
     fn t(&self) -> &'h Types {
@@ -526,7 +568,7 @@ impl<'h> Lower<'h> {
             n += self.t().words(v.ty);
         }
         self.env.resize(n, NONE);
-        self.frames.push(Frame { fun, off, ret, aliased: vec![false; vars.len()] });
+        self.frames.push(Frame { fun, off, ret, aliased: vec![false; vars.len()], loose: false });
     }
     fn var(&self, v: VarId) -> &'h Var {
         &self.h.fns[self.frames.last().unwrap().fun].vars[v as usize]
@@ -1144,6 +1186,7 @@ impl<'h> Lower<'h> {
                 let w = self.owned(e);
                 let h = self.place_header(p, s.span);
                 let w = self.promote(w, e.ty, h);
+                let w = self.keep(w, e.ty);
                 self.push(h, &w, e.ty);
             }
             SK::Sort(p, it, keys) => self.sort(p, *it, keys, s.span),
@@ -1214,6 +1257,10 @@ impl<'h> Lower<'h> {
                     HK::Var(v) if !self.h.fns[self.frames.last().unwrap().fun].params.contains(v) && !self.frames.last().unwrap().aliased[*v as usize] => self.expr(e),
                     _ => self.owned(e),
                 });
+                let v = match (v, e) {
+                    (Some(w), Some(e)) => Some(self.keep(w, e.ty)),
+                    (v, _) => v,
+                };
                 let r = self.return_words(v);
                 let b = self.frames.last().unwrap().ret.unwrap();
                 self.end(Term::Jmp(b, r));
@@ -1259,16 +1306,12 @@ impl<'h> Lower<'h> {
 
     /// If nothing an iteration allocates can be reached after it, its memory is given back.
     fn loop_mark(&mut self, body: &[HS]) -> Option<V> {
-        if allocates(body, self.allocs) && self.brief(body) {
+        let fun = self.frames.last().unwrap().fun;
+        if allocates(body, self.allocs) && !escapes(self.h, &self.h.fns[fun].vars, body, &mut vec![]) {
             Some(self.ctx_load(ctx::ARENA))
         } else {
             None
         }
-    }
-    /// Can nothing that an iteration makes or reads be reached after it?
-    fn brief(&self, body: &[HS]) -> bool {
-        let fun = self.frames.last().unwrap().fun;
-        !escapes(self.h, &self.h.fns[fun].vars, body, &mut vec![])
     }
     fn loop_reset(&mut self, m: Option<V>) {
         if let Some(m) = m {
@@ -1326,11 +1369,16 @@ impl<'h> Lower<'h> {
             }
             It::Src(ix, v, sd) => {
                 let p = self.expr(&sd.path);
-                self.u.srcs.push(SrcDesc { kind: sd.kind.clone(), rec: sd.rec, need: needed(sd, *ix, *v, body), skip: sd.skip, brief: self.brief(body) });
+                let fun = self.frames.last().unwrap().fun;
+                let stays = text_stays(self.h, &self.h.fns[fun].vars, body, if self.frames.len() == 1 { &self.accs } else { &[] });
+                self.u.srcs.push(SrcDesc { kind: sd.kind.clone(), rec: sd.rec, need: needed(sd, *ix, *v, body), skip: sd.skip, stays });
                 let id = self.int(self.u.srcs.len() as i64 - 1);
                 let sc = self.rt(rf::rt_src_open as usize, &[id, p[0], p[1]], Some(sd.path.span));
                 let mark = self.loop_mark(body);
+                let was = self.frames.last().unwrap().loose;
+                self.frames.last_mut().unwrap().loose |= stays == 1;
                 self.scan_loop(sc, body, sd.rec, *v, *ix, mark, sd.path.span, src);
+                self.frames.last_mut().unwrap().loose = was;
             }
         }
     }
@@ -1378,6 +1426,7 @@ impl<'h> Lower<'h> {
         let vars = &self.h.fns[fun].vars;
         let l = &mut self;
         l.in_flow = true;
+        l.accs = f.accs.iter().map(|a| a.0).collect();
         l.f.name = name;
         l.frame(fun, None);
         let e = l.new_block();
@@ -1435,7 +1484,7 @@ impl<'h> Lower<'h> {
 
         let id = self.u.flows.len();
         let srcd = match &f.it {
-            It::Src(ix, v, s) => Some(SrcDesc { kind: s.kind.clone(), rec: s.rec, need: needed(s, *ix, *v, &f.body), skip: s.skip, brief: false }),
+            It::Src(ix, v, s) => Some(SrcDesc { kind: s.kind.clone(), rec: s.rec, need: needed(s, *ix, *v, &f.body), skip: s.skip, stays: 0 }),
             _ => None,
         };
         let is_src = srcd.is_some();
@@ -1730,6 +1779,7 @@ impl<'h> Lower<'h> {
                 let old: Vec<V> = self.env[o..o + w.len()].to_vec();
                 w = if text { self.better(op, &old, &w, NONE) } else { self.combine(op, &old, &w, p.ty, sp) };
             }
+            w = self.keep(w, p.ty);
             self.env[o..o + w.len()].copy_from_slice(&w);
             return;
         }
@@ -1738,9 +1788,11 @@ impl<'h> Lower<'h> {
         if text {
             let old = self.load_loc(&l, STR);
             let r = self.better(op, &old, &w, h.unwrap_or(NONE));
+            let r = self.keep(r, STR);
             return self.store_loc(&l, STR, &r);
         }
         if op == AssignOp::Set {
+            let w = self.keep(w, p.ty);
             return self.store_loc(&l, p.ty, &w);
         }
         let old = self.load_loc(&l, p.ty);
@@ -1750,7 +1802,15 @@ impl<'h> Lower<'h> {
             let cl = self.f.insts[r[0] as usize].cl;
             r = vec![self.emit(Op::Select, cl, n, w[0], r[0], 0)];
         }
+        let r = self.keep(r, p.ty);
         self.store_loc(&l, p.ty, &r);
+    }
+    /// Text that is stored where it may outlive the file it was read from, see `text_stays`.
+    fn keep(&mut self, w: Vec<V>, ty: Ty) -> Vec<V> {
+        if ty != STR || !self.frames.last().unwrap().loose {
+            return w;
+        }
+        vec![self.rt(rf::rt_keep as usize, &[w[0], w[1]], None), w[1]]
     }
     /// The later or the earlier of two texts. In a flow the new one is copied, when it is the better, to where
     /// `holder` keeps its text.

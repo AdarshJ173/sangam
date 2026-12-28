@@ -279,7 +279,7 @@ unsafe fn map_shape(o: &Ops, ty: Ty) -> (Ty, Ty, usize, usize) {
 unsafe fn slot(c: C, t: i64, m: *mut Map, k0: i64, k1: i64, is: bool) -> *mut u64 {
     let ew = (t >> 32) as usize;
     let kw = 1 + is as usize;
-    let copy = (*m).arena != &mut (*c).arena as *mut _;
+    let copy = (*c).copy_keys || (*m).arena != &mut (*c).arena as *mut _;
     let (p, new) = (*m).slot(is, k0, k1, ew, copy);
     (*c).flag = new as i64;
     let vp = p.add(1 + kw);
@@ -545,7 +545,7 @@ const HELD: usize = 16 << 20;
 
 /// A plain file for one reader alone: in a buffer of this thread if it is small, else mapped. None if
 /// it isn't one.
-fn once(c: &mut Ctx, path: &[u8]) -> Result<Option<(File, Vec<u8>)>, String> {
+fn once(c: &mut Ctx, path: &[u8], large: bool) -> Result<Option<(File, Vec<u8>)>, String> {
     use std::io::Read;
     if path.iter().any(|c| matches!(c, b'*' | b'?' | b'[' | b'{')) || path == b"-" || c.shared.odd.load(std::sync::atomic::Ordering::Relaxed) || path.starts_with(b"/dev/") || path.starts_with(b"/proc/") {
         return Ok(None);
@@ -563,6 +563,9 @@ fn once(c: &mut Ctx, path: &[u8]) -> Result<Option<(File, Vec<u8>)>, String> {
         return Ok(None);
     }
     if !md.is_file() || md.len() == 0 {
+        return Ok(None);
+    }
+    if md.len() > SMALL as u64 && !large {
         return Ok(None);
     }
     if md.len() > SMALL as u64 {
@@ -599,9 +602,17 @@ fn once(c: &mut Ctx, path: &[u8]) -> Result<Option<(File, Vec<u8>)>, String> {
     Ok(Some((File { ptr: b.as_ptr(), len: n }, b)))
 }
 
+/// Text from a buffer that a reader will use again is copied, any other stays where it is.
+pub unsafe extern "C" fn rt_keep(c: C, p: *const u8, n: usize) -> *const u8 {
+    let c = &mut *c;
+    if c.scanners.iter().any(|s| s.own.as_ref().is_some_and(|(_, b)| b.as_ptr_range().contains(&p))) {
+        return c.arena.copy(s(p, n));
+    }
+    p
+}
 pub unsafe extern "C" fn rt_src_open(c: C, id: usize, p: *const u8, n: usize) -> *mut Scanner {
     let c = &mut *c;
-    let (plan, rec, brief) = &c.shared.srcs[id];
+    let (plan, rec, stays) = &c.shared.srcs[id];
     // Loops that were left early didn't give their readers back. Those of functions that have returned
     // lie deeper on the stack; one of this very loop is from its last time round.
     let here: usize;
@@ -610,9 +621,11 @@ pub unsafe extern "C" fn rt_src_open(c: C, id: usize, p: *const u8, n: usize) ->
         c.drop_scanner();
     }
     let path = std::slice::from_raw_parts(p, n);
-    if *brief && c.shared.held.load(std::sync::atomic::Ordering::Relaxed) > HELD {
-        match once(c, path) {
+    if *stays > 0 && c.shared.held.load(std::sync::atomic::Ordering::Relaxed) > HELD {
+        match once(c, path, *stays == 2) {
             Ok(Some((m, b))) => {
+                // From here on new keys are copied, as this buffer will hold other text.
+                c.copy_keys |= *stays == 1;
                 let mut sc = match c.idle.take() {
                     Some(s) if std::ptr::eq(s.plan, plan) => s,
                     _ => Box::new(Scanner::new(plan, c.shared.types.words(*rec), *rec)),

@@ -44,7 +44,7 @@ pub struct Shared {
     /// A file was read and then appended to, so old text may still point into it.
     pub replaced: std::sync::atomic::AtomicBool,
     /// Every inner loop over records: how to read them, their type, and whether nothing keeps their text.
-    pub srcs: Vec<(scan::Plan, Ty, bool)>,
+    pub srcs: Vec<(scan::Plan, Ty, u8)>,
     pub sorts: Vec<Vec<Ty>>,
     pub enter: usize,
     pub unwind: u64,

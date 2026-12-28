@@ -228,6 +228,110 @@ fn file_patterns() {
 }
 
 /// Past 16 MB of small files, loops that keep no text read each file into the same memory.
+/// Text from a file that is stored outside the loop which read it, in every way there is.
+#[test]
+fn text_outlives_its_file() {
+    let d = "/tmp/sangam-stays";
+    let _ = std::fs::remove_dir_all(d);
+    std::fs::create_dir_all(d).unwrap();
+    let mut x = 9u64;
+    for i in 0..420 {
+        let mut s = String::new();
+        // One in forty is too big to be read into a buffer.
+        for j in 0..if i % 40 == 9 { 12000 } else { 60 + i * 14 } {
+            x = x.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            s += &format!("{} w{} file{} {}\n", j, (x >> 40) % 3001, i, "abcdefghijklmnopqrst".split_at((x >> 33) as usize % 20).0);
+        }
+        std::fs::write(format!("{}/f{:03}.txt", d, i), s).unwrap();
+    }
+    let p = "/tmp/sangam-stays.sgm";
+    let body = r#"
+struct S { word: str, n: int }
+fn find(p: str, what: str) -> str {
+    for l in LINES { if l.contains(what) { return l[2..] } }
+    return "none"
+}
+fn into(p: str, mut out: [str], mut last: str, mut seen: {str: int}) {
+    for l in LINES {
+        let w = l.words()
+        if w[0].int() % 37 == 0 { out.push(w[1]) }
+        if w[0] == "41" { last = l }
+        seen[w[1]] += 1
+    }
+}
+fn work(p: str, other: str) -> str {
+    var last = ""
+    var both = ""
+    var low = "zzz"
+    var s = S { word: "", n: 0 }
+    var all: [str] = []
+    var of: {str: str} = {}
+    var count: {str: int} = {}
+    var parts: [str] = []
+    for l in LINES {
+        let w = l.words()
+        let n = w[0].int()
+        if n % 50 == 7 { both += w[1] }
+        if n == 13 { last = l }
+        low min= w[1]
+        if w[1] > s.word { s.word = w[1] s.n = n }
+        if n % 23 == 3 { all.push(l[1..]) of[w[1]] = w[2] }
+        count[w[1]] += 1
+        if n == 55 { parts = w }
+        if n % 1000 == 999 { all[0] = l }
+    }
+    var out: [str] = []
+    var end = ""
+    var seen: {str: int} = {}
+    into(p, mut out, mut end, mut seen)
+    let few = [l for l in LINES if l.contains(" w9")]
+    let found = find(p, "w77")
+    // Another file where this one was.
+    var size = 0
+    for l in lines(other) { size += len(l) }
+    return "{last} {both} {low} {s} {all} {of} {count.keys().first(9)} {len(count)} {parts} {out} {end} {seen.keys().last()} {found} {few} {size}"
+}
+"#;
+    let main = r#"
+fn main(d: str) reads d {
+    let ps = files(d + "/f*.txt")
+    var a: {str: str} = {}
+    var kept: [str] = []
+    var n: {str: int} = {}
+    var hi = ""
+    flow i in 0..len(ps) {
+        let p = ps[i]
+        a[p] = work(p, ps[(i * 7 + 200) % len(ps)])
+        for l in LINES {
+            let w = l.words()
+            n[w[1]] += 1
+            if w[0] == "17" { kept.push(l) }
+            hi max= w[1]
+        }
+    }
+    var keys: {str: int} = {}
+    var last = ""
+    for p in ps {
+        for l in LINES { if l.ends_with("rs") { keys[l.words()[1]] += 1 last = l } }
+        a[p] += work(p, ps[3])
+    }
+    print(a, kept, n, hi, keys, last)
+}
+"#;
+    let run = |src: String, t: &str| {
+        std::fs::write(p, src).unwrap();
+        sangam(&["--no-cache", "--threads", t, "run", p, d])
+    };
+    // Text of a whole file, which stays.
+    let want = run((body.to_string() + main).replace("LINES", "read(p).lines()"), "1");
+    assert_eq!(want.0, 0, "{}", want.2);
+    for t in ["1", "4"] {
+        let got = run((body.to_string() + main).replace("LINES", "lines(p)"), t);
+        assert!(got == want, "{} threads: {}", t, got.2);
+    }
+    std::fs::remove_dir_all(d).unwrap();
+}
+
 #[test]
 fn many_files() {
     let d = "/tmp/sangam-many";
