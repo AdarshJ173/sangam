@@ -31,3 +31,14 @@ test "floats as keys" {
     assert [k for k, n in m.sorted()] == [-3.25, 0.0, 2.5, 1e300]
     assert to_json(m.top(1)) == r#"{"0.0":2}"#
 }
+test "records that are absent" {
+    let path = "/tmp/sangam-absent.jsonl"
+    write(path, r#"{"id":1,"user":{"name":"ann","geo":{"city":"Pune"}}}
+{"id":2,"user":null}
+{"id":3}
+{"id":4,"user":{"name":"bo"}}
+"#)
+    var cities = {}
+    flow r in json(path, {id: int, user: {name = "?", geo: {city, n: int = 0} = {}} = {}}) { cities["{r.user.name} {r.user.geo.city}"] += r.id + r.user.geo.n }
+    assert cities == {"ann Pune": 1, "? ": 5, "bo ": 4}
+}

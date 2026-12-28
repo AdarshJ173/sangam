@@ -164,19 +164,9 @@ impl<'a> Parser<'a> {
                 return pr;
             }
             let any = Expr { k: ExprKind::Str(vec![StrPieceX::Text("*".into())], "*".into()), span: a };
-            // It may write where a path is written out.
-            let mut writes = vec![];
-            for (i, t) in self.t.iter().enumerate() {
-                if let (Tok::Ident(n), Some(Tok::Str(p))) = (&t.tok, self.t.get(i + 2).map(|t| &t.tok)) {
-                    if (n == "write" || n == "append") && self.t[i + 1].tok == Tok::P("(") {
-                        if let [StrPart::Text(p)] = &p[..] {
-                            writes.push(Expr { k: ExprKind::Str(vec![StrPieceX::Text(p.clone())], p.clone()), span: self.t[i + 2].span });
-                        }
-                    }
-                }
-            }
+            // The checker finds out where it may write.
             let at = Span { lo: a.lo, hi: a.lo };
-            pr.fns.push(Fn { name: Name { s: "main".into(), span: at }, params: vec![], ret: None, reads: vec![any], writes, body: Block { stmts: script, span: z }, sig_end: a.lo, whole: z });
+            pr.fns.push(Fn { name: Name { s: "main".into(), span: at }, params: vec![], ret: None, reads: vec![any], writes: vec![], body: Block { stmts: script, span: z }, sig_end: a.lo, whole: z });
             pr.script = true;
         }
         pr

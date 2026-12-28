@@ -329,3 +329,21 @@ fn misspelled_fields() {
     }
     let _ = std::fs::remove_dir_all(&d);
 }
+
+/// A program without `main` writes only where its own text says, with any name in the place of a value.
+#[test]
+fn one_file_per_group() {
+    let d = format!("{}/sangam-out-{}", std::env::temp_dir().display(), std::process::id());
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    let p = format!("let dir = \"{}\"\nfn save(name: str, n: int) {{ write(\"{}/n_{{name}}.txt\", str(n)) }}\nfor name in [\"a\", \"b\"] {{\n write(\"{{dir}}/{{name}}.csv\", name)\n save(name, 7) }}\nwrite(dir + \"/all.csv\", \"x\")", d, d);
+    let (c, _, e) = sangam(&["-e", &p]);
+    assert_eq!(c, 0, "{}", e);
+    let mut v: Vec<String> = std::fs::read_dir(&d).unwrap().map(|f| f.unwrap().file_name().into_string().unwrap()).collect();
+    v.sort();
+    assert_eq!(v, ["a.csv", "all.csv", "b.csv", "n_a.txt", "n_b.txt"]);
+    // A value can't lead out of there.
+    let (c, _, e) = sangam(&["-e", &format!("for name in [\"../x\"] {{ write(\"{}/{{name}}.csv\", name) }}", d)]);
+    assert!(c == 101 && e.contains("isn't in the files"), "{}", e);
+    let _ = std::fs::remove_dir_all(&d);
+}

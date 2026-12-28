@@ -45,6 +45,9 @@ pub struct Checker<'a> {
     calls: Vec<(u32, u32, Span, bool)>,
     /// (function, `r`ead / `w`rite / `p`rint, span, text for a fix, inside a flow)
     effects: Vec<(u32, char, Span, Option<String>, bool)>,
+    /// The paths that `write` gets, as patterns; and the same for this function's fixed strings.
+    outs: Vec<(Span, Option<String>)>,
+    texts: HashMap<VarId, Option<String>>,
     /// For variables that start empty and without a type (see `shape.rs`): the types found so far, by where
     /// the `{}` or `[]` is, the variables of this function, everything learned, and whether this check
     /// learned something new.
@@ -187,7 +190,7 @@ pub fn check(src: &str, p: Program) -> (Hir, Vec<Diag>) {
         q.structs.extend(scans.iter().cloned());
         let mut c = Checker {
             src, types: Types::default(), struct_ids: HashMap::new(), sigs: vec![], fn_ids: HashMap::new(), consts: HashMap::new(), errs: vec![],
-            vars: vec![], scopes: vec![], flows: vec![], looping: vec![], loops: 0, ret: VOID, cur: 0, calls: vec![], effects: vec![],
+            vars: vec![], scopes: vec![], flows: vec![], looping: vec![], loops: 0, ret: VOID, cur: 0, calls: vec![], effects: vec![], outs: vec![], texts: HashMap::new(),
             written: HashMap::new(), loose: HashMap::new(), shapes, scans, new: false, cut: 0,
         };
         for (i, (at, name, s)) in c.shapes.iter().enumerate().filter(|s| s.1 .2.known()) {
@@ -348,6 +351,13 @@ impl<'a> Checker<'a> {
             h.fns.push(HFn { name: format!("test {}", t.name), vars: std::mem::take(&mut self.vars), params: vec![], ret: VOID, body, reads: vec![], writes: vec![], span: t.span, whole: t.span, test: Some(t.name.clone()), defaults: vec![] });
         }
         let reads = self.check_effects(&p);
+        if let (true, Some(m)) = (p.script, h.main) {
+            for (s, t) in &self.outs {
+                if let Some(t) = t {
+                    h.fns[m as usize].writes.push(HExpr { k: HK::Str(t.clone()), ty: STR, span: *s });
+                }
+            }
+        }
         h.types = std::mem::take(&mut self.types);
         h.decls = p.decls.clone();
         h.reads = reads;
@@ -363,6 +373,7 @@ impl<'a> Checker<'a> {
         self.scopes = vec![vec![]];
         self.flows.clear();
         self.loose.clear();
+        self.texts.clear();
         self.looping.clear();
         self.loops = 0;
     }
@@ -420,7 +431,10 @@ impl<'a> Checker<'a> {
                     };
                     let text = if paths.is_empty() { "\"*\"".to_string() } else { paths.join(", ") };
                     if p.script {
-                        out.push(Diag::new("E040", s, "a program without `main` can only write to paths that are written out in it").note(None, "put the statements in `fn main() writes \"out/*\" { .. }` to say where it may write"));
+                        // It may write to the paths that stand in it; `"out/{name}.csv"` allows `out/*.csv`.
+                        for (s, _) in self.outs.iter().filter(|o| o.1.is_none()) {
+                            out.push(Diag::new("E040", *s, "a program without `main` must show where it writes: this path's beginning isn't written out in it").note(None, "write `\"out/{name}.csv\"` or `\"./{name}.csv\"`, or put the statements in `fn main() writes \"out/*\" { .. }`"));
+                        }
                         continue;
                     }
                     let at = Span { lo: m.sig_end, hi: m.sig_end };
@@ -480,6 +494,40 @@ impl<'a> Checker<'a> {
     fn temp(&mut self, ty: Ty, span: Span) -> VarId {
         self.vars.push(Var { name: "(temporary)".into(), ty, mutable: true, span, depth: self.flows.len() });
         self.vars.len() as VarId - 1
+    }
+    /// A text with `\0` for what isn't known before the program runs.
+    fn target(&self, h: &HExpr) -> Option<String> {
+        let s = match &h.k {
+            HK::Str(s) => s.clone(),
+            HK::Var(v) => return self.texts.get(v).cloned().unwrap_or(Some("\0".into())),
+            HK::Bin(BinOp::Add, a, b) => self.target(a)? + &self.target(b)?,
+            HK::Interp(v) => {
+                let mut s = String::new();
+                for p in v {
+                    match p {
+                        Piece::Text(t) => s += t,
+                        Piece::Val(h, None) if h.ty == STR => s += &self.target(h)?,
+                        Piece::Val(..) => s.push('\0'),
+                    }
+                }
+                s
+            }
+            _ => "\0".into(),
+        };
+        // Signs that mean something in a pattern would allow more than was written.
+        (!s.contains('\0') || !s.contains(['*', '?', '[', '{'])).then_some(s)
+    }
+    fn blank(&self, t: Ty, span: Span) -> HExpr {
+        let k = match self.types.get(t) {
+            T::Int => HK::Int(0),
+            T::Float => HK::Float(0.0),
+            T::Bool => HK::Bool(false),
+            T::Array(_) => HK::Array(vec![]),
+            T::Map(..) => HK::Map(vec![]),
+            T::Struct(s) => HK::Struct(self.types.structs[s as usize].fields.iter().map(|f| f.default.clone().unwrap_or_else(|| self.blank(f.ty, span))).collect()),
+            _ => HK::Str(String::new()),
+        };
+        HExpr { k, ty: t, span }
     }
     /// An expression that will be written twice: kept in a variable unless that changes nothing.
     fn twice(&mut self, h: HExpr, s: &mut Vec<HS>) -> HExpr {
@@ -997,6 +1045,10 @@ impl<'a> Checker<'a> {
                     return Err(Diag::new("E022", e.span, "this has no value"));
                 }
                 let v = self.declare(name, h.ty, *mutable);
+                if h.ty == STR && !*mutable {
+                    let p = self.target(&h);
+                    self.texts.insert(v, p);
+                }
                 put!(SK::Let(v, h));
             }
             StmtKind::Assign(l, op, r) => {
@@ -1855,6 +1907,8 @@ impl<'a> Checker<'a> {
                 let t = self.types.array(x.ty);
                 mk(HK::Fill(Box::new(x), Box::new(n)), t)
             }
+            // `{}` for a record: its defaults, and zero or empty where there is none.
+            ExprKind::Map(v) if v.is_empty() && matches!(want.map(|t| self.types.get(t)), Some(T::Struct(_))) => Ok(self.blank(want.unwrap(), sp)),
             ExprKind::Map(v) if !v.is_empty() && matches!(want.map(|t| self.types.get(t)), Some(T::Struct(_))) && v.iter().all(|x| field_name(&x.0).is_some()) => {
                 // Where a struct is wanted, `{a: 1}` is one.
                 let s = Name { s: self.types.name(want.unwrap()), span: Span { lo: sp.lo, hi: sp.lo + 1 } };
@@ -2377,6 +2431,8 @@ impl<'a> Checker<'a> {
             }
             "write" | "append" => {
                 let v = self.args(n, a, &[STR, STR], sp)?;
+                let to = self.target(&v[0]).filter(|p| !p.is_empty() && !p.starts_with('\0')).map(|p| p.replace('\0', "*"));
+                self.outs.push((sp, to));
                 self.effects.push((self.cur, 'w', sp, Some(self.text(a[0].e.span).to_string()), inflow));
                 mk(if n == "write" { Bi::Write } else { Bi::Append }, v, VOID)
             }

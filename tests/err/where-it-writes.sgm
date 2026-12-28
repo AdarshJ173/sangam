@@ -1,0 +1,4 @@
+//! E040 3
+for p in files("*.sgm") {
+    write(p + ".bak", "x")
+}

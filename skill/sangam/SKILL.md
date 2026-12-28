@@ -283,7 +283,7 @@ use `for`. Every `flow` above works with `for` too.
   `[r.x for r in json(path, R)]` makes an array. A path may hold `*`, `**`,
   `?`, `[a-z]` and `{c,h}`; it may end in `.gz`; `-` is standard input.
 - `json` reads objects one after another, or an array of them, indented or not. A field may be a struct, an
-  array or a map. A key that may be absent or null needs a default, and takes it. `from_json(text, T)` reads a string.
+  array or a map. A key that may be absent or null needs a default, and takes it: `user: {name, city = "?"} = {}` for a record, whose own fields may have defaults too. `from_json(text, T)` reads a string.
 - A field has the key's or column's exact name, capitals too, with `_` for spaces and signs:
   `dev-dependencies` is `dev_dependencies`, `userId` is `userId`, `order id` is `order_id`.
 - When no record has a field that has a default, a note on standard error says so: check its spelling.
@@ -291,7 +291,7 @@ use `for`. Every `flow` above works with `for` too.
 - `json(path, {a, b}, skip: true)` and `csv` with the same pass over records that don't fit.
 - Only a program that takes arguments needs `main`, which names what it touches: `reads log`, `reads "a.txt", "b.txt"`,
   `writes out`. Its parameters are `int`, `float`, `bool` or `str`. Without `main` a program may read anything, and write
-  to paths that are written out in it.
+  where its text says: `write("out/{region}.csv", text)` allows any `out/*.csv`.
 - Functions: `print eprint len abs min max sqrt floor ceil round exp ln log2 log10 sin cos tan atan2 pow
   hash to_json fail`. `print(a, b)` puts a space between values.
 - `struct P { x: int, y: float = 0.0 }`, made with `P { x: 1 }`. Assigning or passing copies. A

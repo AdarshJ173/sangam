@@ -511,7 +511,7 @@ impl<'a> Parser<'a> {
                     let null = *q == b'n' && same(q, NULL.as_ptr(), 4);
                     if null {
                         if schema.required >> field & 1 != 0 {
-                            return bad(q, format!("`{}` is null, and `{}.{}` has no default", f.name, schema.name, f.name));
+                            return bad(q, format!("`{}` is null, and `{}.{}` has no default; {}", f.name, schema.name, f.name, give(f)));
                         }
                         q = q.add(4);
                     } else {
@@ -553,7 +553,7 @@ impl<'a> Parser<'a> {
         }
         if schema.required & !seen != 0 {
             let f = &schema.fields[(schema.required & !seen).trailing_zeros() as usize];
-            return bad(p, format!("this record has no `{}`, and `{}.{}` has no default", f.name, schema.name, f.name));
+            return bad(p, format!("this record has no `{}`, and `{}.{}` has no default; {}", f.name, schema.name, f.name, give(f)));
         }
         if id == 0 {
             self.seen = seen;
@@ -613,4 +613,17 @@ impl Arena {
         let p = b.as_mut_ptr() as *mut u8;
         Arena { ptr: p, base: p, end: unsafe { p.add(b.len() * 8) }, grow: Default::default(), guard: p }
     }
+}
+
+/// How a field gets a default.
+fn give(f: &Field) -> String {
+    let d = match f.kind {
+        Kind::Int => "0",
+        Kind::Float => "0.0",
+        Kind::Bool => "false",
+        Kind::Str => "\"\"",
+        Kind::Arr(..) => return "write `= []` after its type".into(),
+        _ => return "write `= {}` after its type".into(),
+    };
+    format!("write `{} = {}` if it may be absent", f.name, d)
 }
