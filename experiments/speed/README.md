@@ -51,5 +51,5 @@ by text that could belong to it (`{a:float}e{b}`) was read past its end; the tex
 rows of backslashes, and damaged lines. All agree with the byte-by-byte reader and, where every line is
 sound, with Python. With one planted mistake in the handling of backslashes, 4 of 200 files differ.
 
-`tests/fuzz_regex.py`: random patterns against Python's `re`: 30,000 searches, of
-which 3 differ, all from `\B` matching between the bytes of one character, as it did before.
+`tests/fuzz_regex.py`: random patterns against Python's `re`. In 60,000 searches 3 differed, all because `\B`
+matched between the two bytes of an `é`; since that is fixed, none does.

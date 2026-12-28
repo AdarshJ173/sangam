@@ -1,0 +1,7 @@
+// Nothing matches between the bytes of one character.
+fn main() {
+    assert !"cé_".matches(r"\B")
+    assert "éé".find_all(r"\B") == ["", "", ""]
+    assert "é".find_all("x*") == ["", ""]
+    assert "aéb".replace_all("", "-") == "-a-é-b-" 
+}
