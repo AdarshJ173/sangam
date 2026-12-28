@@ -1,6 +1,6 @@
 # The paper
 
-[sangam.pdf](sangam.pdf) is the current draft, in the IEEE conference format. It hasn't been submitted anywhere.
+[sangam.pdf](sangam.pdf) is the current draft, in the IEEE conference format. It is a work in progress that the author hasn't checked yet, and it hasn't been submitted anywhere.
 
 `make` rebuilds everything: `build.py` turns the raw results in this repository into every number, table and plot
 (`gen/`), then LaTeX sets the text. After new results land, `make` is the whole update, plus a look at the sentences

@@ -18,6 +18,9 @@
 \usepackage[hidelinks,bookmarksnumbered]{hyperref}
 \usepackage{bookmark}
 \urlstyle{same}
+\usepackage{eso-pic}
+% On every page until the author has read and released it; remove this block then.
+\AddToShipoutPictureBG{\AtPageUpperLeft{\put(0,-30){\makebox[\paperwidth]{\ifnum\value{page}=1 \colorbox{yellow!35}{\strut\sffamily\small\textbf{DRAFT} of \today{}: work in progress, not yet checked by the author, not submitted anywhere}\else\sffamily\scriptsize\color{soft}Draft of \today, not submitted anywhere\fi}}}}
 
 % One colour for each tool through the whole paper; chosen to stay apart for colour-blind readers.
 \definecolor{sangam}{HTML}{257DE0}
@@ -36,7 +39,6 @@
 \newcommand{\jobkey}[2]{\csname job#1@#2\endcsname}
 \makeatother
 \makeatletter\let\rawinput\@@input\makeatother
-\newif\ifrepeated \newif\ifmorebaselines
 
 \newcommand{\sys}{Sangam}
 \newcommand{\code}[1]{\texttt{#1}}
