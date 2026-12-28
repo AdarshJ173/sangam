@@ -78,6 +78,8 @@ pub enum ExprKind {
     If(Box<Expr>, Box<Expr>, Box<Expr>),
     /// `[e for x in xs if c]`, with one or two loop names.
     Comp(Box<Expr>, Vec<Name>, Box<Expr>, Option<Box<Expr>>),
+    /// `{k: v for x in xs if c}`
+    MapComp(Box<(Expr, Expr)>, Vec<Name>, Box<Expr>, Option<Box<Expr>>),
 }
 #[derive(Clone, Debug)]
 pub struct Expr {

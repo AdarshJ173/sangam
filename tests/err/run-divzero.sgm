@@ -3,5 +3,5 @@
 fn main() {
     var z = 0
     z += 0
-    print("{1 / z}")
+    print("{int(1 / z)}")
 }

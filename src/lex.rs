@@ -110,6 +110,8 @@ pub fn lex_all(src: &str, base: usize, end: usize, errs: &mut Vec<Diag>) -> Resu
                     out.push(Token { tok: Tok::Int(v), span: sp });
                 }
             }
+            // `f"..{x}.."` is how Python writes what every string does here.
+            b'f' if b.get(i + 1) == Some(&b'"') => i += 1,
             b'r' if src[i + 1..end].trim_start_matches('#').starts_with('"') && b.get(i + 1).is_some_and(|c| matches!(c, b'#' | b'"')) => {
                 // `r"..."` and `r#"..."#`: no escapes, no `{values}`, and new lines are allowed.
                 let n = src[i + 1..end].bytes().take_while(|c| *c == b'#').count();

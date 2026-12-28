@@ -3,7 +3,7 @@ fn main(path: str, top: int = 3) reads path {
     var by = {}
     var all = 0.0
     flow o in csv(path, {customer, region, qty: int, price: float}) {
-        let amount = float(o.qty) * o.price
+        let amount = o.qty * o.price
         by["{o.region}/{o.customer}"].orders += 1
         by["{o.region}/{o.customer}"].revenue += amount
         all += amount

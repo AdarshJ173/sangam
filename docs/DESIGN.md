@@ -59,10 +59,16 @@ Small enough to learn from one page, because no model has been trained on it.
 - **Everything is a value.** `var b = a` never aliases `a`. Function arguments can't be modified unless
   the parameter says `mut`.
 - `let` can't change, `var` can.
-- Out-of-range indexes, overflow, division by zero, a missing JSON field: all stop the program with a
+- Out-of-range indexes, overflow, an int division by zero, a missing JSON field: all stop the program with a
   position and the values involved. There is no undefined behaviour and no null.
 - **Declared access.** `fn main(log: str) reads log writes "out.csv"`. Anything else is refused at run
   time, and `sangam plan` prints the list before you run. The language has no network or process calls.
+- **What an agent writes should run.** Every rejected program costs a turn, seconds where running takes
+  milliseconds. So a type is only needed where it can't be found from use, and a Python habit with one clear
+  meaning is accepted. On 2026-12-28 we wrote 25 small programs with Python habits: 21 were rejected, and one
+  gave a wrong answer in silence, because `errors / total` dropped the fraction. So `/` now gives a float, except
+  where only an int makes sense (`xs[n / 2]`), and an int becomes a float beside one. The cost: ints above 2^53
+  lose digits there, as in Python and JavaScript.
 - Errors are JSON on request, with the exact edit that fixes them; `sangam fix` applies it.
 
 ## Implementation choices

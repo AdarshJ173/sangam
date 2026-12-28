@@ -43,7 +43,7 @@ test "an array bigger than one piece of work" {
         s += "\{\"a\": {i}, \"tags\": [\"],[\", \"\\\"\"]\}"
     }
     write("/tmp/sangam-j3.json", s + "]")
-    assert both("/tmp/sangam-j3.json") == 300_000 * 299_999 / 2 * 3 + 600_000
+    assert both("/tmp/sangam-j3.json") == int(300_000 * 299_999 / 2) * 3 + 600_000
 }
 test "text to values" {
     let line = "2026-12-01 INFO \{\"a\":1,\"tags\":[\"é\\n\"]\}"

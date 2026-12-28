@@ -13,7 +13,7 @@ test "branches, inner loops and early exits" {
         var n = 0
         while x > 0 {
             if x % 7 == 6 { break }
-            x /= 2
+            x = int(x / 2)
             if x % 5 == 0 { continue }
             n += x
         }
@@ -25,7 +25,7 @@ test "branches, inner loops and early exits" {
         var n = 0
         while x > 0 {
             if x % 7 == 6 { break }
-            x /= 2
+            x = int(x / 2)
             if x % 5 == 0 { continue }
             n += x
         }
@@ -39,7 +39,7 @@ test "rows and columns" {
     let g = [i * i % 10 for i in 0..w * 29]
     var out = [0; w * 29]
     flow p in 0..w * 29 {
-        let y = p / w
+        let y = int(p / w)
         let x = p % w
         var s = g[y * w + x]
         if x > 0 { s += g[y * w + x - 1] }

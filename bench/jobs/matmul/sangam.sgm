@@ -3,7 +3,7 @@ fn main(n: int) {
     let b = [float(i * 5 % 11) - 2.5 for i in 0..n * n]
     var c = [0.0; n * n]
     flow p in 0..n * n {
-        let i = p / n * n
+        let i = int(p / n) * n
         let j = p % n
         var s = 0.0
         for k in 0..n { s += a[i + k] * b[k * n + j] }

@@ -13,6 +13,10 @@ pub struct Parser<'a> {
     /// In a loop or `if` header, `Name {` starts the block and not a struct value.
     no_struct: bool,
     nest: u32,
+    /// In a comprehension, `if` after what it goes over starts its condition.
+    no_if: bool,
+    /// The name of a `lambda` in a sort key, and whether it stands for a map's (key, value).
+    lambda: Option<(String, bool)>,
     /// Structs written in place, as in `{str: {n: int, worst: float}}`.
     anon: Vec<Struct>,
 }
@@ -27,7 +31,7 @@ pub fn parse(src: &str) -> (Program, Vec<Diag>) {
             return (Program::default(), errs);
         }
     };
-    let mut p = Parser { src, t, p: 0, errs, no_struct: false, nest: 0, anon: vec![] };
+    let mut p = Parser { src, t, p: 0, errs, no_struct: false, nest: 0, no_if: false, lambda: None, anon: vec![] };
     let mut prog = p.program();
     prog.structs.append(&mut p.anon);
     (prog, p.errs)
@@ -361,8 +365,18 @@ impl<'a> Parser<'a> {
 
     fn block(&mut self, what: &str) -> R<Block> {
         let s = self.span();
-        if self.at(":") {
-            return Err(Diag::new("E010", s, format!("{} goes in braces, not after `:`", what)).fix("use `{`", s, " {"));
+        if self.eat(":") {
+            if matches!(self.cur(), Tok::Newline) {
+                return Err(Diag::new("E010", s, format!("{} goes in braces, not after `:`", what)).fix("open it with `{`, and close it with `}` after its last line", s, " {"));
+            }
+            // `if n > 5: print(n)` on one line.
+            let old = std::mem::replace(&mut self.no_struct, false);
+            let mut stmts = vec![self.stmt()?];
+            while self.eat(";") {
+                stmts.push(self.stmt()?);
+            }
+            self.no_struct = old;
+            return Ok(Block { stmts, span: s.to(self.prev()) });
         }
         self.expect("{", &format!("to start {}", what))?;
         let old = std::mem::replace(&mut self.no_struct, false);
@@ -500,10 +514,11 @@ impl<'a> Parser<'a> {
                 return Ok(mk(StmtKind::Assign(e, op, r), self.prev()));
             }
         }
-        if let (ExprKind::Name(n), true) = (&e.k, self.at("+") && self.at_n(1, "+")) {
-            let _ = n;
-            let sp = self.span().to(self.t[self.p + 1].span);
-            return Err(Diag::new("E011", sp, "there is no `++`").fix("use `+= 1`", sp, " += 1"));
+        if self.at("+") && self.at_n(1, "+") {
+            self.bump();
+            self.bump();
+            let one = Expr { k: ExprKind::Int(1), span: self.prev() };
+            return Ok(mk(StmtKind::Assign(e, AssignOp::Add, one), self.prev()));
         }
         Ok(mk(StmtKind::Expr(e), self.prev()))
     }
@@ -520,8 +535,6 @@ impl<'a> Parser<'a> {
             return Ok(Stmt { k: StmtKind::If(c, t, None), span: s.to(self.prev()) });
         }
         if self.at("elif") {
-            let sp = self.span();
-            self.errs.push(Diag::new("E011", sp, "write `else if`").fix("use `else if`", sp, "else if"));
             self.t[self.p].tok = Tok::Ident("if".into());
         } else {
             self.bump();
@@ -542,7 +555,18 @@ impl<'a> Parser<'a> {
             self.nest = 0;
             return Err(Diag::new("E010", self.span(), "this expression is nested too deeply"));
         }
-        let e = self.range();
+        let no_if = std::mem::take(&mut self.no_if);
+        let mut e = self.range();
+        if let (false, true, Ok(a)) = (no_if, self.at("if"), &e) {
+            // `a if c else b`
+            let a = a.clone();
+            self.bump();
+            let c = self.bin(0)?;
+            self.expect("else", "after the condition: `a if c else b`, or `if c { a } else { b }`")?;
+            let b = self.expr()?;
+            let sp = a.span.to(b.span);
+            e = Ok(Expr { k: ExprKind::If(Box::new(c), Box::new(a), Box::new(b)), span: sp });
+        }
         self.nest = self.nest.saturating_sub(1);
         e
     }
@@ -595,7 +619,20 @@ impl<'a> Parser<'a> {
     }
     fn bin(&mut self, min: u8) -> R<Expr> {
         let mut a = self.unary()?;
-        while let Some((op, pr)) = self.binop() {
+        loop {
+            if min < 3 && self.at("not") && self.at_n(1, "in") {
+                self.bump();
+                self.bump();
+                let b = self.bin(3)?;
+                let sp = a.span.to(b.span);
+                a = Expr { k: ExprKind::Not(Box::new(Expr { k: ExprKind::Bin(BinOp::In, Box::new(a), Box::new(b)), span: sp })), span: sp };
+                continue;
+            }
+            if self.at("+") && self.at_n(1, "+") {
+                // `n++`, a statement.
+                break;
+            }
+            let Some((op, pr)) = self.binop() else { break };
             if pr <= min {
                 break;
             }
@@ -643,6 +680,25 @@ impl<'a> Parser<'a> {
         }
         self.postfix()
     }
+    /// Is there a comma between the parentheses that start here?
+    fn tuple_ahead(&self) -> bool {
+        let mut d = 0;
+        for t in &self.t[self.p..] {
+            match &t.tok {
+                Tok::P("(" | "[" | "{") => d += 1,
+                Tok::P(")" | "]" | "}") => {
+                    d -= 1;
+                    if d == 0 {
+                        return false;
+                    }
+                }
+                Tok::P(",") if d == 1 => return true,
+                Tok::Eof => return false,
+                _ => {}
+            }
+        }
+        false
+    }
     fn args(&mut self, reads: bool) -> R<Vec<Arg>> {
         let old = std::mem::replace(&mut self.no_struct, false);
         let mut v = vec![];
@@ -651,9 +707,40 @@ impl<'a> Parser<'a> {
             if self.eat(")") {
                 break;
             }
-            let name = if matches!(self.cur(), Tok::Ident(_)) && self.at_n(1, ":") {
-                let n = self.name("an argument")?;
+            let name = if matches!(self.cur(), Tok::Ident(_)) && (self.at_n(1, ":") || self.at_n(1, "=")) {
+                let mut n = self.name("an argument")?;
                 self.bump();
+                if n.s == "key" {
+                    n.s = "by".into();
+                }
+                if n.s == "by" && self.eat("lambda") {
+                    // `key=lambda r: (-r.n, r.name)` is `by: -it.n, it.name`.
+                    let x = self.name("the lambda's argument")?.s;
+                    self.expect(":", "after the lambda's argument")?;
+                    let pair = v.first().is_some_and(|a: &Arg| matches!(&a.e.k, ExprKind::Method(_, m, _) if m.s == "items"));
+                    let old = self.lambda.replace((x, pair));
+                    let tuple = self.at("(") && self.tuple_ahead();
+                    if tuple {
+                        self.bump();
+                    }
+                    loop {
+                        let e = self.expr()?;
+                        v.push(Arg { name: Some(n.clone()), mutable: None, e });
+                        if !tuple || !self.eat(",") {
+                            break;
+                        }
+                    }
+                    if tuple {
+                        self.expect(")", "after the sort keys")?;
+                    }
+                    self.lambda = old;
+                    self.nl();
+                    if !self.eat(",") {
+                        self.expect(")", "or `,` after an argument")?;
+                        break;
+                    }
+                    continue;
+                }
                 Some(n)
             } else {
                 None
@@ -676,25 +763,51 @@ impl<'a> Parser<'a> {
         self.no_struct = old;
         Ok(v)
     }
+    fn prev_is(&self, s: &str) -> bool {
+        matches!(&self.t[self.p - 1].tok, Tok::P(p) if *p == s)
+    }
     fn postfix(&mut self) -> R<Expr> {
         let mut e = self.atom()?;
+        if let (ExprKind::Name(n), Some((x, pair))) = (&e.k, &self.lambda) {
+            if n == x {
+                // What a sort key calls `it`, or `key` and `it` for a map.
+                let mut to = "it";
+                if *pair && self.at("[") && self.at_n(2, "]") {
+                    if let Tok::Int(i @ (0 | 1)) = self.t[self.p + 1].tok {
+                        to = if i == 0 { "key" } else { "it" };
+                        (0..3).for_each(|_| self.bump());
+                    }
+                }
+                e.k = ExprKind::Name(to.into());
+            }
+        }
         loop {
             let s = e.span;
             if self.at("(") {
                 self.bump();
                 let reads = matches!(&e.k, ExprKind::Name(n) if matches!(n.as_str(), "json" | "csv" | "from_json"));
                 let a = self.args(reads)?;
-                e = Expr { k: ExprKind::Call(Box::new(e), a), span: s.to(self.prev()) };
+                let sp = s.to(self.prev());
+                e = match &e.k {
+                    ExprKind::Name(n) if a.is_empty() && matches!(n.as_str(), "set" | "dict") => Expr { k: ExprKind::Map(vec![]), span: sp },
+                    ExprKind::Name(n) if a.is_empty() && n == "list" => Expr { k: ExprKind::Array(vec![]), span: sp },
+                    _ => Expr { k: ExprKind::Call(Box::new(e), a), span: sp },
+                };
             } else if self.at("[") {
                 self.bump();
                 let old = std::mem::replace(&mut self.no_struct, false);
-                if self.eat("..") {
+                // `xs[a:b]` as in Python is `xs[a..b]`.
+                if self.eat("..") || self.eat(":") {
                     let b = self.expr()?;
                     self.expect("]", "after an index")?;
                     e = Expr { k: ExprKind::Slice(Box::new(e), None, Some(Box::new(b))), span: s.to(self.prev()) };
                 } else {
                     let i = self.expr()?;
-                    if self.eat("..") {
+                    if self.eat(":") && !self.at("]") {
+                        let b = self.expr()?;
+                        self.expect("]", "after an index")?;
+                        e = Expr { k: ExprKind::Slice(Box::new(e), Some(Box::new(i)), Some(Box::new(b))), span: s.to(self.prev()) };
+                    } else if self.eat("..") || self.prev_is(":") {
                         self.expect("]", "after an index")?;
                         e = Expr { k: ExprKind::Slice(Box::new(e), Some(Box::new(i)), None), span: s.to(self.prev()) };
                     } else {
@@ -762,7 +875,7 @@ impl<'a> Parser<'a> {
                                 None => (h.hi as usize, None),
                             };
                             let sub = lex(self.src, h.lo as usize, end)?;
-                            let mut sp = Parser { src: self.src, t: sub, p: 0, errs: vec![], no_struct: false, nest: self.nest, anon: vec![] };
+                            let mut sp = Parser { src: self.src, t: sub, p: 0, errs: vec![], no_struct: false, nest: self.nest, no_if: false, lambda: self.lambda.clone(), anon: vec![] };
                             let e = if matches!(sp.cur(), Tok::Newline | Tok::Eof) { Err(Diag::new("E010", h, "empty `{}` in a string").fix("write plain braces", Span { lo: h.lo - 1, hi: h.hi + 1 }, "{{}}")) } else { sp.expr() };
                             self.anon.append(&mut sp.anon);
                             match e {
@@ -813,6 +926,10 @@ impl<'a> Parser<'a> {
                     self.nl();
                     v.push((k, self.expr()?));
                     self.nl();
+                    if v.len() == 1 && self.eat("for") {
+                        let (names, it, c) = self.comp_tail("}")?;
+                        return Ok(Expr { k: ExprKind::MapComp(Box::new(v.remove(0)), names, it, c), span: s.to(self.prev()) });
+                    }
                     if !self.eat(",") {
                         self.expect("}", "or `,` in a map")?;
                         break;
@@ -844,9 +961,7 @@ impl<'a> Parser<'a> {
                     }
                     "True" | "False" => {
                         self.bump();
-                        let l = i.to_lowercase();
-                        self.errs.push(Diag::new("E011", s, format!("write `{}`", l)).fix(format!("use `{}`", l), s, l.clone()));
-                        return Ok(Expr { k: ExprKind::Bool(l == "true"), span: s });
+                        return Ok(Expr { k: ExprKind::Bool(i == "True"), span: s });
                     }
                     "None" | "null" | "nil" => return Err(Diag::new("E011", s, "there is no null; give the value a default instead")),
                     "if" => {
@@ -897,6 +1012,22 @@ impl<'a> Parser<'a> {
         self.expect("}", "after the value")?;
         Ok(e)
     }
+    /// The rest of a comprehension after its `for`.
+    #[allow(clippy::type_complexity)]
+    fn comp_tail(&mut self, close: &'static str) -> R<(Vec<Name>, Box<Expr>, Option<Box<Expr>>)> {
+        let mut names = vec![self.name("the loop variable")?];
+        while self.eat(",") {
+            names.push(self.name("the loop variable")?);
+        }
+        self.expect("in", "after the loop variable")?;
+        self.no_if = true;
+        let it = self.expr()?;
+        self.nl();
+        let c = if self.eat("if") { Some(Box::new(self.expr()?)) } else { None };
+        self.nl();
+        self.expect(close, "after the comprehension")?;
+        Ok((names, Box::new(it), c))
+    }
     fn array(&mut self, s: Span) -> R<Expr> {
         self.nl();
         if self.eat("]") {
@@ -912,17 +1043,8 @@ impl<'a> Parser<'a> {
             return Ok(Expr { k: ExprKind::Fill(Box::new(first), Box::new(n)), span: s.to(self.prev()) });
         }
         if self.eat("for") {
-            let mut names = vec![self.name("the loop variable")?];
-            while self.eat(",") {
-                names.push(self.name("the loop variable")?);
-            }
-            self.expect("in", "after the loop variable")?;
-            let it = self.expr()?;
-            self.nl();
-            let c = if self.eat("if") { Some(Box::new(self.expr()?)) } else { None };
-            self.nl();
-            self.expect("]", "after the comprehension")?;
-            return Ok(Expr { k: ExprKind::Comp(Box::new(first), names, Box::new(it), c), span: s.to(self.prev()) });
+            let (names, it, c) = self.comp_tail("]")?;
+            return Ok(Expr { k: ExprKind::Comp(Box::new(first), names, it, c), span: s.to(self.prev()) });
         }
         let mut v = vec![first];
         while self.eat(",") {

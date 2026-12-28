@@ -14,7 +14,7 @@ let v = from_json(r#"[{"a": 1}, {"a": 4}]"#, [{a: int}])
 assert half(v[1].a) == 2 and from_json("[1]", [int]) == [1]
 write("/tmp/sangam-s1.csv", "id,n\nx,3\n")
 for i, r in csv("/tmp/sangam-s1.csv", {id, n: int}) { assert r.id == "x" and r.n == 3 and i == 0 }
-fn half(x: int) -> int { return x / 2 }
+fn half(x: int) -> int { return int(x / 2) }
 test "nothing" { assert half(4) == 2 }
 write("/tmp/sangam-s2.json", "{{}}\n")
 for r in json("/tmp/sangam-s2.json", {a = 1, b = -2.5, c = true, d = "x", e}, skip: true) { assert false }

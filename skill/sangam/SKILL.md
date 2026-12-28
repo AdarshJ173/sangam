@@ -48,7 +48,7 @@ flow e in json("data/app.jsonl", {ts, level, service, user: {id: int}, ms: float
     }
 }
 for name, s in by.sorted() {                      // by key
-    print("{name}: {s.n} events, {100.0 * float(s.errors) / float(s.n):.1}% errors, median {s.ms.sorted()[s.ms.len() / 2]:.1} ms, worst {s.worst:.1}, {s.users.len()} users")
+    print("{name}: {s.n} events, {100 * s.errors / s.n:.1}% errors, median {s.ms.sorted()[s.ms.len() / 2]:.1} ms, worst {s.worst:.1}, {s.users.len()} users")
 }
 for c, n in causes.top(10) { print(n, c) }        // biggest first, ties by key
 for h, n in hours.sorted() { print(h, n) }
@@ -99,7 +99,7 @@ fn main(path: str, top: int = 3) reads path {
     var by = {}
     var all = 0.0
     flow o in csv(path, {customer, region, qty: int, price: float}) {
-        let amount = float(o.qty) * o.price
+        let amount = o.qty * o.price
         by["{o.region}/{o.customer}"].orders += 1
         by["{o.region}/{o.customer}"].revenue += amount
         all += amount
@@ -251,9 +251,13 @@ use `for`. Every `flow` above works with `for` too.
   and `var xs = []` get their type from what goes in: `by[k] += 1`, `by[k].n += 1`, `by[a][b] += x`,
   `by[k].push(x)`, `xs.push({name: k, n: 3})`. One statement a line, or `;` between them.
 - A record in a loop's `{name, n: int, ok = false, note = ""}`: a bare name is `str`, a default gives the type.
-- `int` and `float` never mix: `float(n) / 2.0`. `int / int` drops the fraction. `int(x)`, `float(x)` and
-  `str(x)` convert.
-- `&& || !` or `and or not`. Strings compare by bytes with `<` and `==`.
+- Numbers work as in Python: `7 / 2` is `3.5`, an `int` becomes a `float` beside one, and a `var total = 0` that
+  floats are added to is a float. `int(a / b)` drops the fraction, and so does `/` in an index or map key:
+  `xs[xs.len() / 2]`, `hist[ms / 50 * 50]` with an int `ms`. `int(x)`, `float(x)`, `str(x)` and `round(x, 2)` convert.
+- `&& || !` or `and or not`, `x in xs`, `x not in xs`. `if name { .. }` asks whether text, an array or a map isn't
+  empty. Strings compare by bytes with `<` and `==`.
+- Much of Python's spelling works too: `xs[:3]`, `a if c else b`, `{k: v for k, v in m}`, `sorted(xs, key=lambda r: -r.n)`,
+  `enumerate(xs)`, `len(xs)`, `f"{x}"`, `s.strip()`, `xs.append(x)`. Blocks still need braces.
 - Strings use double quotes. `"{expr}"` inserts a value, `"{x:.2}"` gives two decimals, `"{n:>6}"` and
   `"{s:<20}"` pad, `"\{"` is a plain brace.
   `r"C:\new"` and `r#"{"a": 1}"#` are raw: no escapes, no `{expr}`, any number of lines.

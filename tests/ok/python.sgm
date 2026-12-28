@@ -1,0 +1,50 @@
+// Forms that people and agents bring from Python and that mean the same here.
+test "numbers" {
+    var total = 0
+    for x in [1.5, 2] { total += x }
+    assert total == 3.5 and total / 2 == 1.75 and 1 / 4 == 0.25
+    let xs = [5, 3, 9]
+    assert xs[len(xs) / 2] == 3 and xs[(0 + len(xs)) / 2 + 1] == 9 and int(0.95 * len(xs)) == 2
+    assert max(xs) == 9 and min(1, 0.5) == 0.5 and sum(xs) == 17 and round(3.14159, 2) == 3.14
+    var hist = {}
+    for i in 0..40 { hist[i / 10 * 10] += 1 }
+    assert hist.len() == 4 and hist[30] == 10
+}
+test "slices, sorting, loops" {
+    let xs = [5, 3, 9]
+    let s = "2026-12-28"
+    assert xs[:2] == [5, 3] and xs[1:] == [3, 9] and s[5:7] == "12"
+    assert sorted(xs) == [3, 5, 9] and sorted(xs, reverse=True) == [9, 5, 3] and sorted(xs, key=lambda x: -x)[0] == 9
+    var by = {"a": 1, "b": 3, "c": 3}
+    var out = ""
+    for k, v in sorted(by.items(), key=lambda kv: (-kv[1], kv[0]))[:2] { out += "{k}{v} " }
+    for k in by { out += k }
+    for i, x in enumerate(xs) { out += "{i}{x}" }
+    for i in range(1, 3): out += "r{i}"
+    assert out == "b3 c3 abc051329r1r2"
+    var rows = []
+    for x in xs { rows.append({n: x, name: "n{x}"}) }
+    rows.sort(key=lambda r: (-r.n, r.name))
+    assert rows[0].name == "n9"
+}
+test "conditions" {
+    let xs = [1, 2, 3]
+    var n = 0
+    if xs { n++ }
+    if not "" and n { n++ }
+    let empty = ""
+    if empty: n++
+    elif n == 7: n = 100
+    else: n += 10
+    assert n == 12 and ("yes" if n > 3 else "no") == "yes" and 4 not in xs
+    assert [x for x in xs if x not in [2]] == [1, 3]
+    assert {x: x * x for x in xs if x > 1}[3] == 9
+    var seen = set()
+    seen.add("x")
+    assert "x" in seen and " x ".strip().startswith("x") and f"{n}" == "12"
+}
+test "a type found through max and get" {
+    var best = {}
+    for x in [1.5, 0.5] { best["a"] = max(best.get("a", 0.0), x) }
+    assert best["a"] == 1.5
+}
