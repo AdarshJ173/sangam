@@ -485,7 +485,15 @@ fn allocates(b: &[HS], fns: &[bool]) -> bool {
 pub fn program(h: &Hir, opt: &Options, src: &str) -> Unit {
     let mut u = Unit::default();
     u.traps.push(TrapInfo { span: Span::default(), kind: TrapKind::Rt });
-    let sizes: Vec<usize> = h.fns.iter().map(|f| if f.test.is_some() { 9999 } else { size_block(&f.body) + f.params.len() }).collect();
+    let sizes: Vec<usize> = h.fns.iter().enumerate().map(|(i, f)| {
+        if f.test.is_some() {
+            return 9999;
+        }
+        // Calls make a function large, but not those of itself: these are unrolled up to a limit.
+        let mut own = 0;
+        deep(&f.body, &mut |_| {}, &mut |e| own += matches!(&e.k, HK::Call(g, _) if *g as usize == i) as usize);
+        (size_block(&f.body) + f.params.len()).saturating_sub(own * 997)
+    }).collect();
     let mut allocs = vec![false; h.fns.len()];
     loop {
         let next: Vec<bool> = h.fns.iter().map(|f| allocates(&f.body, &allocs)).collect();
@@ -2091,8 +2099,8 @@ impl<'h> Lower<'h> {
         let nret = self.t().words(f.ret);
         // A small recursive function is unrolled into itself a little, which saves most of its calls.
         let again = self.frames.iter().filter(|x| x.fun == id as usize).count();
-        let recursive = again > 0 && (again > 2 || self.sizes[id as usize] > 25);
-        let out = if self.opt.inline && self.sizes[id as usize] <= 60 && self.frames.len() < 5 && !recursive && !has_heap_locals(self.h, f, self.allocs) {
+        let recursive = again > 0 && (again > 3 || self.sizes[id as usize] > 25);
+        let out = if self.opt.inline && self.sizes[id as usize] <= 60 && self.frames.len() < (if again > 0 { 6 } else { 5 }) && !recursive && !has_heap_locals(self.h, f, self.allocs) {
             let j = self.new_block();
             let ps: Vec<V> = rets.iter().map(|c| self.f.param(j, *c)).collect();
             let keep = self.env.len();
