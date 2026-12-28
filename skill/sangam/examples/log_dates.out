@@ -3,7 +3,10 @@
 2026-12-01 10.0.0.3: 19 requests in 2160 s
 2026-12-01 10.0.0.4: 4 requests in 1440 s
 2026-12-01 10.0.0.5: 7 requests in 2100 s
-  16  /login
-  13  /
-  11  /api/items
+  10  GET /login
+   9  GET /
+   6  GET /api/items
+   6  POST /login
+   5  POST /api/items
+   4  POST /
 exit 0
