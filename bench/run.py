@@ -166,6 +166,16 @@ def quiet(res):
     return used
 
 
+def evict(paths):
+    """Takes the input out of the page cache, and nothing else: not the tools themselves."""
+    for x in paths:
+        for f in [x] if os.path.isfile(x) else (os.path.join(d, f) for d, _, fs in os.walk(x) for f in fs):
+            if os.path.isfile(f) and not os.path.islink(f):
+                fd = os.open(f, os.O_RDONLY)
+                os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_DONTNEED)
+                os.close(fd)
+
+
 def bench(job, args, a, only):
     ts = tools(job, only)
     rows = {t.name: {"cold": [], "rebuild": [], "run": [], "again": [], "loop": [], "report": []} for t in ts}
@@ -235,6 +245,19 @@ def bench(job, args, a, only):
                     r, out = execute(t.run + given[t.name], a.limit, t.env)
                     rows[t.name]["again"].append(r)
                     note(t, "original", out)
+    for i in range(a.disk):
+        # The same run with the input on disk instead of in memory.
+        rnd.shuffle(order)
+        for t in order:
+            if not rows[t.name]["run"] or "failed" in rows[t.name]["run"][0]:
+                continue
+            if t.name == "sangam":
+                shutil.rmtree(t.cache, ignore_errors=True)
+            evict(given[t.name])
+            r, out = execute(t.run + given[t.name], a.limit, t.env)
+            rows[t.name].setdefault("disk", []).append(r)
+            if "failed" not in r:
+                note(t, "original", out)
     for kind in EDITS[job]:
         for i in range(a.edits):
             rnd.shuffle(order)
@@ -293,6 +316,7 @@ def main():
     p.add_argument("--reps", type=int, default=7)
     p.add_argument("--builds", type=int, default=3)
     p.add_argument("--edits", type=int, default=3)
+    p.add_argument("--disk", type=int, default=0, help="also this many runs with the input not in memory yet")
     p.add_argument("--limit", type=float, default=60, help="give up on a run after this many seconds")
     p.add_argument("--save", default="")
     a = p.parse_args()
