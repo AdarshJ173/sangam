@@ -1,0 +1,7 @@
+var last = {}
+flow v in json("data/crates.jsonl", {name, deps: [{name, package = "", kind = "", optional = false}]}) {
+    last[v.name] = [if d.package != "" { d.package } else { d.name } for d in v.deps if d.kind == "normal" and !d.optional]
+}
+var by = {}
+for name, deps in last { for d in deps { by[d].add(name) } }
+for c, users in by.sorted(by: -it.len(), key).first(10) { print(users.len(), c) }

@@ -1,0 +1,13 @@
+var runs = {}
+var loc = ""
+var n = 0
+var first = ""
+for r in csv("data/covid.csv", {location, date, new_deaths_smoothed = 0.0}) {
+    if r.location != loc { n = 0 }
+    loc = r.location
+    if r.new_deaths_smoothed <= 1.0 { n = 0; continue }
+    if n == 0 { first = r.date }
+    n += 1
+    if n > runs[loc].n { runs[loc] = {n: n, first: first, last: r.date} }
+}
+for l, r in runs.sorted(by: -it.n, key).first(10) { print(l, r.n, r.first, r.last) }

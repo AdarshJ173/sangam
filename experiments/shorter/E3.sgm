@@ -1,0 +1,6 @@
+var by = {}
+flow v in json("data/crates.jsonl", {rust_version = ""}) {
+    if v.rust_version != "" { by[v.rust_version.split(".").first(2).join(".")] += 1 }
+}
+print("with", by.values().sum())
+for v, n in by.top(10) { print(n, v) }

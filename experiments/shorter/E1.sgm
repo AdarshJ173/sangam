@@ -1,0 +1,8 @@
+var by = {}
+var yanked = 0
+flow v in json("data/crates.jsonl", {name, yanked = false}) {
+    by[v.name] += 1
+    if v.yanked { yanked += 1 }
+}
+print("versions {by.values().sum()}\ncrates {by.len()}\nyanked {yanked}")
+for c, n in by.top(10) { print(n, c) }

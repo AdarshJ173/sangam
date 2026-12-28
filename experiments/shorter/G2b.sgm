@@ -1,0 +1,8 @@
+var by = {}
+flow r in csv("data/covid.csv", {continent, date, new_cases = 0.0}) {
+    if r.continent != "" and r.date.starts_with("2021") { by[r.date.first(7)][r.continent] += r.new_cases }
+}
+for m, cs in by.sorted() {
+    let all = cs.values().sum()
+    print(m, ["{c}={100.0 * n / all:.1}" for c, n in cs.sorted()].join(" "))
+}

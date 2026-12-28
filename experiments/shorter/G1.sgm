@@ -1,0 +1,6 @@
+var best = {}
+for r in csv("data/covid.csv", {continent, location, total_deaths_per_million}) {
+    if r.continent == "" or r.total_deaths_per_million == "" { continue }
+    if !best.has(r.continent) or float(r.total_deaths_per_million) > float(best[r.continent].total_deaths_per_million) { best[r.continent] = r }
+}
+for c, r in best.sorted() { print(c, r.location, r.total_deaths_per_million) }

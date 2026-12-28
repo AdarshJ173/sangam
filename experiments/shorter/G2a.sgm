@@ -1,0 +1,5 @@
+var by = {}
+flow r in csv("data/covid.csv", {continent, date, new_cases = 0.0}) {
+    if r.continent != "" { by["{r.date.first(4)} {r.continent}"] += r.new_cases }
+}
+for k, n in by.sorted() { print("{k} {n:.0}") }

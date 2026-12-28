@@ -1,0 +1,7 @@
+var by = {}
+flow v in json("data/crates.jsonl", {name, deps: [{name, package = "", kind = ""}]}) {
+    for d in v.deps {
+        if d.kind == "normal" { by[if d.package != "" { d.package } else { d.name }].add(v.name) }
+    }
+}
+for c, users in by.sorted(by: -it.len(), key).first(10) { print(users.len(), c) }
