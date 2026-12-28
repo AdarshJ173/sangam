@@ -453,7 +453,7 @@ def plain(h):
 def structured(page, meta, address):
     person = {"@type": "Person", "@id": C["site"] + "#author", "name": C["author"], "url": C["author_page"]}
     site = {"@type": "WebSite", "@id": C["site"] + "#site", "url": C["site"], "name": "Sangam", "inLanguage": "en", "author": {"@id": person["@id"]}}
-    code_ = {"@type": "SoftwareSourceCode", "@id": C["site"] + "#sangam", "name": "Sangam", "alternateName": ["संगम", "సంగమం"], "description": C["description"], "url": C["site"], "programmingLanguage": "Rust", "runtimePlatform": "Linux on x86-64", "author": {"@id": person["@id"]}, "dateCreated": f.started, "dateModified": f.updated}
+    code_ = {"@type": "SoftwareSourceCode", "@id": C["site"] + "#sangam", "name": "Sangam", "alternateName": ["संगम", "సంగమం"], "description": C["description"], "url": C["site"], "license": C["repository"] + "/blob/main/LICENSE", "programmingLanguage": "Rust", "runtimePlatform": "Linux on x86-64", "author": {"@id": person["@id"]}, "dateCreated": f.started, "dateModified": f.updated}
     if C["repository_is_public"]:
         code_["codeRepository"] = C["repository"]
     graph = [person, site, code_]

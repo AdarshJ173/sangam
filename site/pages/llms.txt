@@ -4,6 +4,7 @@
 
 - A `flow` loop runs its body on all cores and may only merge into what is outside it (`+=`, `max=`, `push`, map entries). The compiler rejects anything else, so answers don't depend on the number of cores and results can be kept and used again.
 - It reads like Python; blocks are indented or in braces. `sangam look FILE` lists the fields of an unknown file.
+- Licence: MIT.
 - Nothing is loaded or built beforehand. A program compiles in about a millisecond, to machine code for Linux on x86-64. It runs nowhere else.
 - {{ f.race["crates"]["n"] }} questions of one kind about {{ mb(f.race["crates"]["bytes"]) }} of JSON took {{ sec(f.race["crates"]["tools"]["sangam"][-1]) }} in all, a new process for each ({{ runs_word(f.race["crates"]) }}, {{ day(f.race["crates"]["date"]) }}, 4 cores).
 - {{ compared() }} {{ crossing() }}
