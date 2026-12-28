@@ -63,3 +63,18 @@ Why 5%: agents' waits vary by more than that from one run to the next, so less c
 
 For every shell command in B: the tool time by kind (tests, builds, search, file reads, git, installs,
 Python scripts, waiting), how often a command is repeated exactly, and how often with no edit in between.
+
+## Changes
+
+- 2026-12-28, still before any script was read. The connector returns about 80,000 bytes per call, so the
+  whole of B (57 MB) can't be fetched. B becomes 30 random 80,000-byte pieces of it (`SAMPLE.txt`),
+  drawn so that each byte is equally likely. Two sources of **whole** runs with a clock are added, found
+  on GitHub:
+  - **C**, [li-boxuan/Terminal-bench-OpenHands-trajectories](https://github.com/li-boxuan/Terminal-bench-OpenHands-trajectories):
+    every saved run, OpenHands with Claude Sonnet 4 on Terminal-Bench, July 2025. No licence file, so it
+    is measured here and not copied.
+  - **D**, the real Claude Code sessions kept as test data in
+    [daaain/claude-code-log](https://github.com/daaain/claude-code-log) (MIT): one developer.
+
+  G1 has to hold in A and in B, as before. G2 is now taken over B's pieces, C and D separately, and has to
+  hold in **B or D** (real people's work); C, being a benchmark, can't pass it alone.

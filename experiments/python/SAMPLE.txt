@@ -1,0 +1,61 @@
+A v2.0 claudecode 11863
+A v2.0 claudecode 49654
+A v2.0 claudecode 53861
+A v2.0 claudecode 67836
+A v2.0 claudecode 80921
+A v2.0 claudecode 84989
+A v2.0 minisweagent 18225
+A v2.0 minisweagent 18985
+A v2.0 minisweagent 54492
+A v2.0 minisweagent 63281
+A v2.0 minisweagent 64098
+A v2.0 minisweagent 65622
+A v2.0 opencode 29378
+A v2.0 opencode 32573
+A v2.0 opencode 55613
+A v2.0 opencode 90063
+A v2.0 opencode 95554
+A v2.0 opencode 98500
+A v2.0 openhands 4083
+A v2.0 openhands 6099
+A v2.0 openhands 28392
+A v2.0 openhands 34971
+A v2.0 openhands 48593
+A v2.0 openhands 82080
+A v2.0 sweagent 3870
+A v2.0 sweagent 16701
+A v2.0 sweagent 16815
+A v2.0 sweagent 31538
+A v2.0 sweagent 71328
+A v2.0 sweagent 77635
+# B: 28 sessions, 57104737 bytes, 727 pieces
+B sessions/claude_code/09d9abe9-0a02-4bd1-8129-3b864695079d.jsonl 480000
+B sessions/claude_code/09d9abe9-0a02-4bd1-8129-3b864695079d.jsonl 640000
+B sessions/claude_code/09d9abe9-0a02-4bd1-8129-3b864695079d.jsonl 1440000
+B sessions/claude_code/0ca72c0c-ac42-400a-8ca6-cc31a787225f.jsonl 0
+B sessions/claude_code/17c2cf98-e64a-43c6-932e-fa7efcade358.jsonl 2400000
+B sessions/claude_code/39082932-131c-40a9-872d-1d3ac8ed1fd6.jsonl 160000
+B sessions/claude_code/39082932-131c-40a9-872d-1d3ac8ed1fd6.jsonl 3040000
+B sessions/claude_code/3be5ba0c-62b2-4645-8589-9216be0c10d8.jsonl 160000
+B sessions/claude_code/3be5ba0c-62b2-4645-8589-9216be0c10d8.jsonl 960000
+B sessions/claude_code/3be5ba0c-62b2-4645-8589-9216be0c10d8.jsonl 1040000
+B sessions/claude_code/3be5ba0c-62b2-4645-8589-9216be0c10d8.jsonl 1120000
+B sessions/claude_code/3be5ba0c-62b2-4645-8589-9216be0c10d8.jsonl 1920000
+B sessions/claude_code/3be5ba0c-62b2-4645-8589-9216be0c10d8.jsonl 2560000
+B sessions/claude_code/4222016d-1932-4abb-94b3-463203bd8876.jsonl 800000
+B sessions/claude_code/4222016d-1932-4abb-94b3-463203bd8876.jsonl 880000
+B sessions/claude_code/4222016d-1932-4abb-94b3-463203bd8876.jsonl 2800000
+B sessions/claude_code/47d9fc04-420c-47bb-8ac0-85780af22632.jsonl 640000
+B sessions/claude_code/47d9fc04-420c-47bb-8ac0-85780af22632.jsonl 1520000
+B sessions/claude_code/47d9fc04-420c-47bb-8ac0-85780af22632.jsonl 1840000
+B sessions/claude_code/47d9fc04-420c-47bb-8ac0-85780af22632.jsonl 2000000
+B sessions/claude_code/7563bddf-c1a0-4c3e-86ee-062bf288e6d3.jsonl 1280000
+B sessions/claude_code/c84c0ad3-c368-40df-87b1-5ef9effe237a.jsonl 80000
+B sessions/claude_code/c84c0ad3-c368-40df-87b1-5ef9effe237a.jsonl 1040000
+B sessions/claude_code/da5d32d6-547f-45ae-a5b5-4747ed06542f.jsonl 1920000
+B sessions/claude_code/da5d32d6-547f-45ae-a5b5-4747ed06542f.jsonl 2400000
+B sessions/claude_code/da5d32d6-547f-45ae-a5b5-4747ed06542f.jsonl 4080000
+B sessions/claude_code/da5d32d6-547f-45ae-a5b5-4747ed06542f.jsonl 6960000
+B sessions/claude_code/da5d32d6-547f-45ae-a5b5-4747ed06542f.jsonl 9280000
+B sessions/claude_code/da5d32d6-547f-45ae-a5b5-4747ed06542f.jsonl 10480000
+B sessions/claude_code/da5d32d6-547f-45ae-a5b5-4747ed06542f.jsonl 11440000
