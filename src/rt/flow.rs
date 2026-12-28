@@ -311,7 +311,7 @@ struct Run {
 
 /// Runs chunks `from..n` and combines their results in order, after those in `start` if there are
 /// any. The outside variables aren't touched yet. None after a trap.
-unsafe fn drive(ctx: &mut Ctx, id: usize, from: usize, n: usize, mut start: Option<*mut i64>, env: i64, acc: *mut i64, quick: bool, keep: bool, turn: usize, total: Option<u64>, arg: &(dyn Fn(&mut Ctx, usize, &mut Option<Box<Scanner>>) -> Result<(i64, i64), String> + Sync)) -> Option<Run> {
+unsafe fn drive(ctx: &mut Ctx, id: usize, from: usize, n: usize, mut start: Option<*mut i64>, env: i64, acc: *mut i64, quick: bool, keep: bool, turn: usize, may_group: bool, arg: &(dyn Fn(&mut Ctx, usize, &mut Option<Box<Scanner>>) -> Result<(i64, i64), String> + Sync)) -> Option<Run> {
     let sh = ctx.shared;
     let fl = &sh.flows[id];
     let ops = Ops { t: &sh.types };
@@ -328,8 +328,8 @@ unsafe fn drive(ctx: &mut Ctx, id: usize, from: usize, n: usize, mut start: Opti
     // have to be combined. Which chunk a map key first came up in is written down, and the keys end
     // up in the same order as if every chunk had its own. An overflow might depend on the order; the
     // additions are watched, and if they get near one everything runs again chunk by chunk.
-    let grouped = !alone && start.is_none() && fl.ventry == 0 && fl.group.is_some() && total.is_some() && n - from > 4;
-    let sums = std::sync::atomic::AtomicU64::new(0);
+    let grouped = !alone && start.is_none() && fl.ventry == 0 && fl.group && may_group && n - from > 4;
+    let sums = Mutex::new(0f64);
     let base = ctx.acc.ptr;
     // Offsets of the maps among the accumulators' words.
     let mut tops = vec![];
@@ -435,7 +435,7 @@ unsafe fn drive(ctx: &mut Ctx, id: usize, from: usize, n: usize, mut start: Opti
             }
             *slots[i - from].lock().unwrap() = sl;
         }
-        sums.fetch_or(c.sums as u64, Ordering::Relaxed);
+        *sums.lock().unwrap() += f64::from_bits(c.sums as u64);
     };
     if alone {
         work(ctx);
@@ -444,8 +444,7 @@ unsafe fn drive(ctx: &mut Ctx, id: usize, from: usize, n: usize, mut start: Opti
     }
     let mut slots = slots;
     if grouped {
-        let adds = (total.unwrap().max(1) as u128 * fl.group.unwrap().max(1) as u128).next_power_of_two().trailing_zeros();
-        let mut ok = stop.load(Ordering::Relaxed) == usize::MAX && 64 - (sums.load(Ordering::Relaxed) | 1 << 16).leading_zeros() + adds < 62;
+        let mut ok = stop.load(Ordering::Relaxed) == usize::MAX && sums.into_inner().unwrap() < (1u64 << 61) as f64;
         if ok {
             let tot = ctx.acc.alloc(words * 8) as *mut i64;
             let mut o = 0;
@@ -481,7 +480,7 @@ unsafe fn drive(ctx: &mut Ctx, id: usize, from: usize, n: usize, mut start: Opti
         if !ok {
             // Exactly as written, then; this also finds the first error if there is one.
             ctx.acc.ptr = base;
-            return drive(ctx, id, from, n, None, env, acc, quick, keep, turn, None, arg);
+            return drive(ctx, id, from, n, None, env, acc, quick, keep, turn, false, arg);
         }
     }
     let mut r = Run { skipped: vec![], tot: start.unwrap_or(std::ptr::null_mut()), packed: [None, None] };
@@ -571,7 +570,7 @@ pub unsafe extern "C" fn rt_flow_range(ctx: *mut Ctx, id: usize, lo: i64, hi: i6
         key = Some(k);
     }
     let t0 = on.then(std::time::Instant::now);
-    let r = drive(ctx, id, 0, chunks, None, env, acc, n <= 1, false, 0, None, &|_, i, _| {
+    let r = drive(ctx, id, 0, chunks, None, env, acc, n <= 1, false, 0, true, &|_, i, _| {
         let a = lo + (i as u64 * size) as i64;
         Ok((a, a.saturating_add(size as i64).min(hi)))
     });
@@ -870,8 +869,7 @@ unsafe fn flow_src(ctx: *mut Ctx, id: usize, p: *const u8, len: usize, env: i64,
     let begin: Vec<usize> = (0..files.len()).map(|f| parts.partition_point(|p| p.file < f)).collect();
     // Programs that run at the same time start at different places.
     let turn = if share.is_some() { std::process::id() as usize * 7 % (n - from).max(1) } else { 0 };
-    let total = parts.iter().map(|p| (p.hi - p.lo) as u64).sum();
-    let r = drive(ctx, id, from, n, start, env, acc, false, on, turn, Some(total), &|c, i, sc| {
+    let r = drive(ctx, id, from, n, start, env, acc, false, on, turn, true, &|c, i, sc| {
         let p = parts[i];
         let s = sc.get_or_insert_with(|| Box::new(Scanner::new(plan, words, fl.rec)));
         s.kept = None;
