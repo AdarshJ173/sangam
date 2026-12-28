@@ -190,19 +190,36 @@ def main(kind, d):
                     yield call(run, i, c.get("function_name"), a)
     elif kind == "mini":
         for f in sorted(glob.glob(d + "/**/trajectory.json", recursive=True)):
-            i = 0
-            for m in json.load(open(f, encoding="utf-8")).get("messages", []):
+            i, last, open_, run = 0, None, {}, "/".join(f.split("/")[-6:-1])
+            log = json.load(open(f, encoding="utf-8"))
+            for m in log.get("messages", []) if isinstance(log, dict) else []:
+                x = m.get("extra") or {}
+                t = x.get("timestamp")
+                if m.get("object") == "response":  # OpenAI's newer format
+                    m = {"role": "assistant", "content": "", "tool_calls": [
+                        {"id": a.get("tool_call_id") or a.get("call_id"), "function": {"name": "bash", "arguments": json.dumps(a)}}
+                        for a in x.get("actions") or []]}
+                elif m.get("type") == "function_call_output":
+                    m = {"role": "tool", "tool_call_id": m.get("call_id"), "extra": x}
+                if m.get("role") == "tool" and m.get("tool_call_id") in open_:
+                    k = open_.pop(m["tool_call_id"])
+                    k["t1"], k["out"] = t, str((m.get("extra") or {}).get("raw_output"))[:6000]
+                    yield k
+                if m.get("role") == "assistant" and t:
+                    yield {"model": run, "s": t - last if last else 0}
                 for c in m.get("tool_calls") or []:
                     try:
                         a = json.loads(c["function"]["arguments"])
                     except ValueError:
                         a = {}
-                    yield call("/".join(f.split("/")[-4:-1]), i, c["function"]["name"], a)
+                    open_[c.get("id")] = call(run, i, c["function"]["name"], a, t, None, t - last if t and last else None)
                     i += 1
                 if m.get("role") == "assistant" and not m.get("tool_calls") and isinstance(m.get("content"), str):
                     for b in re.findall(r"```(?:bash|sh|mswea_bash_command)\n(.*?)\n```", m["content"], re.S):
-                        yield call("/".join(f.split("/")[-4:-1]), i, "bash", {"command": b})
+                        yield call(run, i, "bash", {"command": b})
                         i += 1
+                last = t or last
+            yield from open_.values()
     elif kind == "anthropic":
         for f in sorted(glob.glob(d + "/**/trajectory.full.jsonl", recursive=True)):
             seen, i = set(), 0
