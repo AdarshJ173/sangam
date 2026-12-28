@@ -117,8 +117,6 @@ input[type=range]::-webkit-slider-thumb { appearance: none; width: 24px; height:
 input[type=range]::-moz-range-thumb { width: 14px; height: 14px; border-radius: 50%; background: var(--water); border: 5px solid var(--paper); box-shadow: 0 0 0 1.5px var(--water) }
 .table { margin-top: 26px } summary { cursor: pointer } .table summary { color: var(--soft); width: fit-content }
 
-.disputed { grid-column: 1 / -1; margin-bottom: 38px; padding: 18px 0 18px 22px; border-left: 3px solid var(--clay) } .disputed p { max-width: 52em } .disputed b { color: var(--clay) }
-
 /* ---- tables ---- */
 .scroll { overflow-x: auto; grid-column: 1 / -1 }
 table { border-collapse: collapse; width: 100%; font-size: 1rem; line-height: 1.4; font-variant-numeric: tabular-nums }

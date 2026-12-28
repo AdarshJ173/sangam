@@ -48,10 +48,6 @@ def span(a, b):
     return a if a == b else f"{a} to {b}"
 
 
-def between(file, who):
-    return span(*f.race[file]["between"][who])
-
-
 def versus(n):
     """Median seconds of the other two tools in a round, said once if they are the same."""
     d, p = (round(f.agents[n]["tools"][t]["median"]) for t in ("duckdb", "python"))
@@ -147,9 +143,8 @@ def markdown(t):
 
 # ---- the race ----
 
-MEMORY = all(r["memory"] for r in f.race.values())
-RACE_NAMES = {"sangam": "Sangam", "columns": "DuckDB kept open, only the needed columns", "open": "DuckDB kept open", "process": "DuckDB, a new process each time",
-              "columns_disk": "DuckDB kept open, needed columns, table on disk", "open_disk": "DuckDB kept open, table on disk", "raw": "DuckDB on the raw file, no load"}
+RACE_NAMES = {"sangam": "Sangam", "columns": "DuckDB in memory, only the needed columns", "open": "DuckDB in memory, all columns", "process": "DuckDB on disk, a new process each time",
+              "columns_disk": "DuckDB kept open, needed columns, on disk", "open_disk": "DuckDB kept open, all columns, on disk", "raw": "DuckDB on the raw file, no load"}
 RACE_FILES = {"crates": "936 MB of JSON", "covid": "98 MB of CSV"}
 
 
@@ -169,7 +164,7 @@ def drawn(d):
 
 
 def race():
-    data = {k: {"name": RACE_FILES[k], "tools": drawn(r["tools"]), "loads": r["loads"], "pace": drawn(r["pace"]), "meet": max(r["meet"].values()), "each": r["each"], "questions": r["questions"]} for k, r in f.race.items()}
+    data = {k: {"name": RACE_FILES[k], "tools": drawn(r["tools"]), "loads": r["loads"], "pace": drawn(r["pace"]), "meet": max(r["meet"].values()), "names": drawn(RACE_NAMES), "each": r["each"], "questions": r["questions"]} for k, r in f.race.items()}
     r = f.race["crates"]
     shown = drawn(r["tools"])
     top = nice(max(v[-1] for v in shown.values()) / 1000)
@@ -215,31 +210,28 @@ def issue(n, words):
     return f'<a href="{C["repository"]}/issues{"/" + str(n) if n else ""}">{esc(words)}</a>'
 
 
-def ending(file):
-    """How the race stood after the last question, against DuckDB at its best, in words that hold whichever way it went."""
+def ending(file, n=0):
+    """How the race stood after question n (the last), against DuckDB at its best, in words that hold whichever way it went."""
     r = f.race[file]
-    a, b = r["ends"]["sangam"], r["ends"]["columns"]
-    x, y = r["tools"]["sangam"][-1], r["tools"]["columns"][-1]
-    how = "level with it" if max(x, y) / min(x, y) < 1.25 and a[0] <= b[-1] and b[0] <= a[-1] else "ahead of it" if x < y else "behind it"
+    x, y = (r["tools"][k][n - 1] for k in ("sangam", "columns"))
+    ratio = max(x, y) / min(x, y)
+    how = "level with it" if ratio < 1.05 else ("slightly " if ratio < 1.15 else "") + ("ahead" if x < y else "behind")
     return f"{how} ({sec(x, 2)} against {sec(y, 2)})"
 
 
 def compared():
-    """The one sentence on DuckDB that other pages use."""
-    if MEMORY:
-        return f"DuckDB is at its best with its table in memory and only the needed columns loaded. After our {f.race['crates']['n']} questions Sangam was {ending('crates')} on the JSON file and {ending('covid')} on the CSV, and every further question is cheaper in DuckDB."
-    return f"With its table in memory and only the needed columns loaded, an automated review that we asked for found the two level after our {f.race['crates']['n']} questions, and every further one is cheaper in DuckDB. {issue(6, 'This comparison is under review')}."
+    """How Sangam did against DuckDB at its best. Other pages say it with this too."""
+    a, b = (ending(k, 20) for k in ("crates", "covid"))
+    return (f"DuckDB is at its best with its table in memory and only the needed columns loaded. After 20 questions Sangam was {a} on the JSON file and {b} on the CSV. "
+            f"After all {f.race['crates']['n']} it was {ending('crates')} on the JSON file and {ending('covid')} on the CSV.")
 
 
-def disputed():
-    """Stands beside the race for as long as the comparison is open."""
-    r = R["race"]
-    if MEMORY:  # we have timed it ourselves, and the chart shows it
-        return ""
-    a, b = r["crates"], r["covid"]
-    return (f'<div class="disputed" role="note"><p><b>Under review.</b> We had DuckDB keep its table on disk. An automated review that we asked for timed it with the table in memory, which is the ordinary way, and with only the needed columns loaded. '
-            f'The two were then level after 35 questions: {a["sangam"]} s for Sangam and {a["columns_in_memory"]} s for DuckDB on the JSON file, {b["sangam"]:.2f} s and {b["columns_in_memory"]:.2f} s on the CSV. '
-            f'With every column loaded DuckDB took {a["all_in_memory"]} s and {b["all_in_memory"]} s. We are timing it ourselves and will redraw this chart. {issue(r["issue"], "The reviewer’s method and figures")}</p></div>')
+def crossing():
+    """Where DuckDB overtakes, as experiments/followups/README.md words it; our own estimate if it no longer does."""
+    said = re.search(r"meet at about question (\d+) on the JSON file and (\d+) on the CSV.*?meet at about\s+(\d+) and (\d+)", facts.text("experiments/followups/README.md"), re.S)
+    a, b, c, d = said.groups() if said else (about(f.race[k]["meet"][w]) for w in ("columns", "open") for k in ("crates", "covid"))
+    guess = f" Beyond question {f.race['crates']['n']} these are estimates." if max(map(int, (a, b, c, d))) > f.race["crates"]["n"] else ""
+    return f"It overtakes Sangam at about question {a} on the JSON file and {b} on the CSV, or at {c} and {d} if every column is loaded.{guess}"
 
 
 # ---- single jobs ----

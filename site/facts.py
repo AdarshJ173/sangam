@@ -41,45 +41,45 @@ def questions():
     return {k: [p.strip() for p, _ in getattr(m, k)(f)] for k, f in names.items()}
 
 
-# Our names for the contenders of bench/followups.py. The chart draws the first four; the table has all.
-CONTENDERS = {"sangam": ("sangam", "sangam_each_ms"), "columns": ("duckdb_columns_open", "duckdb_columns_query_each_ms"), "open": ("duckdb_kept_open", "duckdb_query_each_ms"),
-              "process": ("duckdb_cli", "duckdb_cli_each_ms"), "raw": ("duckdb_raw", "duckdb_raw_each_ms")}
-# DuckDB with its table in memory is the ordinary way and the fastest one, so it takes the first places as soon as it has been timed.
-IN_MEMORY = {"sangam": CONTENDERS["sangam"], "columns": ("duckdb_columns_memory", "duckdb_columns_memory_query_each_ms"), "open": ("duckdb_memory", "duckdb_memory_query_each_ms"), "process": CONTENDERS["process"],
-             "columns_disk": CONTENDERS["columns"], "open_disk": CONTENDERS["open"], "raw": CONTENDERS["raw"]}
+# Our names for the contenders of bench/followups.py. DuckDB with its table in memory is the ordinary way and the fastest.
+# The chart draws the first four; the table has all.
+CONTENDERS = {"sangam": ("sangam", "sangam_each_ms"), "columns": ("duckdb_columns_memory", "duckdb_columns_memory_query_each_ms"), "open": ("duckdb_memory", "duckdb_memory_query_each_ms"),
+              "process": ("duckdb_cli", "duckdb_cli_each_ms"), "columns_disk": ("duckdb_columns_open", "duckdb_columns_query_each_ms"), "open_disk": ("duckdb_kept_open", "duckdb_query_each_ms"),
+              "raw": ("duckdb_raw", "duckdb_raw_each_ms")}
 
 
 def race():
     lines = [json.loads(l) for l in text("experiments/followups/results.jsonl").splitlines() if l.strip()]
     asked, out = questions(), {}
     for f in ("crates", "covid"):
-        rs = [r for r in lines if r["file"] == f and r.get("compiler")]  # older lines are single runs, without a compiler's name
+        rs = [r for r in lines if r["file"] == f and "duckdb_memory_load_ms" in r]  # older lines had DuckDB on disk only
         rs = [r for r in rs if r["compiler"] == rs[-1]["compiler"]]
-        memory = all("duckdb_columns_memory" in r["total_ms"]["35"] for r in rs)
-        who_is = IN_MEMORY if memory else CONTENDERS
         # Each contender loads for itself, so its load is what its total has beyond its questions.
         def load(r, who):
-            name, each = who_is[who]
+            name, each = CONTENDERS[who]
             return max(0, r["total_ms"]["35"][name] - sum(r[each]))
         def total(r, who):
             t, v = load(r, who), []
-            for x in r[who_is[who][1]]:
+            for x in r[CONTENDERS[who][1]]:
                 t += x
                 v.append(t)
             return v
-        tools = {k: [round(statistics.median(x), 1) for x in zip(*(total(r, k) for r in rs))] for k in who_is}
+        tools = {k: [round(statistics.median(x), 1) for x in zip(*(total(r, k) for r in rs))] for k in CONTENDERS}
         n = len(tools["sangam"])
-        # Where an open database would catch up, if both went on at the pace of the last 15 questions: for the drawing from
-        # the median pace, and in words the earliest and latest of the repeats, because it is only an estimate.
-        paces = {k: [sum(r[who_is[k][1]][-15:]) / 15 for r in rs] for k in tools}
-        pace = {k: statistics.median(v) for k, v in paces.items()}
-        meet = {k: max(1, n + (tools[k][-1] - tools["sangam"][-1]) / (pace["sangam"] - pace[k])) for k in ("open", "columns")}
-        alone = {k: [max(1, n + (total(r, k)[-1] - total(r, "sangam")[-1]) / (a - b)) for r, a, b in zip(rs, paces["sangam"], paces[k])] for k in meet}
+        # Where an open database catches up: read off the medians if it did, and otherwise an estimate from their pace over the
+        # last 15 questions.
+        pace = {k: (v[-1] - v[-16]) / 15 for k, v in tools.items()}
+        def crossing(k):
+            a, b = tools["sangam"], tools[k]
+            if b[-1] < a[-1]:
+                return next(i + 1 for i in range(n) if all(y < x for x, y in zip(a[i:], b[i:])))
+            return n + (b[-1] - a[-1]) / (pace["sangam"] - pace[k])
+        meet = {k: crossing(k) for k in ("open", "columns")}
         each = lambda k: [statistics.median(x) for x in zip(*(r[k] for r in rs))]
         out[f] = {"tools": tools, "n": n, "runs": len(rs), "bytes": rs[0]["bytes"], "loads": {k: round(statistics.median(load(r, k) for r in rs), 1) for k in tools},
-                  "each": each("sangam_each_ms"), "open_each": each(who_is["open"][1]), "memory": memory, "ends": {k: sorted(total(r, k)[-1] for r in rs) for k in tools},
+                  "each": each("sangam_each_ms"), "open_each": each(CONTENDERS["open"][1]), "ends": {k: sorted(total(r, k)[-1] for r in rs) for k in tools},
                   "kept": min(r["questions_from_kept_fields"] for r in rs), "sangam_disk": statistics.median(r["sangam_disk_mb"] for r in rs), "duckdb_disk": statistics.median(r["duckdb_disk_mb"] for r in rs),
-                  "differ": sum(r["answers_that_differ"] for r in rs), "pace": pace, "meet": meet, "between": {k: (min(v), max(v)) for k, v in alone.items()}, "questions": asked[f],
+                  "differ": sum(r["answers_that_differ"] for r in rs), "pace": pace, "meet": meet, "questions": asked[f],
                   "in_order": sum(r["question_order"] == list(range(n)) for r in rs), "ahead": all(r["total_ms"]["35"]["sangam"] < min(v for k, v in r["total_ms"]["35"].items() if k != "sangam") for r in rs),
                   "date": rs[-1]["date"][:10], "compiler": rs[-1]["compiler"]}
     return out
@@ -227,7 +227,7 @@ def load():
 if __name__ == "__main__":
     f = load() if os.path.exists(os.path.join(HERE, "data/compiler.json")) else None
     for k, r in race().items():
-        print(k, r["runs"], "runs", {t: v[-1] for t, v in r["tools"].items()}, "meet", r["meet"], r["between"], "loads", r["loads"], "each", statistics.median(r["each"]), statistics.median(r["open_each"]), r["ahead"])
+        print(k, r["runs"], "runs", {t: v[-1] for t, v in r["tools"].items()}, "meet", r["meet"], "loads", r["loads"], "each", statistics.median(r["each"]), statistics.median(r["open_each"]), r["ahead"])
     for k, j in bench().items():
         print(k, j["loop"], j["run"])
     for n, a in agents().items():

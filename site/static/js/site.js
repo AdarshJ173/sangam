@@ -74,10 +74,10 @@ if (foot) river(foot, delta(), (w, h) => { const k = Math.max(w / 1600, h / 360)
 const seconds = (ms, d = 1) => (ms / 1000).toFixed(d) + " s";
 const nice = (x) => { const p = 10 ** Math.floor(Math.log10(x)); return [1, 1.5, 2, 3, 4, 5, 6, 8, 10].map((s) => s * p).find((s) => s >= x); };
 const short = (ms) => (ms >= 1000 ? seconds(ms) : Math.round(ms) + " ms");
-const NAMES = { sangam: "Sangam", columns: "DuckDB kept open, only the needed columns", open: "DuckDB kept open", process: "DuckDB, a new process each time" };
 
 for (const fig of $$("[data-race]")) {
   const all = JSON.parse($("script", fig).textContent);
+  const NAMES = Object.values(all)[0].names;
   const svg = $("svg", fig), ends = $(".ends", fig), grid = $(".grid", fig), range = $("input", fig), out = $("output", fig), asked = $(".asked", fig), far = $("[data-far]", fig);
   let file = "crates", n = all[file].tools.sangam.length, on = false, from = null, timer = 0;
   $$("[hidden]", fig).forEach((e) => (e.hidden = false));
