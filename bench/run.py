@@ -313,7 +313,7 @@ def main():
                         while f.read(1 << 24):
                             pass
                 elif os.path.isdir(x):
-                    sh(f"grep -rqF nothing-has-this-text --exclude-dir=.git {x}")
+                    subprocess.getoutput(f"grep -rqF nothing-has-this-text --exclude-dir=.git {x}")
             r = res["jobs"][job] = bench(job, args, a, only)
             r |= {"real": job in REAL, "compiler": res["compiler"], "when": res["when"]}
             print(f"\n{job}  ({', '.join(r['args'])})   {'cold':>8} {'rebuild':>8} {'run':>8} {'loop':>8} {'report':>8} ms")
