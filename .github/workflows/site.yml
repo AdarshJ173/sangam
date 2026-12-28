@@ -12,7 +12,7 @@ permissions:
   id-token: write
 concurrency:
   group: site
-  cancel-in-progress: true
+  cancel-in-progress: false # a running one ends; only the newest of those that wait goes next
 jobs:
   ready:
     runs-on: ubuntu-latest
