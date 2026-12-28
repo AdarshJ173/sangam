@@ -15,7 +15,11 @@ language: there you won't notice the speed. **Ask everything you know you want i
 the file can fill any number of maps. For a later question on the same file just write the next program; there is
 nothing to load or index, and what the first ones read is kept on disk for the next.
 
+**Start with `sangam look FILE`** when you don't know the file. It reads all of a JSON, CSV or text file and prints its fields,
+their types, how often one is missing, their values, and the loop that reads it, with types and defaults filled in.
+
 ```sh
+sangam look app.jsonl                      # about a second for each GB
 sangam run - <<'EOF'                       # program on standard input (quote 'EOF' so the shell leaves it alone)
 var by = {}
 flow r in json("app.jsonl", {service, ms: float}) { by[r.service] += r.ms }
@@ -293,6 +297,6 @@ use `for`. Every `flow` above works with `for` too.
   `writes out`. Its parameters are `int`, `float`, `bool` or `str`. Without `main` a program may read anything, and write
   where its text says: `write("out/{region}.csv", text)` allows any `out/*.csv`.
 - Functions: `print eprint len abs min max sqrt floor ceil round exp ln log2 log10 sin cos tan atan2 pow
-  hash to_json fail`. `print(a, b)` puts a space between values.
+  hash to_json fail`. `json_parts(text)` gives any JSON object's fields, or an array's elements, as JSON text by name. `print(a, b)` puts a space between values.
 - `struct P { x: int, y: float = 0.0 }`, made with `P { x: 1 }`. Assigning or passing copies. A
   parameter is changed only with `mut`, written at both ends: `fn f(mut xs: [int])`, `f(mut xs)`.

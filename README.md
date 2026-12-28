@@ -18,6 +18,8 @@ for name, v in by.sorted(by: -it.yanked, key).first(10) { print(name, v.yanked, 
 and the compiler rejects anything else. So the answer is the same on any number of threads, and results can be kept
 and used again piece by piece.
 
+- **An unknown file takes one command.** `sangam look FILE` reads all of it and shows its fields, types, gaps and values,
+  and the loop that reads it: 936 MB of JSON in about a second. It is itself [written in Sangam](tools/look_json.sgm).
 - **Nothing to build or load.** Our own compiler turns a program into x86-64 code in about a millisecond.
 - **Follow-up questions are quick.** From the second question on, the fields that were read are kept on disk, along
   with small ones that nobody has asked for yet. Later programs, by other agents too, start from those.
