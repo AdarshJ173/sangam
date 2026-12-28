@@ -147,7 +147,9 @@ def markdown(t):
 
 # ---- the race ----
 
-RACE_NAMES = {"sangam": "Sangam", "columns": "DuckDB kept open, only the needed columns", "open": "DuckDB kept open", "process": "DuckDB, a new process each time", "raw": "DuckDB on the raw file, no load"}
+MEMORY = all(r["memory"] for r in f.race.values())
+RACE_NAMES = {"sangam": "Sangam", "columns": "DuckDB kept open, only the needed columns", "open": "DuckDB kept open", "process": "DuckDB, a new process each time",
+              "columns_disk": "DuckDB kept open, needed columns, table on disk", "open_disk": "DuckDB kept open, table on disk", "raw": "DuckDB on the raw file, no load"}
 RACE_FILES = {"crates": "936 MB of JSON", "covid": "98 MB of CSV"}
 
 
@@ -163,7 +165,7 @@ def nice(x):
 
 
 def drawn(d):
-    return {k: v for k, v in d.items() if k != "raw"}
+    return {k: v for k, v in d.items() if k in ("sangam", "columns", "open", "process")}
 
 
 def race():
@@ -213,10 +215,26 @@ def issue(n, words):
     return f'<a href="{C["repository"]}/issues{"/" + str(n) if n else ""}">{esc(words)}</a>'
 
 
+def ending(file):
+    """How the race stood after the last question, against DuckDB at its best, in words that hold whichever way it went."""
+    r = f.race[file]
+    a, b = r["ends"]["sangam"], r["ends"]["columns"]
+    x, y = r["tools"]["sangam"][-1], r["tools"]["columns"][-1]
+    how = "level with it" if max(x, y) / min(x, y) < 1.25 and a[0] <= b[-1] and b[0] <= a[-1] else "ahead of it" if x < y else "behind it"
+    return f"{how} ({sec(x, 2)} against {sec(y, 2)})"
+
+
+def compared():
+    """The one sentence on DuckDB that other pages use."""
+    if MEMORY:
+        return f"DuckDB is at its best with its table in memory and only the needed columns loaded. After our {f.race['crates']['n']} questions Sangam was {ending('crates')} on the JSON file and {ending('covid')} on the CSV, and every further question is cheaper in DuckDB."
+    return f"With its table in memory and only the needed columns loaded, an independent review found the two level after our {f.race['crates']['n']} questions, and every further one is cheaper in DuckDB. {issue(6, 'This comparison is under review')}."
+
+
 def disputed():
     """Stands beside the race for as long as the comparison is open."""
     r = R["race"]
-    if not r["open"]:
+    if MEMORY:  # we have timed it ourselves, and the chart shows it
         return ""
     a, b = r["crates"], r["covid"]
     return (f'<div class="disputed" role="note"><p><b>Under review.</b> We had DuckDB keep its table on disk. An independent review timed it with the table in memory, which is the ordinary way, and with only the needed columns loaded. '

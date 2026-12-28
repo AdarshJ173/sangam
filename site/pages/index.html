@@ -38,7 +38,7 @@ description: Ask questions of big JSON, CSV, logs and source trees without loadi
 {{ race() }}
 <div class="under">
 <p class="cond">Total time so far, with DuckDB's load. {{ runs_word(f.race["crates"]).capitalize() }}, {{ day(f.race["crates"]["date"]) }}, 4 cores of a virtual machine, files already in memory. Every answer was compared with DuckDB's, and {{ "none differed" if f.race["crates"]["differ"] == 0 else str(f.race["crates"]["differ"]) + " differed" }}. We wrote the questions. None has a join, a distinct count or a percentile, which a database is made for. {{ src("experiments/followups/README.md", "Method and limits") }}</p>
-<p class="loses"><b>DuckDB catches up in the end.</b> In a session that stays open a query takes {{ span(*f.query) }} ms, and a new Sangam program {{ span(*f.start) }}. If you know which columns you will need, DuckDB would be ahead after some {{ between("crates", "columns") }} questions on the JSON file and {{ between("covid", "columns") }} on the CSV. With every column loaded it takes {{ between("crates", "open") }} and {{ between("covid", "open") }}. These are estimates, from the pace of the last 15 questions in each repeat.</p>
+<p class="loses"><b>DuckDB catches up in the end.</b> {{ compared() + " " if MEMORY else "" }}In a session that stays open a query takes {{ span(*f.query) }} ms, and a new Sangam program {{ span(*f.start) }}. If you know which columns you will need, DuckDB would be ahead after some {{ between("crates", "columns") }} questions on the JSON file and {{ between("covid", "columns") }} on the CSV. With every column loaded it takes {{ between("crates", "open") }} and {{ between("covid", "open") }}. These are estimates, from the pace of the last 15 questions in each repeat.</p>
 </div>
 </section>
 
