@@ -1,11 +1,13 @@
-// Search one file with line numbers. `for`, not `flow`, because the lines are numbered.
-fn main(path: str, word: str) reads path {
-    var hits = 0
-    for i, line in lines(path) {
-        if line.contains(word) {
-            hits += 1
-            print("{path}:{i + 1}: {line.trim()}")
+// Search a whole tree. `files(pattern)` lists files in name order; `**` goes into directories, `*` stays in one.
+fn main(dir: str, word: str) reads dir {
+    var hits: {str: int} = {}
+    for path in files(dir + "/**/*.py") {
+        for i, line in lines(path) {              // `i` starts at 0 in each file
+            if line.contains(word) {
+                hits[path] += 1
+                print("{path}:{i + 1}: {line.trim().first(60)}")
+            }
         }
     }
-    print("{hits} hits")
+    for p, n in hits { print("{n:>5}  {p}") }     // width 5, to the right; `{p:<30}` pads on the right
 }
