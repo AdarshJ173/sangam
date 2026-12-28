@@ -47,6 +47,6 @@ for a, name in names.items():
                 r = r[:6000] + "\n[cut]" if len(r) > 6000 else r
                 lines.append(f"Result:\n\n~~~\n{r}\n~~~\n")
     # Contributors' addresses in the data are public, but there's no need to repeat them.
-    body = re.sub(r"[\w.+-]+@[\w-]+\.(?:com|net|org|ca|io|me|dev)\b", "[address]", "\n".join(lines))
+    body = re.sub(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+", "[address]", "\n".join(lines))
     open(f"{out}/{name}.md", "w").write(body)
     print(name, "turns", len(turns), "tool calls", calls)
