@@ -34,6 +34,7 @@ struct Em<'a> {
     stubs: Vec<(u32, Stub)>,
     labels: Vec<u32>,
     unwind: u32,
+    bail: Option<u32>,
     epilogue: Vec<u8>,
     size: i32,
 }
@@ -44,6 +45,8 @@ enum Src {
     L(Loc),
     I(i64),
     F(i64),
+    /// The same constant in every lane.
+    B(i64),
 }
 
 pub fn emit_all(funcs: &mut [Func], wide: bool) -> Code {
@@ -74,7 +77,7 @@ pub fn emit_all(funcs: &mut [Func], wide: bool) -> Code {
         let d = (entry[f as usize] as i64 - (p as i64 + 4)) as i32;
         asm.b[p..p + 4].copy_from_slice(&d.to_le_bytes());
     }
-    while asm.b.len() % 16 != 0 {
+    while asm.b.len() % 64 != 0 {
         asm.u8(0xCC);
     }
     let k = asm.b.len();
@@ -103,7 +106,7 @@ fn func(a: &mut Asm, f: &Func, r: Alloc, unwind: u32) {
         a.alu_i(5, Rm::R(RSP), size);
     }
     let labels = f.blocks.iter().map(|_| a.label()).collect();
-    let mut e = Em { a, f, r, base: body, stubs: vec![], labels, unwind, epilogue: saved, size };
+    let mut e = Em { a, f, r, base: body, stubs: vec![], labels, unwind, bail: None, epilogue: saved, size };
     let calls = f.order.iter().any(|b| f.blocks[*b as usize].insts.iter().any(|v| f.insts[*v as usize].op == Op::Call));
     if calls {
         e.a.alu(7, RSP, m(CTX, ctx::STACK_LIMIT as i32));
@@ -164,6 +167,16 @@ fn icc(c: CC) -> u8 {
 
 impl Em<'_> {
     fn stub(&mut self, s: Stub) -> u32 {
+        if matches!(s, Stub::Bail | Stub::Trap(crate::lower::BAIL, _)) {
+            // One is enough.
+            if let Some(l) = self.bail {
+                return l;
+            }
+            let l = self.a.label();
+            self.bail = Some(l);
+            self.stubs.push((l, Stub::Bail));
+            return l;
+        }
         let l = self.a.label();
         self.stubs.push((l, s));
         l
@@ -339,6 +352,12 @@ impl Em<'_> {
                 self.a.movsd_store(m, s)
             }
             // Vectors.
+            (Loc::X(d), Src::B(k), _) => self.broadcast(d, k),
+            (Loc::S(d), Src::B(k), _) => {
+                let m = self.slot(d);
+                self.broadcast(XA, k);
+                self.vstore(m, XA);
+            }
             (Loc::X(d), Src::L(Loc::X(s)), Cl::V) => self.a.evex(1, 1, true, 2, 0x28, d, 255, Rm::R(s), None, 0, false, false, 64),
             (Loc::X(d), Src::L(Loc::S(s)), Cl::V) => {
                 let m = self.slot(s);
@@ -376,6 +395,7 @@ impl Em<'_> {
         match i.op {
             Op::ConstI => Src::I(i.imm),
             Op::ConstF => Src::F(i.imm),
+            Op::Splat if self.vconst(v).is_some() => Src::B(self.vconst(v).unwrap()),
             _ => Src::L(self.loc(v)),
         }
     }
@@ -578,6 +598,7 @@ impl Em<'_> {
         }
         match i.op {
             Op::ConstI | Op::ConstF | Op::Param => {}
+            _ if i.cl == Cl::V => self.vinst(v, i),
             Op::Add => {
                 let d = self.dst(v);
                 let (a, b) = if self.konst(i.a).is_some() { (i.b, i.a) } else { (i.a, i.b) };
@@ -974,8 +995,294 @@ impl Em<'_> {
             _ => unreachable!(),
         }
     }
+
+    // ---- 8 lanes ----
+
+    /// The constant that a vector holds in every lane.
+    fn vconst(&self, v: V) -> Option<i64> {
+        let i = &self.f.insts[v as usize];
+        if i.op == Op::Splat { self.konst(i.a) } else { None }
+    }
+    fn broadcast(&mut self, d: u8, k: i64) {
+        if k == 0 {
+            self.a.evex(1, 1, true, 2, 0xEF, d, d, Rm::R(d), None, 0, false, false, 64);
+        } else {
+            let k = self.a.konst(k as u64);
+            self.a.evex(1, 2, true, 2, 0x59, d, 255, Rm::K(k), None, 0, false, false, 8);
+        }
+    }
+    /// The vector in some register; `t` if it has to be loaded.
+    fn getv(&mut self, v: V, t: u8) -> u8 {
+        if let Some(k) = self.vconst(v) {
+            self.broadcast(t, k);
+            return t;
+        }
+        match self.loc(v) {
+            Loc::X(r) => r,
+            Loc::S(s) => {
+                let m = self.slot(s);
+                self.vload(t, m);
+                t
+            }
+            l => unreachable!("{:?} for v{} {:?} in {}", l, v, self.f.insts[v as usize], self.f.dump()),
+        }
+    }
+    /// Register, memory, or a constant to broadcast.
+    fn rmv(&mut self, v: V) -> (Rm, bool) {
+        if let Some(k) = self.vconst(v) {
+            return (Rm::K(self.a.konst(k as u64)), true);
+        }
+        match self.loc(v) {
+            Loc::S(s) => (Rm::M(self.slot(s)), false),
+            _ => (Rm::R(self.getv(v, XB)), false),
+        }
+    }
+    fn putv(&mut self, v: V, r: u8) {
+        match self.loc(v) {
+            Loc::X(d) if d != r => self.vmov(d, r),
+            Loc::S(s) => {
+                let m = self.slot(s);
+                self.vstore(m, r)
+            }
+            _ => {}
+        }
+    }
+    fn vmov(&mut self, d: u8, s: u8) {
+        if d != s {
+            self.a.evex(1, 1, true, 2, 0x28, d, 255, Rm::R(s), None, 0, false, false, 64)
+        }
+    }
+    /// Mask instruction on 8 lanes: `d = a op b`, or `d = op b` with a = 0.
+    fn kop(&mut self, op: u8, three: bool, d: u8, a: u8, b: u8) {
+        self.a.b.extend_from_slice(&[0xC5, 0x80 | (!a & 15) << 3 | (three as u8) << 2 | 1, op, 0xC0 | d << 3 | b]);
+    }
+    fn dstk(&self, v: V) -> u8 {
+        match self.loc(v) { Loc::K(k) => k, _ => 7 }
+    }
+    fn putk(&mut self, v: V, k: u8) {
+        if let l @ Loc::S(_) = self.loc(v) {
+            self.mov1(l, Src::L(Loc::K(k)), Cl::M)
+        }
+    }
+    fn vop(&mut self, v: V, a: V, b: V, pp: u8, map: u8, op: u8, imm: Option<u8>) {
+        let x = self.getv(a, XA);
+        let (y, bc) = self.rmv(b);
+        let d = self.dstx(v);
+        self.a.evex(pp, map, true, 2, op, d, x, y, imm, 0, false, bc, 64);
+        self.putv(v, d);
+    }
+    fn vun(&mut self, v: V, a: V, pp: u8, map: u8, op: u8, imm: Option<u8>) {
+        let (y, bc) = self.rmv(a);
+        let d = self.dstx(v);
+        self.a.evex(pp, map, true, 2, op, d, 255, y, imm, 0, false, bc, 64);
+        self.putv(v, d);
+    }
     fn vinst(&mut self, v: V, i: Inst) {
-        unreachable!("v{} {:?}", v, i)
+        match i.op {
+            Op::Splat => {
+                if self.vconst(v).is_some() {
+                    return;
+                }
+                let d = self.dstx(v);
+                if self.f.insts[i.a as usize].cl == Cl::F {
+                    let x = self.rmx(i.a);
+                    self.a.evex(1, 2, true, 2, 0x19, d, 255, x, None, 0, false, false, 8);
+                } else {
+                    let x = self.get(i.a, RAX);
+                    self.a.evex(1, 2, true, 2, 0x7C, d, 255, Rm::R(x), None, 0, false, false, 8);
+                }
+                self.putv(v, d);
+            }
+            Op::Iota => {
+                let x = self.get(i.a, RAX);
+                let d = self.dstx(v);
+                self.a.evex(1, 2, true, 2, 0x7C, d, 255, Rm::R(x), None, 0, false, false, 8);
+                let k = self.a.konst8(std::array::from_fn(|l| (i.imm * 8 + l as i64) as u64));
+                self.a.evex(1, 1, true, 2, 0xD4, d, d, Rm::K(k), None, 0, false, false, 64);
+                self.putv(v, d);
+            }
+            Op::Add => self.vop(v, i.a, i.b, 1, 1, 0xD4, None),
+            Op::Sub => self.vop(v, i.a, i.b, 1, 1, 0xFB, None),
+            Op::Mul => self.vop(v, i.a, i.b, 1, 2, 0x40, None),
+            Op::And => self.vop(v, i.a, i.b, 1, 1, 0xDB, None),
+            Op::Or => self.vop(v, i.a, i.b, 1, 1, 0xEB, None),
+            Op::Xor => self.vop(v, i.a, i.b, 1, 1, 0xEF, None),
+            Op::IMax => self.vop(v, i.a, i.b, 1, 2, 0x3D, None),
+            Op::IMin => self.vop(v, i.a, i.b, 1, 2, 0x39, None),
+            Op::FAdd | Op::FSub | Op::FMul | Op::FDiv | Op::FMin | Op::FMax => self.vop(v, i.a, i.b, 1, 1, fop(i.op), None),
+            Op::Shl | Op::Shr | Op::Sar => {
+                if let Some(k) = self.vconst(i.b) {
+                    // The destination goes in the second register field here.
+                    let x = self.getv(i.a, XA);
+                    let d = self.dstx(v);
+                    let (op, ext) = match i.op { Op::Shl => (0x73, 6), Op::Shr => (0x73, 2), _ => (0x72, 4) };
+                    self.a.evex(1, 1, true, 2, op, ext, d, Rm::R(x), Some(k as u8 & 63), 0, false, false, 64);
+                    return self.putv(v, d);
+                }
+                self.vop(v, i.a, i.b, 1, 2, match i.op { Op::Shl => 0x47, Op::Shr => 0x45, _ => 0x46 }, None)
+            }
+            Op::FSqrt => self.vun(v, i.a, 1, 1, 0x51, None),
+            Op::FRound(m) => self.vun(v, i.a, 1, 3, 0x09, Some(m | 8)),
+            Op::I2F => self.vun(v, i.a, 2, 1, 0xE6, None),
+            Op::F2I => self.vun(v, i.a, 1, 1, 0x7A, None),
+            Op::FAbs | Op::FNeg => {
+                let k = self.a.konst(if i.op == Op::FAbs { !(1 << 63) } else { 1 << 63 });
+                let x = self.getv(i.a, XA);
+                let d = self.dstx(v);
+                self.a.evex(1, 1, true, 2, if i.op == Op::FAbs { 0xDB } else { 0xEF }, d, x, Rm::K(k), None, 0, false, true, 64);
+                self.putv(v, d);
+            }
+            Op::VICmp(cc) | Op::VFCmp(cc) => {
+                let k = if i.c == NONE { 0 } else { self.getk(i.c, 7) };
+                let x = self.getv(i.a, XA);
+                let (y, bc) = self.rmv(i.b);
+                let d = self.dstk(v);
+                if matches!(i.op, Op::VICmp(_)) {
+                    let (op, p) = match cc { CC::Eq => (0x1F, 0), CC::Lt => (0x1F, 1), CC::Le => (0x1F, 2), CC::Ne => (0x1F, 4), CC::Ge => (0x1F, 5), CC::Gt => (0x1F, 6), CC::ULt => (0x1E, 1), CC::UGe => (0x1E, 5) };
+                    self.a.evex(1, 3, true, 2, op, d, x, y, Some(p), k, false, bc, 64);
+                } else {
+                    let p = match cc { CC::Eq => 0, CC::Ne => 4, CC::Lt => 0x11, CC::Le => 0x12, CC::Ge => 0x1D, _ => 0x1E };
+                    self.a.evex(1, 1, true, 2, 0xC2, d, x, y, Some(p), k, false, bc, 64);
+                }
+                self.putk(v, d);
+            }
+            Op::MAnd | Op::MOr | Op::MXor | Op::MAndNot => {
+                let x = self.getk(i.a, 7);
+                let y = self.getk(i.b, 0);
+                let d = self.dstk(v);
+                self.kop(match i.op { Op::MAnd => 0x41, Op::MOr => 0x45, Op::MXor => 0x47, _ => 0x42 }, true, d, x, y);
+                self.putk(v, d);
+            }
+            Op::MNot => {
+                let x = self.getk(i.a, 7);
+                let d = self.dstk(v);
+                self.kop(0x44, false, d, 0, x);
+                self.putk(v, d);
+            }
+            Op::MOf => {
+                let d = self.dstk(v);
+                if self.konst(i.a) == Some(0) {
+                    self.kop(0x47, true, d, d, d);
+                } else {
+                    let x = self.get(i.a, RAX);
+                    // kmovb k, r32
+                    self.a.vex(1, 1, false, 0, 0x92, d, 255, Rm::R(x), None);
+                }
+                self.putk(v, d);
+            }
+            Op::MAny => {
+                let k = self.getk(i.a, 7);
+                self.a.vex(1, 1, false, 0, 0x98, k, 255, Rm::R(k), None);
+                self.setcc(v, CC_NE);
+            }
+            Op::VSign => {
+                let x = self.getv(i.a, XA);
+                let d = self.dstk(v);
+                self.a.evex(2, 2, true, 2, 0x39, d, 255, Rm::R(x), None, 0, false, false, 64);
+                self.putk(v, d);
+            }
+            Op::Blend => {
+                let k = self.getk(i.c, 7);
+                let x = self.getv(i.b, XA);
+                let (y, bc) = self.rmv(i.a);
+                let d = self.dstx(v);
+                self.a.evex(1, 2, true, 2, 0x64, d, x, y, None, k, false, bc, 64);
+                self.putv(v, d);
+            }
+            Op::AddM | Op::OrM | Op::Tern => {
+                // The first operand is overwritten, so work aside if the others need the register.
+                let d = self.dstx(v);
+                let clash = [i.b, i.c].iter().any(|x| *x != NONE && *x != i.a && self.loc(*x) == Loc::X(d));
+                let t = if clash { XA } else { d };
+                let x = self.getv(i.a, t);
+                self.vmov(t, x);
+                if i.op == Op::Tern {
+                    let b = self.getv(i.b, XB);
+                    // Only one scratch register is left, and a spilled third operand needs none.
+                    let (c, bc) = self.rmv(i.c);
+                    self.a.evex(1, 3, true, 2, 0x25, t, b, c, Some(i.imm as u8), 0, false, bc, 64);
+                } else {
+                    let k = self.getk(i.c, 7);
+                    let (b, bc) = self.rmv(i.b);
+                    self.a.evex(1, 1, true, 2, if i.op == Op::AddM { 0xD4 } else { 0xEB }, t, t, b, None, k, false, bc, 64);
+                }
+                self.putv(v, t);
+            }
+            Op::VRed(k) => {
+                // Halve the vector three times: 512, 256, 128 bits.
+                let x = self.getv(i.a, XA);
+                self.vmov(XA, x);
+                let (pp, map, op) = match k { 0 => (1, 1, 0xD4), 1 => (1, 2, 0x3D), 2 => (1, 2, 0x39), 3 => (1, 1, 0x5F), 4 => (1, 1, 0x5D), 5 => (1, 1, 0xEB), _ => (1, 1, 0xDB) };
+                for sh in [4u8, 2, 1] {
+                    // valignq: bring the upper lanes down
+                    self.a.evex(1, 3, true, 2, 0x03, XB, XA, Rm::R(XA), Some(sh), 0, false, false, 64);
+                    self.a.evex(pp, map, true, 2, op, XA, XA, Rm::R(XB), None, 0, false, false, 64);
+                }
+                if i.cl == Cl::F {
+                    self.putx(v, XA);
+                } else {
+                    let d = self.dst(v);
+                    self.a.movq_rx(d, XA);
+                    self.put(v, d);
+                }
+            }
+            Op::FSumOrd => {
+                let mut s = self.getx(i.a, XB);
+                let x = self.getv(i.b, XA);
+                let d = match self.loc(v) { Loc::X(r) if r != x => r, _ => XB };
+                for l in 0..8u8 {
+                    let y = if l == 0 { x } else {
+                        self.a.evex(1, 3, true, 2, 0x03, XA, x, Rm::R(x), Some(if x == XA { 1 } else { l }), 0, false, false, 64);
+                        XA
+                    };
+                    self.a.vex(3, 1, false, 0, 0x58, d, s, Rm::R(y), None);
+                    s = d;
+                }
+                self.putx(v, d);
+            }
+            Op::Bail => {
+                let k = self.getk(i.a, 7);
+                self.a.vex(1, 1, false, 0, 0x98, k, 255, Rm::R(k), None);
+                let l = self.stub(Stub::Bail);
+                self.a.jcc(CC_NE, l);
+            }
+            Op::VLoad(_, scale, byte) => {
+                let k = self.getk(i.c, 7);
+                let a = self.mem(i.a, i.b, scale, i.imm);
+                let d = self.dstx(v);
+                if byte {
+                    self.a.evex(1, 2, false, 2, 0x32, d, 255, Rm::M(a), None, k, true, false, 8);
+                } else {
+                    self.a.evex(1, 1, true, 2, 0x10, d, 255, Rm::M(a), None, k, true, false, 64);
+                }
+                self.putv(v, d);
+            }
+            Op::VGather(_, scale, _) => {
+                // Gathering clears its mask and merges into the destination.
+                let k = self.getk(i.c, 7);
+                if k != 7 {
+                    self.a.vex(0, 1, false, 0, 0x90, 7, 255, Rm::R(k), None);
+                }
+                let b = self.get(i.a, RAX);
+                let x = self.getv(i.b, XB);
+                let d = match self.loc(v) { Loc::X(r) if r != x => r, _ => XA };
+                self.a.evex(1, 1, true, 2, 0xEF, d, d, Rm::R(d), None, 0, false, false, 64);
+                self.a.evex(1, 2, true, 2, 0x91, d, 255, Rm::M(M { base: b, idx: Some((x, scale)), disp: i.imm as i32 }), None, 7, false, false, 8);
+                self.putv(v, d);
+            }
+            Op::VStore(_, scale, byte) => {
+                let p = self.f.pool_args(&i).to_vec();
+                let k = self.getk(p[3], 7);
+                let x = self.getv(p[2], XA);
+                let a = self.mem(p[0], p[1], scale, i.imm);
+                if byte {
+                    self.a.evex(2, 2, false, 2, 0x32, x, 255, Rm::M(a), None, k, false, false, 8);
+                } else {
+                    self.a.evex(1, 1, true, 2, 0x11, x, 255, Rm::M(a), None, k, false, false, 64);
+                }
+            }
+            _ => unreachable!("v{} {:?}", v, i),
+        }
     }
 }
 

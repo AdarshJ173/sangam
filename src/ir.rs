@@ -77,27 +77,37 @@ pub enum Op {
     // --- 8 lanes ---
     /// Same number in every lane.
     Splat,
-    /// a, a+1, ... a+7 as ints.
+    /// a + 8 * imm, and the next seven numbers.
     Iota,
-    /// Lane-wise compare giving a mask.
+    /// Lane-wise compare giving a mask, off outside mask c if there is one.
     VICmp(CC), VFCmp(CC),
-    MAnd, MOr, MAndNot, MNot,
-    /// All lanes on / mask with the low `a` lanes on.
-    MAll, MFirst,
+    /// `MAndNot` is !a & b.
+    MAnd, MOr, MXor, MAndNot, MNot,
+    /// The low 8 bits of an int as a mask.
+    MOf,
     /// 1 if any lane is on.
     MAny,
-    /// The mask as an int.
-    MBits,
+    /// Lanes whose sign bit is set.
+    VSign,
     /// mask c ? a : b
     Blend,
+    /// a + b (or a | b) where mask c is on, a elsewhere.
+    AddM, OrM,
+    /// Any bitwise function of a, b, c, as vpternlogq's table `imm`.
+    Tern,
+    IMax, IMin,
+    /// All lanes brought together: 0 add, 1 max, 2 min, 3 float max, 4 float min, 5 or, 6 and.
+    VRed(u8),
+    /// a plus each lane of b, in order.
+    FSumOrd,
     /// Leaves the vector version (the chunk is rerun in scalar code) if any lane of `a` is on.
     Bail,
-    /// Lanes from a[b..b+8] or a[lanes b], under mask c. `u8` scale, `bool` contiguous.
+    /// Lanes a[b], a[b+1], ... or a[each lane of b], at + imm bytes, under mask c; zero elsewhere.
+    /// `u8` is the scale, `bool`: elements are one byte wide (`VGather` then gives 8 bytes each).
     VLoad(Mem, u8, bool),
-    /// pool: base, index, value, mask.
+    VGather(Mem, u8, bool),
+    /// pool: base, first index, value, mask.
     VStore(Mem, u8, bool),
-    /// Calls the lane-wise math function `imm` on a (and b).
-    VMath,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -157,7 +167,7 @@ impl Op {
     pub fn pure(self) -> bool {
         use Op::*;
         matches!(self, ConstI | ConstF | Add | Sub | Mul | And | Or | Xor | Shl | Sar | Shr | Neg | MulHi | ICmp(_) | FCmp(_) | FAdd | FSub | FMul | FDiv | FSqrt | FMin | FMax | FAbs | FNeg | FRound(_)
-            | I2F | BitsF | BitsI | Frame | Select | Splat | Iota | VICmp(_) | VFCmp(_) | MAnd | MOr | MAndNot | MNot | MAll | MFirst | MAny | MBits | Blend)
+            | I2F | BitsF | BitsI | Frame | Select | Splat | Iota | VICmp(_) | VFCmp(_) | MAnd | MOr | MXor | MAndNot | MNot | MOf | MAny | VSign | Blend | AddM | OrM | Tern | IMax | IMin | VRed(_) | FSumOrd)
     }
     /// Pure except that it may stop the program.
     pub fn traps(self) -> bool {

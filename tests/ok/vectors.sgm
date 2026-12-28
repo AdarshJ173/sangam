@@ -1,0 +1,81 @@
+// Loops that run in 8 lanes where the machine can, checked against the same sums done one by one.
+
+fn early(x: int) -> int {
+    if x % 3 == 0 { return -x }
+    if x > 500 { return 1 }
+    return x * 2
+}
+test "branches, inner loops and early exits" {
+    var a = 0
+    var b = 0
+    flow i in 0..1000 {
+        var x = i
+        var n = 0
+        while x > 0 {
+            if x % 7 == 6 { break }
+            x /= 2
+            if x % 5 == 0 { continue }
+            n += x
+        }
+        for k in 0..i % 4 { n += k * i }
+        if n % 2 == 0 { a += early(n) }
+    }
+    for i in 0..1000 {
+        var x = i
+        var n = 0
+        while x > 0 {
+            if x % 7 == 6 { break }
+            x /= 2
+            if x % 5 == 0 { continue }
+            n += x
+        }
+        for k in 0..i % 4 { n += k * i }
+        if n % 2 == 0 { b += early(n) }
+    }
+    assert a == b
+}
+test "rows and columns" {
+    let w = 13
+    let g = [i * i % 10 for i in 0..w * 29]
+    var out = [0; w * 29]
+    flow p in 0..w * 29 {
+        let y = p / w
+        let x = p % w
+        var s = g[y * w + x]
+        if x > 0 { s += g[y * w + x - 1] }
+        if x + 1 < w { s += g[y * w + x + 1] }
+        if y > 0 { s += g[(y - 1) * w + x] }
+        out[p] = s
+    }
+    for y in 0..29 {
+        for x in 0..w {
+            var s = g[y * w + x]
+            if x > 0 { s += g[y * w + x - 1] }
+            if x + 1 < w { s += g[y * w + x + 1] }
+            if y > 0 { s += g[(y - 1) * w + x] }
+            assert out[y * w + x] == s
+        }
+    }
+}
+test "float sums add in order" {
+    let xs = [float(i) * 0.1 for i in 0..5000]
+    var a = 0.0
+    var hi = 0.0
+    flow i in 0..5000 {
+        if i % 3 != 1 { a += xs[i] * xs[4999 - i] }
+        hi max= xs[i] - 3.0
+    }
+    // The flow adds up chunks of 20 first.
+    var b = 0.0
+    var c = 0.0
+    for i in 0..5000 {
+        if i % 20 == 0 && i > 0 {
+            b += c
+            c = 0.0
+        }
+        if i % 3 != 1 { c += xs[i] * xs[4999 - i] }
+    }
+    b += c
+    assert a == b
+    assert hi == xs[4999] - 3.0
+}

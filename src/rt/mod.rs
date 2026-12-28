@@ -43,6 +43,8 @@ pub struct Shared {
     /// Chunks whose results were stored, and chunks that ran.
     pub reused: std::sync::atomic::AtomicUsize,
     pub ran: std::sync::atomic::AtomicUsize,
+    /// Chunks that the vector version finished.
+    pub wide: std::sync::atomic::AtomicUsize,
     pub access: Mutex<Access>,
 }
 unsafe impl Sync for Shared {}

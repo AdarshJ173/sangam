@@ -118,7 +118,7 @@ pub fn alloc(f: &mut Func, wide: bool) -> Alloc {
         start[b as usize] = p;
         p += 2;
         for &v in &f.blocks[b as usize].insts {
-            if matches!(f.insts[v as usize].op, Op::CallRt(_) | Op::Call | Op::VMath) {
+            if matches!(f.insts[v as usize].op, Op::CallRt(_) | Op::Call) {
                 calls.push(p);
             }
             p += 2;
@@ -141,7 +141,8 @@ pub fn alloc(f: &mut Func, wide: bool) -> Alloc {
             }
         });
     }
-    let consts: Vec<bool> = f.insts.iter().map(|i| is_const(i.op)).collect();
+    // So do vectors with the same constant in every lane: they are broadcast where they are used.
+    let consts: Vec<bool> = f.insts.iter().map(|i| is_const(i.op) || i.op == Op::Splat && is_const(f.insts[i.a as usize].op)).collect();
     for (i, &b) in f.order.iter().enumerate().rev() {
         let bu = b as usize;
         cur.iter_mut().for_each(|x| *x = 0);

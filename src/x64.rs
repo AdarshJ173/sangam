@@ -66,6 +66,18 @@ impl Asm {
         self.pool.len() as u32 * 8 - 8
     }
 
+    /// Eight words for a whole vector, aligned to it.
+    pub fn konst8(&mut self, k: [u64; 8]) -> u32 {
+        if let Some(i) = self.pool.chunks_exact(8).position(|x| *x == k) {
+            return i as u32 * 64;
+        }
+        while self.pool.len() % 8 != 0 {
+            self.pool.push(0);
+        }
+        self.pool.extend_from_slice(&k);
+        self.pool.len() as u32 * 8 - 64
+    }
+
     fn modrm(&mut self, reg: u8, rm: Rm, imm_len: u32) {
         let r = (reg & 7) << 3;
         match rm {

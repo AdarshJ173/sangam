@@ -59,3 +59,11 @@ fn declared_directories() {
     }
     assert_eq!(run("fn main() reads \"tests\" { print(read(\"tests/../Cargo.toml\")) }").0, 101);
 }
+
+/// Random loops: vector and scalar code must agree. More of them: `python3 tests/fuzz_flows.py 5000`.
+#[test]
+fn fuzz() {
+    let f = format!("{}/tests/fuzz_flows.py", env!("CARGO_MANIFEST_DIR"));
+    let Ok(o) = Command::new("python3").args(["-I", &f, "300"]).env("SANGAM", env!("CARGO_BIN_EXE_sangam")).output() else { return };
+    assert!(o.status.success(), "{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
+}

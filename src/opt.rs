@@ -152,7 +152,7 @@ fn licm(f: &mut Func) {
                 let ok = match i.op {
                     Op::ConstI | Op::ConstF => true,
                     o if o.pure() => true,
-                    o if o.traps() => k == h && !seen_call,
+                    o if o.traps() => k == h && !seen_call || i.imm == crate::lower::BAIL,
                     Op::Load(m, ..) => k == h && !seen_call && !wr[m as usize],
                     Op::CallRt(_) | Op::Call => {
                         seen_call = true;
@@ -183,7 +183,7 @@ pub fn dce(f: &mut Func) {
         let bl = &f.blocks[b as usize];
         for &v in &bl.insts {
             let o = f.insts[v as usize].op;
-            if !(o.pure() || matches!(o, Op::Load(..) | Op::VLoad(..) | Op::Ret(_) | Op::CtxLoad | Op::VMath)) {
+            if !(o.pure() || matches!(o, Op::Load(..) | Op::VLoad(..) | Op::VGather(..) | Op::Ret(_) | Op::CtxLoad)) {
                 work.push(v);
             }
         }

@@ -10,6 +10,9 @@ use crate::rt::ctx;
 use crate::rt::f as rf;
 use std::collections::HashMap;
 
+mod vec;
+pub use vec::BAIL;
+
 #[derive(Clone, Debug)]
 pub enum TrapKind {
     Index,
@@ -97,6 +100,8 @@ pub struct Lower<'h> {
     loops: Vec<LoopCtx>,
     /// Inside a flow's own function.
     in_flow: bool,
+    /// In a vector version, where every trap means "leave it to the scalar version".
+    bail: bool,
     sizes: &'h [usize],
     /// Which functions might allocate.
     allocs: &'h [bool],
@@ -469,7 +474,7 @@ impl<'h> Lower<'h> {
     fn new(h: &'h Hir, u: &'h mut Unit, opt: &'h Options, sizes: &'h [usize], allocs: &'h [bool], src: &'h str) -> Lower<'h> {
         Lower {
             h, u, opt, f: Func::default(), cur: 0, dead: false, env: vec![], frames: vec![], gvn: HashMap::new(), log: vec![], epoch: [0; 6], epochs: 0, depth: 0,
-            loops: vec![], in_flow: false, sizes, allocs, src, rems: HashMap::new(),
+            loops: vec![], in_flow: false, bail: false, sizes, allocs, src, rems: HashMap::new(),
         }
     }
     fn t(&self) -> &'h Types {
@@ -498,6 +503,9 @@ impl<'h> Lower<'h> {
         self.env[s].copy_from_slice(w);
     }
     fn trap(&mut self, span: Span, kind: TrapKind) -> i64 {
+        if self.bail {
+            return BAIL;
+        }
         self.u.traps.push(TrapInfo { span, kind });
         self.u.traps.len() as i64 - 1
     }
@@ -543,7 +551,7 @@ impl<'h> Lower<'h> {
             std::mem::swap(&mut a, &mut b);
         }
         let key = match op {
-            Load(m, ..) | VLoad(m, ..) => Some((op, a, b, c, imm, self.epoch[m as usize])),
+            Load(m, ..) | VLoad(m, ..) | VGather(m, ..) => Some((op, a, b, c, imm, self.epoch[m as usize])),
             o if o.traps() => Some((op, a, b, c, 0, 0)),
             o if o.pure() => Some((op, a, b, c, imm, 0)),
             _ => None,
@@ -1319,6 +1327,30 @@ impl<'h> Lower<'h> {
         self.finish(exit, eps, &set);
     }
 
+    /// The start of a flow's function: its parameters, and captures and accumulators in variables.
+    fn flow_head(mut self, fun: usize, name: String, caps: &[VarId], f: &Flow) -> (Self, Vec<V>, i64) {
+        let vars = &self.h.fns[fun].vars;
+        let l = &mut self;
+        l.in_flow = true;
+        l.f.name = name;
+        l.frame(fun, None);
+        let e = l.new_block();
+        l.start(e);
+        let ps: Vec<V> = (0..4).map(|_| l.f.param(e, Cl::I)).collect();
+        let mut o = 0;
+        for c in caps {
+            let w: Vec<V> = kinds(l.t(), vars[*c as usize].ty).into_iter().map(|(cl, _)| { o += 8; l.load(Mem::Own, cl, ps[0], o - 8) }).collect();
+            l.set(*c, &w);
+        }
+        let arr_at = o;
+        let mut o = 0;
+        for (a, _) in &f.accs {
+            let w: Vec<V> = kinds(l.t(), vars[*a as usize].ty).into_iter().map(|(cl, _)| { o += 8; l.load(Mem::Own, cl, ps[3], o - 8) }).collect();
+            l.set(*a, &w);
+        }
+        (self, ps, arr_at)
+    }
+
     fn flow(&mut self, f: &Flow, sp: Span, src: &str) {
         let fun = self.frames.last().unwrap().fun;
         let vars = &self.h.fns[fun].vars;
@@ -1368,24 +1400,9 @@ impl<'h> Lower<'h> {
         });
 
         // The body, as a function of (env, lo, hi, acc) or (env, scanner, -, acc).
-        let mut l = Lower::new(self.h, self.u, self.opt, self.sizes, self.allocs, self.src);
-        l.in_flow = true;
-        l.f.name = format!("{} flow {}", self.f.name, id);
-        l.frame(fun, None);
-        let e = l.new_block();
-        l.start(e);
-        let ps: Vec<V> = (0..4).map(|_| l.f.param(e, Cl::I)).collect();
-        let mut o = 0;
-        for c in &caps {
-            let w: Vec<V> = kinds(l.t(), vars[*c as usize].ty).into_iter().map(|(cl, _)| { o += 8; l.load(Mem::Own, cl, ps[0], o - 8) }).collect();
-            l.set(*c, &w);
-        }
-        let ah = arr.map(|_| l.load(Mem::Own, Cl::I, ps[0], o));
-        let mut o = 0;
-        for (a, _) in &f.accs {
-            let w: Vec<V> = kinds(l.t(), vars[*a as usize].ty).into_iter().map(|(cl, _)| { o += 8; l.load(Mem::Own, cl, ps[3], o - 8) }).collect();
-            l.set(*a, &w);
-        }
+        let name = format!("{} flow {}", self.f.name, id);
+        let (mut l, ps, arr_at) = Lower::new(self.h, self.u, self.opt, self.sizes, self.allocs, self.src).flow_head(fun, name.clone(), &caps, f);
+        let ah = arr.map(|_| l.load(Mem::Own, Cl::I, ps[0], arr_at));
         let mark = if allocates(&f.body, l.allocs) || is_src { Some(l.ctx_load(ctx::ARENA)) } else { None };
         match &f.it {
             It::Range(v, ..) => l.range(&f.body, ps[1], ps[2], &[], |s, i| {
@@ -1421,6 +1438,13 @@ impl<'h> Lower<'h> {
         let bf = l.f;
         self.u.funcs.push(bf);
         self.u.flows[id].func = self.u.funcs.len() - 1;
+        if self.opt.vector && !is_src && crate::rt::simd::has_avx512() {
+            let (l, ps, _) = Lower::new(self.h, self.u, self.opt, self.sizes, self.allocs, self.src).flow_head(fun, name + ", 8 lanes", &caps, f);
+            if let Some(vf) = vec::flow(l, f, vars, &ps) {
+                self.u.funcs.push(vf);
+                self.u.flows[id].vfunc = Some(self.u.funcs.len() - 1);
+            }
+        }
 
         let idv = self.int(id as i64);
         self.rt(if is_src { rf::rt_flow_src as usize } else { rf::rt_flow_range as usize }, &[idv, a0, a1, env, acc], Some(sp));

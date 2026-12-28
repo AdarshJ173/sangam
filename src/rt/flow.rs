@@ -292,6 +292,7 @@ unsafe fn drive(ctx: &mut Ctx, id: usize, from: usize, n: usize, start: Option<*
     let slots: Vec<Mutex<Slot>> = (from..n).map(|_| Mutex::new(Slot::default())).collect();
     let next = AtomicUsize::new(from);
     let stop = AtomicUsize::new(usize::MAX);
+    let odd = std::sync::atomic::AtomicBool::new(false);
     let accp = acc as usize;
     let enter: FlowFn = std::mem::transmute(sh.enter);
     let alone = quick || n - from <= 1 || ctx.worker;
@@ -320,7 +321,20 @@ unsafe fn drive(ctx: &mut Ctx, id: usize, from: usize, n: usize, start: Option<*
                 Ok((a, b)) => {
                     // A flow inside this one enters compiled code again on the same context.
                     let outer = c.entry_rsp;
-                    if enter(c, fl.entry, env, a, b, mine as i64) != 0 {
+                    // The vector version leaves without a trace when a chunk isn't simple; so then
+                    // do most others, and they aren't tried.
+                    let quick = fl.ventry != 0 && !odd.load(Ordering::Relaxed) && {
+                        let r = enter(c, fl.ventry, env, a, b, mine as i64) == 0;
+                        if r {
+                            sh.wide.fetch_add(1, Ordering::Relaxed);
+                        } else {
+                            c.trapped = 0;
+                            c.trap_site = 0;
+                            odd.store(true, Ordering::Relaxed);
+                        }
+                        r
+                    };
+                    if !quick && enter(c, fl.entry, env, a, b, mine as i64) != 0 {
                         sl.trap = Some((c.trapped, if c.inner_site != 0 { c.inner_site } else { c.trap_site }, c.trap_a, c.trap_b, c.msg.take()));
                         c.trapped = 0;
                         c.inner_site = 0;
