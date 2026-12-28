@@ -359,41 +359,90 @@ unsafe fn cmp_key(ty: Ty, a: *const i64, b: *const i64) -> std::cmp::Ordering {
         _ => (*a).cmp(&*b),
     }
 }
+/// Sorts rows of keys by one number at a time: a key, or eight bytes of a text from `skip` on. Then those
+/// that are still equal by the next. `o` is where the first of `tys` lies in a row.
+#[allow(clippy::too_many_arguments)]
+unsafe fn by_parts(c: &mut Ctx, v: &mut [super::sort::Pair], keys: *const i64, kw: usize, tys: &[Ty], o: usize, skip: usize, compare: &dyn Fn(u32, u32) -> std::cmp::Ordering) {
+    let Some((t, rest)) = tys.split_first() else { return };
+    let mut longest = 0;
+    for p in v.iter_mut() {
+        let k = keys.add(p.1 as usize * kw + o);
+        p.0 = match *t {
+            FLOAT => super::sort::float_key(*k as u64),
+            STR => {
+                let s = str_of(k);
+                longest = longest.max(s.len());
+                let s = s.get(skip..).unwrap_or(&[]);
+                match s.first_chunk() {
+                    Some(b) => u64::from_be_bytes(*b),
+                    None => {
+                        let mut b = [0u8; 8];
+                        b[..s.len()].copy_from_slice(s);
+                        u64::from_be_bytes(b)
+                    }
+                }
+            }
+            _ => *k as u64 ^ 1 << 63,
+        };
+    }
+    super::sort::sort(c, v);
+    if rest.is_empty() && *t != STR {
+        return;
+    }
+    let w = if *t == STR { 2 } else { 1 };
+    for r in v.chunk_by_mut(|a, b| a.0 == b.0).filter(|r| r.len() > 1) {
+        let len = |p: &super::sort::Pair| *keys.add(p.1 as usize * kw + o + 1);
+        if r.len() < 32 || skip > 200 {
+            r.sort_by(|a, b| compare(a.1, b.1));
+        } else if *t == STR && longest > skip + 8 && r.iter().any(|p| len(p) as usize > skip + 8) {
+            by_parts(c, r, keys, kw, tys, o, skip + 8, compare);
+        } else if *t == STR && r.iter().any(|p| len(p) != len(&r[0])) {
+            // Zero bytes at the end of a text: the shorter one comes first.
+            r.sort_by(|a, b| compare(a.1, b.1));
+        } else {
+            by_parts(c, r, keys, kw, rest, o + w, 0, compare);
+        }
+    }
+}
 /// Stable sort. `keys` holds one row of key words per element, or is null to compare the elements.
 pub unsafe extern "C" fn rt_sort(c: C, h: *mut Arr, e: Ty, keys: *const i64, id: usize) {
     let o = ops(c);
     let n = (*h).len;
     let st = o.t.stride(e);
-    if keys.is_null() {
+    use super::sort::{sort, Float, Int, Pair};
+    // The elements themselves are the keys, unless rows of keys were made for them.
+    let own = [e];
+    let sh: &'static super::Shared = (*c).shared;
+    let (tys, keys): (&[Ty], _) = if keys.is_null() { (&own, (*h).data as *const i64) } else { (&sh.sorts[id], keys) };
+    if tys.as_ptr() == own.as_ptr() {
         match e {
-            INT => return std::slice::from_raw_parts_mut((*h).data as *mut i64, n).sort_unstable(),
-            FLOAT => return std::slice::from_raw_parts_mut((*h).data as *mut f64, n).sort_unstable_by(|a, b| a.total_cmp(b)),
+            INT => return sort(&mut *c, std::slice::from_raw_parts_mut((*h).data as *mut Int, n)),
+            FLOAT => return sort(&mut *c, std::slice::from_raw_parts_mut((*h).data as *mut Float, n)),
             BOOL => return std::slice::from_raw_parts_mut((*h).data, n).sort_unstable(),
-            _ => return std::slice::from_raw_parts_mut((*h).data as *mut (*const u8, usize), n).sort_by(|a, b| s(a.0, a.1).cmp(s(b.0, b.1))),
+            _ => {}
         }
     }
-    let sh: &'static super::Shared = (*c).shared;
-    let tys = &sh.sorts[id];
     let kw: usize = tys.iter().map(|t| o.t.words(*t)).sum();
-    let mut ix: Vec<u32> = (0..n as u32).collect();
-    if tys.len() == 1 && tys[0] == INT {
-        ix.sort_by_key(|i| *keys.add(*i as usize));
-    } else {
-        ix.sort_by(|a, b| {
-            let (mut x, mut y) = (keys.add(*a as usize * kw), keys.add(*b as usize * kw));
-            for t in tys {
-                let r = cmp_key(*t, x, y);
-                if r.is_ne() {
-                    return r;
-                }
-                x = x.add(o.t.words(*t));
-                y = y.add(o.t.words(*t));
+    let compare = |a: u32, b: u32| {
+        let (mut x, mut y) = (keys.add(a as usize * kw), keys.add(b as usize * kw));
+        for t in tys {
+            let r = cmp_key(*t, x, y);
+            if r.is_ne() {
+                return r;
             }
-            std::cmp::Ordering::Equal
-        });
+            x = x.add(o.t.words(*t));
+            y = y.add(o.t.words(*t));
+        }
+        std::cmp::Ordering::Equal
+    };
+    let mut v: Vec<Pair> = (0..n as u32).map(|i| Pair(0, i)).collect();
+    if n < 32 {
+        v.sort_by(|a, b| compare(a.1, b.1));
+    } else {
+        by_parts(&mut *c, &mut v, keys, kw, tys, 0, 0, &compare);
     }
     let old = std::slice::from_raw_parts((*h).data, n * st).to_vec();
-    for (i, j) in ix.iter().enumerate() {
+    for (i, Pair(_, j)) in v.iter().enumerate() {
         std::ptr::copy_nonoverlapping(old.as_ptr().add(*j as usize * st), (*h).data.add(i * st), st);
     }
 }

@@ -1,0 +1,71 @@
+// Sorting takes other ways for few and many elements, narrow and wide ranges, numbers and text.
+struct P { k: int, f: float, s: str, i: int }
+fn make(n: int, seed: int, kind: int) -> [P] {
+    var v: [P] = []
+    var s = seed
+    for i in 0..n {
+        s = (s * 48271) % 2147483647
+        let k = [s % 10, s % 1000 - 500, s * 4294967291, i, n - i, if s % 50 == 0 { -s * 1000003 } else { 7 }, s][kind]
+        let w = ["", "a", "ab", "ab\0", "abcdefgh", "abcdefghi", "é", "zz"][s % 8]
+        v.push(P { k: k, f: float(k) / 7.0, s: if s % 3 == 0 { w } else { "{w}{s % 97}" }, i: i })
+    }
+    return v
+}
+fn check(v: [P], kind: int) {
+    var ints: [int] = []
+    var floats: [float] = []
+    var strs: [str] = []
+    var sum = 0
+    for p in v {
+        ints.push(p.k)
+        floats.push(p.f)
+        strs.push(p.s)
+        sum = sum ^ p.k
+    }
+    ints.sort()
+    floats.sort()
+    strs.sort()
+    var a = v
+    a.sort(by: it.k)
+    var b = v
+    b.sort(by: it.f)
+    var c = v
+    c.sort(by: it.s)
+    var d = v
+    d.sort(by: it.s, -it.k)
+    var e = v
+    e.sort(by: -it.f)
+    var x = 0
+    var n = 0
+    for i, p in a {
+        assert p.k == ints[i] and b[i].f == floats[i] and c[i].s == strs[i] and d[i].s == strs[i]
+        x = x ^ ints[i]
+        n += a[i].i + b[i].i + c[i].i + d[i].i + e[i].i
+        if i > 0 {
+            let o = i - 1
+            let q = a[o]
+            let r = c[o]
+            assert ints[o] <= ints[i] and floats[o] <= floats[i] and strs[o] <= strs[i]
+            // Equal ones keep their order.
+            assert q.k < p.k or q.i < p.i
+            assert b[o].f < b[i].f or b[o].i < b[i].i
+            assert r.s < c[i].s or r.i < c[i].i
+            assert e[o].f > e[i].f or e[o].i < e[i].i
+            assert d[o].s < d[i].s or d[o].k > d[i].k or d[o].k == d[i].k and d[o].i < d[i].i
+        }
+    }
+    assert x == sum
+    assert n == 5 * int(len(v) * (len(v) - 1) / 2)
+}
+test "sorting few and many" {
+    for kind in 0..7 {
+        for n in [0, 1, 2, 199, 200, 201, 3000, 65535, 65536, 150001] { check(make(n, 11 + kind, kind), kind) }
+    }
+}
+test "floats in order" {
+    var v = [0.0, -0.0, 1.5, -1.5, 1e300, -1e300, 1.0 / 0.0, -1.0 / 0.0, 5e-324]
+    for i in 0..300 { v.push(float(i % 7) - 3.0) }
+    v.sort()
+    for i in 1..len(v) { assert v[i - 1] <= v[i] }
+    assert v[0] == -1.0 / 0.0 and v[len(v) - 1] == 1.0 / 0.0
+}

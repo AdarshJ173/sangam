@@ -237,6 +237,14 @@ impl Map {
     }
 }
 
+/// Asks for large pages behind new memory that is about to be filled.
+pub fn huge(p: *mut u8, len: usize) {
+    let a = (p as usize).next_multiple_of(1 << 21);
+    if len > 4 << 20 {
+        unsafe { madvise(a as *mut u8, p as usize + len - a, 14) };
+    }
+}
+
 /// Asks for a range's pages in one call instead of a fault every 64 KB.
 pub fn populate(p: *const u8, len: usize) {
     if len <= SMALL {

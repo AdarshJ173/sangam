@@ -12,6 +12,7 @@ pub mod regex;
 pub mod scan;
 pub mod share;
 pub mod simd;
+pub mod sort;
 pub mod time;
 pub mod value;
 pub mod walk;
