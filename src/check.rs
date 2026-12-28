@@ -159,6 +159,19 @@ fn same_expr(a: &Expr, b: &Expr) -> bool {
         (ExprKind::Int(x), ExprKind::Int(y)) => x == y,
         (ExprKind::Field(x, n), ExprKind::Field(y, m)) => n.s == m.s && same_expr(x, y),
         (ExprKind::Index(x, i), ExprKind::Index(y, j)) => same_expr(x, y) && same_expr(i, j),
+        (ExprKind::Name(_), _) | (_, ExprKind::Name(_)) => false,
+        // Everything but the places in the source.
+        (x, y) if std::mem::discriminant(x) == std::mem::discriminant(y) => {
+            let text = |k: &ExprKind| {
+                let s = format!("{:?}", k);
+                let mut o = String::new();
+                for (i, p) in s.split("Span {").enumerate() {
+                    o += if i == 0 { p } else { p.split_once('}').map_or("", |x| x.1) };
+                }
+                o
+            };
+            text(x) == text(y)
+        }
         _ => false,
     }
 }
@@ -1167,7 +1180,7 @@ impl<'a> Checker<'a> {
             }
         };
         let seen: Vec<usize> = self.flows.iter().map(|f| f.reads.len()).collect();
-        let c = self.expr_as(c, BOOL)?;
+        let c = self.expr_as(&first_goes_in(c, l, None), BOOL)?;
         for (f, n) in self.flows.iter_mut().zip(seen) {
             let new = f.reads.split_off(n);
             f.reads.extend(new.into_iter().filter(|r| r.0 != p.root));
@@ -1387,7 +1400,30 @@ impl<'a> Checker<'a> {
                         return Ok(());
                     }
                 }
-                let c = self.cond(c);
+                let mut c = std::borrow::Cow::Borrowed(c);
+                for s in &t.stmts {
+                    let StmtKind::Assign(l, AssignOp::Set, _) = &s.k else { continue };
+                    let (l, f) = match &l.k { ExprKind::Field(o, f) => (&**o, Some(f)), _ => (l, None) };
+                    if let ExprKind::Index(m, _) = &l.k {
+                        let new = first_goes_in(&c, l, f);
+                        if same_expr(&new, &c) {
+                            continue;
+                        }
+                        // Only a look at its type.
+                        let (calls, effects, errs, vars) = (self.calls.len(), self.effects.len(), self.errs.len(), self.vars.len());
+                        let seen: Vec<usize> = self.flows.iter().map(|f| f.reads.len()).collect();
+                        let map = is_place(m) && self.expr(m, None).is_ok_and(|h| matches!(self.types.get(h.ty), T::Map(..)));
+                        self.calls.truncate(calls);
+                        self.effects.truncate(effects);
+                        self.errs.truncate(errs);
+                        self.vars.truncate(vars);
+                        self.flows.iter_mut().zip(seen).for_each(|(f, n)| f.reads.truncate(n));
+                        if map {
+                            c = std::borrow::Cow::Owned(new);
+                        }
+                    }
+                }
+                let c = self.cond(&c);
                 let c = self.err(c);
                 let t = self.block(t);
                 let e = e.as_ref().map(|b| self.block(b)).unwrap_or_default();
@@ -3490,4 +3526,19 @@ fn self_range(lo: &Expr, hi: &Expr, step: Expr, span: Span) -> Expr {
     let n = e(ExprKind::Call(Box::new(e(ExprKind::Name("int".into()))), vec![Arg { name: None, mutable: None, e: bin(BinOp::Div, far, step.clone()) }]));
     let v = bin(BinOp::Add, lo.clone(), bin(BinOp::Mul, e(ExprKind::Name("range step".into())), step));
     e(ExprKind::Comp(Box::new(v), vec![Name { s: "range step".into(), span }], Box::new(e(ExprKind::Range(Box::new(e(ExprKind::Int(0))), Box::new(n), false))), None))
+}
+
+/// `r.ms > best[k].ms` in front of `best[k] = r` is true when nothing is there yet: the first record of a
+/// group goes in, also when what it is compared by is below zero.
+fn first_goes_in(c: &Expr, l: &Expr, only: Option<&Name>) -> Expr {
+    let e = |k| Expr { k, span: c.span };
+    match &c.k {
+        ExprKind::Bin(op @ (BinOp::And | BinOp::Or), a, b) => e(ExprKind::Bin(*op, Box::new(first_goes_in(a, l, only)), Box::new(first_goes_in(b, l, only)))),
+        ExprKind::Bin(BinOp::Gt | BinOp::Ge | BinOp::Lt | BinOp::Le, a, b) if [a, b].iter().any(|x| matches!(&x.k, ExprKind::Field(o, f) if same_expr(o, l) && only.is_none_or(|n| n.s == f.s))) => {
+            let ExprKind::Index(m, k) = &l.k else { return c.clone() };
+            let has = e(ExprKind::Method(m.clone(), Name { s: "has".into(), span: c.span }, vec![Arg { name: None, mutable: None, e: (**k).clone() }]));
+            e(ExprKind::Bin(BinOp::Or, Box::new(e(ExprKind::Not(Box::new(has)))), Box::new(c.clone())))
+        }
+        _ => c.clone(),
+    }
 }

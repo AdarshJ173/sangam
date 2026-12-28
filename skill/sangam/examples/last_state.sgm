@@ -6,6 +6,6 @@ flow e in json("data/app.jsonl", {ts, level, service, user: {id: int}, ms: float
 for id, e in last.sorted().first(3) { print(id, e.service, e.level, e.ts) }
 var slowest = {}
 flow e in json("data/app.jsonl", {service, ms: float, ts}) {
-    if e.ms > slowest[e.service].ms { slowest[e.service] = e }           # `if !m.has(k) or e.ms < m[k].ms` for the smallest
+    if e.ms > slowest[e.service].ms { slowest[e.service] = e }           # `<` for the smallest; the first of a group always goes in
 }
 for s, e in slowest.sorted(by: -it.ms) { print(s, e.ms, e.ts) }

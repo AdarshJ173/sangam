@@ -192,6 +192,7 @@ impl Ops<'_> {
             }
             let takes = match *m {
                 Merge::Last => Some(true),
+                Merge::First | Merge::Best(..) if new => Some(true),
                 Merge::First => Some(false),
                 Merge::Best(at, ty, less, equal) => {
                     let (a, b) = (sv.add(at), dv.add(at) as *const i64);

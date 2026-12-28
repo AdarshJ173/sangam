@@ -1,0 +1,37 @@
+# The first record of a group always goes in, also when what it is compared by is zero or less.
+struct R { k: str, v: int, w: float, tags: [str], n: {str: int} }
+fn rows() -> [R] {
+    var xs: [R] = []
+    for i in 0..60_000 { xs.push(R{k: "k{i % 40}", v: (i * 7919 % 1000) - 1000 - i % 40, w: -float(i * 31 % 997) - 1.0, tags: ["t{i}"], n: {"a": i}}) }
+    return xs
+}
+fn want(xs: [R], top: bool) -> {str: int} {
+    var m: {str: int} = {}
+    for x in xs { if !m.has(x.k) or (top and x.v > m[x.k]) or (!top and x.v < m[x.k]) { m[x.k] = x.v } }
+    return m
+}
+fn of(m: {str: R}) -> {str: int} { return {k: r.v for k, r in m} }
+test "in a flow, in a loop, with more around it" {
+    let xs = rows()
+    var a: {str: R} = {}
+    var c: {str: R} = {}
+    var e: {str: R} = {}
+    flow x in xs { if x.v > a[x.k].v { a[x.k] = x } }
+    for x in xs { if x.v > c[x.k].v { c[x.k] = x } }
+    for x in xs { if x.w < 0.0 and x.v < e[x.k].v { e[x.k] = x } }
+    assert of(a) == want(xs, true) and of(c) == want(xs, true) and of(e) == want(xs, false)
+    assert a.len() == 40 and a["k3"].tags == c["k3"].tags
+    var f: {str: R} = {}
+    flow x in xs { if x.v < f["all {x.k}"].v { f["all {x.k}"] = x } }
+    assert f.len() == 40 and f["all k7"].v == want(xs, false)["k7"]
+    var w: {str: R} = {}
+    flow x in xs { if x.w >= w["all"].w { w["all"] = x } }
+    assert w.len() == 1 and w["all"].w == -1.0
+}
+test "a field at a time" {
+    m = {}
+    for k, v in [("a", -3), ("a", -1), ("b", 4), ("c", -9)] {
+        if v > m[k].v { m[k].v = v; m[k].n += 1 }
+    }
+    assert m["a"].v == -1 and m["b"].v == 4 and m["c"].v == -9 and m["a"].n == 2 and m.len() == 3
+}
