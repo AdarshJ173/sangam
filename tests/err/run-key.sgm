@@ -1,0 +1,7 @@
+//! R004 6
+
+fn main() {
+    let m = {"a": 1}
+    let k = "b"
+    print("{m[k]}")
+}

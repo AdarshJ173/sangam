@@ -1,0 +1,16 @@
+//! E030 10
+//! E030 11
+//! E030 12
+//! E032 13
+fn main() {
+    var last = 0
+    var n = 0
+    var s = ""
+    flow i in 0..10 {
+        last = i
+        if n > 5 { n += 1 }
+        s += "x"
+        if i == 3 { break }
+    }
+    print("{last} {n} {s}")
+}

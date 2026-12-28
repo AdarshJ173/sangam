@@ -1,0 +1,130 @@
+struct R { id: int,  g: str,  v: float }
+struct Acc { n: int,  hi: int,  names: [str] }
+
+test "sums" {
+    var a = 0
+    var b = 0.0
+    var lo = 1000
+    var hi = -1
+    var any = false
+    flow i in 0..100000 {
+        a += i
+        b += 0.5
+        lo min= i + 3
+        hi max= i
+        any |= i == 777
+    }
+    assert a == 4999950000
+    assert b == 50000.0
+    assert lo == 3
+    assert hi == 99999
+    assert any
+}
+test "start values count" {
+    var a = 5
+    var m = {"k1": 100}
+    flow i in 0..10 {
+        a += 1
+        m["k{i % 2}"] += 1
+    }
+    assert a == 15
+    assert m == {"k1": 105, "k0": 5}
+}
+test "order is kept" {
+    var xs: [int] = []
+    flow i in 0..5000 {
+        if i % 3 == 0 { xs.push(i) }
+    }
+    assert xs == [i for i in 0..5000 if i % 3 == 0]
+}
+test "own slot" {
+    var out = [0; 1000]
+    flow i in 0..1000 { out[i] = i * i }
+    assert out[999] == 998001
+    assert out[0] == 0
+    var bs = [false; 100]
+    flow i in 0..100 { bs[i] = i % 2 == 1 }
+    assert !bs[0] && bs[1]
+}
+test "map of arrays and structs" {
+    var g: {int: [str]} = {}
+    var s: {str: Acc} = {}
+    flow i in 0..1000 {
+        g[i % 3].push("n{i}")
+        let k = if i % 2 == 0 { "even" } else { "odd" }
+        s[k].n += 1
+        s[k].hi max= i
+        if i < 4 { s[k].names.push("{i}") }
+    }
+    assert g[0].len() == 334
+    assert g[1][0] == "n1"
+    assert g[2][332] == "n998"
+    assert s["even"].n == 500
+    assert s["odd"].hi == 999
+    assert s["even"].names == ["0", "2"]
+}
+test "arrays" {
+    var h = [0; 10]
+    let xs = [i * 7 for i in 0..2000]
+    flow x in xs { h[x % 10] += 1 }
+    assert h.sum() == 2000
+    var t = 0
+    flow i, x in xs { t += x - i * 7 }
+    assert t == 0
+}
+test "inner loops and memory" {
+    var n = 0
+    flow i in 0..2000 {
+        var words: [str] = []
+        for j in 0..20 { words.push("w{i}-{j}") }
+        n += words.join(",").len()
+        while false { }
+    }
+    assert n > 100000
+}
+test "json" {
+    write("/tmp/sangam-t.jsonl", "\{\"id\":1,\"g\":\"a\",\"v\":1.5\}\n\{\"v\":2,\"g\":\"b\\n\",\"id\":2,\"zz\":[1,\{\"q\":null\}]\}\n\n\{\"id\":3,\"g\":\"a\",\"v\":-1e2\}")
+    var n = 0
+    var s = 0.0
+    var gs: {str: int} = {}
+    flow r in json("/tmp/sangam-t.jsonl", R) {
+        n += r.id
+        s += r.v
+        gs[r.g] += 1
+    }
+    assert n == 6
+    assert s == -96.5
+    assert gs == {"a": 2, "b\n": 1}
+    var ids: [int] = []
+    for r in json("/tmp/sangam-t.jsonl", R) { ids.push(r.id) }
+    assert ids == [1, 2, 3]
+    assert [r.g for r in json("/tmp/sangam-t.jsonl", R) if r.v > 0.0] == ["a", "b\n"]
+}
+test "csv" {
+    write("/tmp/sangam-t.csv", "id,x,g,v\n1,zz,a,1.5\n2,\"q,\"\"q\",\"b,c\",2\n3,,d,3e1\n")
+    var n = 0
+    var gs: [str] = []
+    var v = 0.0
+    flow r in csv("/tmp/sangam-t.csv", R) {
+        n += r.id
+        gs.push(r.g)
+        v += r.v
+    }
+    assert n == 6
+    assert gs == ["a", "b,c", "d"]
+    assert v == 33.5
+}
+test "lines and scan" {
+    write("/tmp/sangam-t.txt", "GET /a 200 1.5\nPOST /b 500 2.5\nGET /a 404 0.5\n")
+    var n = 0
+    flow l in lines("/tmp/sangam-t.txt") { n += l.len() }
+    assert n == 43
+    var by: {str: int} = {}
+    var ms = 0.0
+    flow r in scan("/tmp/sangam-t.txt", "{} {path} {st:int} {ms:float}") {
+        by[r.path] += r.st
+        ms += r.ms
+    }
+    assert by == {"/a": 604, "/b": 500}
+    assert ms == 4.5
+}

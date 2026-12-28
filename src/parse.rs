@@ -82,7 +82,9 @@ impl<'a> Parser<'a> {
             return Ok(());
         }
         let at = Span { lo: self.prev().hi, hi: self.prev().hi };
-        Err(Diag::new("E010", self.span(), format!("expected `{}` {}, found {}", s, ctx, self.found())).fix(format!("add `{}`", s), at, s))
+        // In a list with more on the same line, a comma is what's missing.
+        let add = if ctx.starts_with("or `,`") && !matches!(self.cur(), Tok::Newline | Tok::Eof) { "," } else { s };
+        Err(Diag::new("E010", self.span(), format!("expected `{}` {}, found {}", s, ctx, self.found())).fix(format!("add `{}`", add), at, add))
     }
     fn name(&mut self, what: &str) -> R<Name> {
         if let Tok::Ident(s) = self.cur() {
@@ -770,7 +772,9 @@ impl<'a> Parser<'a> {
             return Ok(Expr { k: ExprKind::Array(vec![]), span: s.to(self.prev()) });
         }
         let first = self.expr()?;
-        self.nl();
+        while matches!(self.cur(), Tok::Newline) {
+            self.bump();
+        }
         if self.eat(";") {
             let n = self.expr()?;
             self.expect("]", "after the length")?;

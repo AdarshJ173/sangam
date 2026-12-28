@@ -186,7 +186,7 @@ impl<'a> Checker<'a> {
                     None => None,
                 });
             }
-            let mut acc = |list: &[Expr], me: &mut Self| -> Vec<HExpr> {
+            let acc = |list: &[Expr], me: &mut Self| -> Vec<HExpr> {
                 list.iter().filter_map(|e| { let r = me.expr_as(e, STR); me.err(r) }).collect()
             };
             let reads = acc(&f.reads, self);
@@ -1651,7 +1651,7 @@ impl<'a> Checker<'a> {
         let h = self.expr(o, None)?;
         let t = h.ty;
         let m = n.s.as_str();
-        let mut with = |me: &mut Self, b: Bi, want: &[Ty], ty: Ty| -> R<HExpr> {
+        let with = |me: &mut Self, b: Bi, want: &[Ty], ty: Ty| -> R<HExpr> {
             let mut v = vec![h.clone()];
             v.extend(me.args(m, a, want, sp)?);
             Ok(HExpr { k: HK::B(b, v), ty, span: sp })

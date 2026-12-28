@@ -173,14 +173,14 @@ pub fn changed(b: &[HS], out: &mut Vec<VarId>) {
 }
 /// The expressions directly in a statement (not those of nested statements).
 pub fn exprs(s: &HS, f: &mut impl FnMut(&HExpr)) {
-    let mut pl = |p: &Place, f: &mut dyn FnMut(&HExpr)| {
+    let pl = |p: &Place, f: &mut dyn FnMut(&HExpr)| {
         for x in &p.proj {
             if let Proj::Index(e) | Proj::Key(e) = x {
                 f(e)
             }
         }
     };
-    let mut it = |i: &It, f: &mut dyn FnMut(&HExpr)| match i {
+    let it = |i: &It, f: &mut dyn FnMut(&HExpr)| match i {
         It::Range(_, a, b) => {
             f(a);
             f(b)

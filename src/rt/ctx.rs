@@ -64,6 +64,15 @@ impl Ctx {
             tail: std::ptr::null_mut(), worker, scanners: vec![],
         })
     }
+    /// Forgets one run's memory and half-built text before the next.
+    pub fn reset(&mut self) {
+        self.arena.reset();
+        self.acc.reset();
+        self.sinks.clear();
+        self.scanners.clear();
+        self.to_err = false;
+        self.tail = std::ptr::null_mut();
+    }
     /// Stops the program with a message; compiled code checks after the call.
     #[cold]
     pub fn trap(&mut self, m: impl Into<String>) {

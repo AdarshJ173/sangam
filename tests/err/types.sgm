@@ -1,0 +1,11 @@
+//! E022 7
+//! E020 8
+//! E026 9
+//! E040 10
+fn main(p: str) {
+    let x = 1
+    let y: str = x
+    print("{z}")
+    x = 2
+    print(read(p))
+}
