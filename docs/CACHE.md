@@ -72,5 +72,5 @@ isn't read again. Numbers like `37.75` are kept as whole numbers with a scale wh
 CSV and logs are read so fast (98 MB in about 8 ms) that keeping their fields only pays for files above 256 MB;
 below that nothing is kept. We first kept them always, and 35 questions on that CSV took 2.1 s instead of 0.5.
 
-`experiments/followups` asks 35 different questions, one after another, about two real files and compares every
+`experiments/followups` asks 35 questions of one kind, one after another, about two real files and compares every
 answer with DuckDB's.

@@ -43,15 +43,17 @@ and used again piece by piece.
 
 All on real public files, on 4 cores of a virtual machine, with the files already in memory.
 
-| 35 different questions in a row, load included | crates.io index, 936 MB of JSON | COVID table, 98 MB of CSV |
+| 35 questions of one kind in a row, load included | crates.io index, 936 MB of JSON | COVID table, 98 MB of CSV |
 |---|---:|---:|
-| Sangam, a new process for each | 1.43 s | 0.48 s |
-| DuckDB kept open, loaded with only the columns that the questions need | 1.74 s | 0.71 s |
-| DuckDB kept open | 4.44 s | 1.26 s |
-| DuckDB, a new process for each | 7.25 s | 3.39 s |
-| DuckDB on the raw file, no load | 15.85 s | 6.82 s |
+| Sangam, a new process for each | 1.17 s | 0.50 s |
+| DuckDB kept open, only the columns that the questions need, in memory | 1.21 s | 0.46 s |
+| DuckDB kept open, all columns, in memory | 3.45 s | 0.77 s |
+| DuckDB, table on disk, a new process for each | 7.59 s | 3.67 s |
+| DuckDB on the raw file, no load | 16.21 s | 7.34 s |
 
-Medians of 6 runs on 2026-12-28; [method, spread and limits](experiments/followups/README.md). [bench/RESULTS.md](bench/RESULTS.md)
+At 35 questions Sangam is level with the fastest DuckDB on the JSON file and slightly behind it on the CSV; at 20 it was ahead of it on both
+(0.90 s against 1.09, 0.30 against 0.40). All 35 group by one field, count, add up or take the largest, and print the top five.
+Medians of 6 runs on 2026-12-28, compiler 484e065; [method, spread and limits](experiments/followups/README.md). [bench/RESULTS.md](bench/RESULTS.md)
 compares single jobs with twelve or so other tools, wins and losses alike.
 
 | Fresh AI agents, five questions in a row on one file | Sangam | DuckDB | Python |
@@ -68,9 +70,8 @@ with Sangam had its guide, and it saved time but no tokens.
 **Where it isn't better**
 
 - A query in a DuckDB session that is already open takes 2 to 4 ms, a new Sangam program about 13. If you know which columns
-  you will need, DuckDB is ahead after about 65 questions on the JSON file and 55 on the CSV; if you load them all, after
-  about 340 and 110. **Under review:** that was with DuckDB's table on disk. With the table in memory and only the needed columns
-  loaded, [the two were level](https://github.com/AdarshJ173/sangam/issues/6) after the 35 questions. We are timing it.
+  you will need and keep the session open, DuckDB passes Sangam at about question 40 on the JSON file and 31 on the CSV; if you load
+  them all, at about 270 and 64. The numbers above 35 are estimates.
 - On [small files](experiments/agents/round2/README.md) agents with Python finished sooner, 25 seconds against 46, and on one
   question about [large ones](experiments/agents/round3/README.md) the two were level.
 - Blood, once compiled, ran the small web log faster, and ripgrep searches a source tree as fast with one short command.
