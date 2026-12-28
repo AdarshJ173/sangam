@@ -1,0 +1,8 @@
+// Expected: `parse_json(text, R)` or similar: a log line is often a time stamp followed by JSON.
+// Got: `json` only takes a path, and nothing turns a string into a record.
+struct R { a: int }
+fn main() {
+    let line = "2026-12-01 INFO \{\"a\":1\}"
+    let r = from_json(line[16..], R)
+    print(r.a)
+}
