@@ -402,3 +402,19 @@ fn twins() {
         assert_eq!(run(env!("CARGO_BIN_EXE_sangam"), &["--no-cache", "run"]), run("python3", &["-I"]), "{}", f.display());
     }
 }
+
+/// A full disk under the output is an error, and a reader that stops early isn't.
+#[test]
+fn output_that_cannot_be_written() {
+    use std::process::{Command, Stdio};
+    for n in [3, 300_000] {
+        let p = format!("for i in 0..{} {{ print(i) }}", n);
+        let run = |out: Stdio| Command::new(env!("CARGO_BIN_EXE_sangam")).args(["-e", &p]).stdout(out).stderr(Stdio::piped()).spawn().unwrap();
+        let o = run(std::fs::OpenOptions::new().write(true).open("/dev/full").unwrap().into()).wait_with_output().unwrap();
+        assert_eq!(o.status.code(), Some(1), "{} lines", n);
+        assert!(String::from_utf8_lossy(&o.stderr).contains("can't write the output"));
+        let mut c = run(Stdio::piped());
+        drop(c.stdout.take());
+        assert!(c.wait().unwrap().success());
+    }
+}
