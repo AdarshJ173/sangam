@@ -4,9 +4,10 @@ const MONTHS: [&str; 12] = ["January", "February", "March", "April", "May", "Jun
 const DAYS: [&str; 7] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
 /// What `time(text)` tries when no format is given. `05/06/2026` isn't here: it has two readings.
-const COMMON: [&str; 12] = [
-    "%Y-%m-%dT%H:%M:%S%f%z", "%Y-%m-%d %H:%M:%S%f%z", "%Y-%m-%dT%H:%M%z", "%Y-%m-%d %H:%M%z", "%Y-%m-%d", "%d/%b/%Y:%H:%M:%S %z", "%d/%b/%Y", "%b %e %H:%M:%S",
-    "%a, %d %b %Y %H:%M:%S %z", "%a %b %e %H:%M:%S %Y", "%H:%M:%S%f", "%Y/%m/%d %H:%M:%S%f",
+/// Nor is `Dec 31 23:00:00`, which doesn't say the year.
+const COMMON: [&str; 17] = [
+    "%Y-%m-%dT%H:%M:%S%f%z", "%Y-%m-%d %H:%M:%S%f%z", "%Y-%m-%dT%H:%M%z", "%Y-%m-%d %H:%M%z", "%Y-%m-%d", "%d/%b/%Y:%H:%M:%S %z", "%d/%b/%Y",
+    "%a, %d %b %Y %H:%M:%S %z", "%a %b %e %H:%M:%S %Y %z", "%Y-%m-%d %H:%M:%S%f %z", "%Y-%m-%d %H:%M %z", "%a %b %e %H:%M:%S %Z %Y", "%d %b %Y %H:%M:%S %z", "%d %b %Y", "%b %e %Y %H:%M:%S", "%H:%M:%S%f", "%Y/%m/%d %H:%M:%S%f",
 ];
 
 fn days(y: i64, m: i64, d: i64) -> i64 {
@@ -57,6 +58,7 @@ fn name(s: &[u8], names: &[&str]) -> Option<(i64, usize)> {
 
 pub fn parse(s: &[u8], f: &str) -> Option<i64> {
     let (mut y, mut m, mut d) = (1970, 1, 1);
+    let year = f.contains(['Y', 'y', 'F', 'D']);
     let (mut h, mut mi, mut sec, mut ms, mut off) = (0, 0, 0, 0, 0);
     let (mut pm, mut epoch, mut yday) = (None, None, None);
     let mut i = 0;
@@ -161,7 +163,8 @@ pub fn parse(s: &[u8], f: &str) -> Option<i64> {
                     Some(b'Z') if s.get(i + 1).is_none_or(|b| !b.is_ascii_alphabetic()) => i += 1,
                     Some(x) if x.is_ascii_alphabetic() => {
                         let n = s[i..].iter().take_while(|b| b.is_ascii_alphabetic()).count();
-                        if c == b'z' && !matches!(&s[i..i + n], b"UTC" | b"GMT") {
+                        // Other names of zones mean different things in different places.
+                        if !matches!(&s[i..i + n], b"UTC" | b"GMT" | b"UT") {
                             return None;
                         }
                         i += n;
@@ -190,7 +193,7 @@ pub fn parse(s: &[u8], f: &str) -> Option<i64> {
         }
         h = h % 12 + if p { 12 } else { 0 };
     }
-    if !(1..=12).contains(&m) || d < 1 || d > month_days(if y == 1970 { 1972 } else { y }, m) || h > 24 || mi > 59 || sec > 60 {
+    if !(1..=12).contains(&m) || d < 1 || d > month_days(if year { y } else { 1972 }, m) || h > 23 && (h, mi, sec) != (24, 0, 0) || mi > 59 || sec > 60 {
         return None;
     }
     let z = match yday { Some(j) => days(y, 1, 1) + j - 1, None => days(y, m, d) };
@@ -247,7 +250,7 @@ fn quick(s: &[u8]) -> Option<i64> {
         _ => return None,
     }
     let (h, mi, sec) = t;
-    if bad != 0 || !(1..=12).contains(&m) || d < 1 || d > month_days(if y == 1970 { 1972 } else { y }, m) || h > 24 || mi > 59 || sec > 60 {
+    if bad != 0 || !(1..=12).contains(&m) || d < 1 || d > month_days(y, m) || h > 23 && (h, mi, sec) != (24, 0, 0) || mi > 59 || sec > 60 {
         return None;
     }
     Some((((days(y, m, d) * 24 + h) * 60 + mi - off) * 60 + sec) * 1000 + ms)

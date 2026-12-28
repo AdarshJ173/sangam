@@ -1,0 +1,2 @@
+//! R004 2
+print(time("Mon Dec 28 10:00:00 EST 2026", "%a %b %d %H:%M:%S %Z %Y"))

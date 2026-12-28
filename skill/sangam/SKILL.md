@@ -291,7 +291,7 @@ use `for`. Every `flow` above works with `for` too.
   string's end, `s[0]` and `s[-1]` are one character, and `s.byte(i)`, counted in bytes, is a number (`"a"` is 97).
 - str, patterns: `s.matches(r"^\d+$")`, `s.captures(r"(\w+)=(\d+)")` is `[whole, group 1, ...]` or `[]`,
   `s.find_all(p)`, `s.replace_all(p, "$2-$1")`, `s.split_all(p)`. `split`, `replace` and `find` take plain text.
-- times: `time(s)` reads ISO, web log, mail and syslog times as seconds, `time(s, "%d.%m.%Y")` others;
+- times: `time(s)` reads ISO, web log, mail, git and `date` times as seconds (a syslog time has no year: `time("2026 " + s, "%Y %b %d %H:%M:%S")`), `time(s, "%d.%m.%Y")` others;
   `time_ms`, `format_time(t, "%Y-%m")`, `now()`.
 - array: `len push pop first(n) last(n) contains index_of join sum max min sort sorted reverse clear
   remove(i)`, pieces `xs[1..]`. Sort by keys with `it`: `xs.sort(by: -it.n, it.name)`. `x in xs` works.

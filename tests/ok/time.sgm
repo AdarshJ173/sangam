@@ -6,7 +6,7 @@ test "reading times" {
     assert time("28/Dec/2026:10:00:00 +0000") == t and time("[28/Dec/2026:12:00:00 +0200]") == t
     assert time("Mon, 28 Dec 2026 10:00:00 GMT") == t
     assert time("2017-05-16 00:00:00.008") == 1_494_892_800
-    assert time("Dec 10 07:02:47") - time("Dec 10 06:55:48") == 419
+    assert time("Dec 10 07:02:47", "%b %d %H:%M:%S") - time("Dec 10 06:55:48", "%b %d %H:%M:%S") == 419
     assert time("08:05:32") == 29_132
     assert time("17/May/2015") < time("01/Jun/2015")
     assert time("28.12.26 10h", "%d.%m.%y %Hh") == t

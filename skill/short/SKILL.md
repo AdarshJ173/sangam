@@ -58,7 +58,7 @@ flow p in files("src/**/*.{c,h}"): ..               # and inside it `for i, line
 
 - `"{x}"` inserts values in every string, with or without the `f`; a plain brace is `\{`.
 - A match is the array `[whole, group 1, ..]`, so `m[1]` or `m.group(1)`, and `[]` if there is none. Patterns have no look-ahead, look-behind or back references.
-- Times: `time(s)` turns ISO, web log, mail and syslog times into seconds; `time(s, "%d.%m.%Y")` others; `format_time(t, "%Y-%m-%d %H:%M")`.
+- Times: `time(s)` turns ISO, web log, mail, git and `date` times into seconds; a syslog time has no year, so `time("2026 " + s, "%Y %b %d %H:%M:%S")`; `time(s, "%d.%m.%Y")` others; `format_time(t, "%Y-%m-%d %H:%M")`.
 - Reading a missing `m[k]` stops the program; `m.get(k, 0)`, `k in m`. `m.top(10)` is `most_common(10)` with ties by key; `m.sorted()` goes by key.
 - Sets are maps to `true`: `sorted(a & b)`, `a | b`, `a - b`, `len(a)`. Arrays and maps print as JSON.
 - `#` starts a comment; `//` divides, as in Python. `None` and `try` don't exist: give fields and variables a start value.

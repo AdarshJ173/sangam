@@ -1,0 +1,11 @@
+# Dates as git, mail and `date` write them, and what isn't a time.
+test "git and date" {
+    let t = 1798462859
+    assert time("2026-12-28 05:00:59 -0800") == t and time("Mon Dec 28 05:00:59 2026 -0800") == t
+    assert time("Mon, 28 Dec 2026 13:00:59 +0000") == t and time("28 Dec 2026 13:00:59 +0000") == t
+    assert time("Mon Dec 28 13:00:59 UTC 2026") == t and time("2026-12-28 13:00:59 UTC") == t
+    assert time("Mon Dec 28 13:00:59 2026") == t and time("2026-12-28 05:00 -0800") == t - 59
+    assert time("Dec 28 2026 13:00:59") == t and time("28 Dec 2026") == t - 46859
+    assert time("2026-12-28 24:00:00") == time("2026-12-29") and time("2024-02-29") == 1709164800
+    assert time("2026 Dec 28 13:00:59", "%Y %b %d %H:%M:%S") == t
+}

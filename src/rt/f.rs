@@ -1205,7 +1205,15 @@ pub unsafe extern "C" fn rt_builtin(c: C, b: i64, ty: Ty, a: *const i64, o: *mut
             match t {
                 Some(t) => *o = t.div_euclid(*a.add(4)),
                 None => {
+                    let zone = |f: &str| f.contains("%Z") && s.split(|b| !b.is_ascii_alphabetic()).any(|w| w.len() > 2 && w.is_ascii() && w.iter().all(u8::is_ascii_uppercase));
+                    let year = f.is_empty() && super::time::parse(s.trim_ascii(), "%b %e %H:%M:%S").is_some();
                     let s = String::from_utf8_lossy(&s[..s.len().min(60)]).to_string();
+                    if year {
+                        return c.trap(format!("\"{}\" doesn't say the year; put it in front, as in `time(\"2026 \" + s, \"%Y %b %d %H:%M:%S\")`", s));
+                    }
+                    if zone(&String::from_utf8_lossy(f)) {
+                        return c.trap(format!("the zone in \"{}\" can't be told from its name: only UTC and GMT are known, or a number as in `+0530` with `%z`", s));
+                    }
                     c.trap(if f.is_empty() { format!("can't read \"{}\" as a time; say how it is written, as in `time(s, \"%d/%m/%Y %H:%M\")`", s) } else { format!("\"{}\" isn't written as \"{}\"", s, String::from_utf8_lossy(f)) })
                 }
             }
