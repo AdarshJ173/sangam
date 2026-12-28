@@ -26,6 +26,7 @@ Files from before 80a560c lack `kind`, `machine`, `memory_mb` and `kernel`; they
 | `loop`, `report` | building and running after an edit of the part that reads the file, or of the part that prints |
 | `again` | running unchanged once more |
 | `series` | the program, then five edits one after another |
+| `disk` | running with the input dropped from memory first (files named `disk` have little else) |
 | `load` | loading the file into DuckDB (`ducktab` only) |
 
 `disagree` lists each input for which tools printed different answers. `busy_before` is the share of the processor that

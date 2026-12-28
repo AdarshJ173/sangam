@@ -137,7 +137,7 @@ def main():
            "All tools ran on that machine, with the same input, and printed the same answer unless it says otherwise. Times are medians in milliseconds, with the fastest and slowest run in brackets.",
            "\"Answer after an edit\" is what someone waits for after changing the program: building it again, where the language needs that, and running it. \"First run\" leaves building out.",
            "Before an edit every program has run once. Sangam keeps results and fields from that run on disk and uses them again; no other tool here keeps anything. Its first run starts with nothing kept, compiling included.",
-           "The input is in memory already, except in the column that says otherwise.",
+           "The input is in memory already, except under \"input on disk\": there it was dropped from memory first, though file names and what the virtual machine's host remembers were not.",
            "Peak memory counts the parts of a file that a tool maps into memory, so tools that map files (Sangam, Rust, Go, Blood) look larger than tools that read them.",
            "`run.py` has the details. Losses and failures stay in.", ""]
     if missing := [t for t in list(TITLES) if t not in d["jobs"]]:
@@ -146,7 +146,7 @@ def main():
     if real:
         out += ["## Real data", ""] + [l for k, j in real.items() for l in job_table(k, j)]
     for s in swarms:
-        head = ["## Many agents at once", "", f"Compiler at commit `{s['compiler']}`, on the real data. `swarm.py` has the questions and programs.", ""]
+        head = ["## Many agents at once", "", f"Compiler at commit `{s['compiler']}`, on the real data. `swarm.py` has the questions and programs.", "Every question is a new process, as when separate agents ask. Starting DuckDB takes most of the time of its loaded rows; one open DuckDB that all agents share would be faster, and isn't tried here.", ""]
         out += ([] if head[2] in out else head) + swarm_table(s)
     if gen:
         out += ["## Generated data and pure computing", "", "Made by `gen.py`, whose block of 60,000 records repeats, so these say less about real use.",

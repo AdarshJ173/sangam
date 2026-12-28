@@ -4,7 +4,7 @@ Measured on 4 cores of a virtual machine (Intel(R) Xeon(R) Processor @ 2.30GHz).
 All tools ran on that machine, with the same input, and printed the same answer unless it says otherwise. Times are medians in milliseconds, with the fastest and slowest run in brackets.
 "Answer after an edit" is what someone waits for after changing the program: building it again, where the language needs that, and running it. "First run" leaves building out.
 Before an edit every program has run once. Sangam keeps results and fields from that run on disk and uses them again; no other tool here keeps anything. Its first run starts with nothing kept, compiling included.
-The input is in memory already, except in the column that says otherwise.
+The input is in memory already, except under "input on disk": there it was dropped from memory first, though file names and what the virtual machine's host remembers were not.
 Peak memory counts the parts of a file that a tool maps into memory, so tools that map files (Sangam, Rust, Go, Blood) look larger than tools that read them.
 `run.py` has the details. Losses and failures stay in.
 
@@ -39,21 +39,21 @@ Against the fastest other tool that starts from the raw file, on each job. Level
 
 Compiler `484e065`, 2026-12-28 13:50 UTC.
 
-| Tool | Answer after an edit | … of the report only | First run | First build | Rebuild | CPU s | Peak MB |
-|---|--:|--:|--:|--:|--:|--:|--:|
-| DuckDB, loaded first | 80.0 | 80.4 | 72.9 (72.5–85.6) |  |  | 0.09 | 56 |
-| **Sangam** | 147 | 35.1 | 179 (154–193) |  |  | 0.58 | 923 |
-| DuckDB | 400 | 451 | 367 (332–447) |  |  | 1.22 | 258 |
-| DuckDB from Python | 496 | 512 | 431 (410–549) |  |  | 1.30 | 298 |
-| Go | 1,077 | 1,140 | 861 (684–1,013) | 180 | 183 | 3.28 | 909 |
-| Polars | 1,156 | 1,138 | 1,009 (860–1,095) |  |  | 3.17 | 986 |
-| Rust | 1,201 | 1,245 | 394 (329–408) | 801 | 789 | 1.49 | 903 |
-| Blood | 1,585 | 1,774 | 254 (200–260) | 2,128 | 1,480 | 0.94 | 906 |
-| Blood, dev build | 1,710 | 1,583 | 1,385 (865–1,396) | 1,157 | 375 | 5.31 | 907 |
-| Bun | 2,819 | 2,887 | 2,565 (2,395–2,926) |  |  | 2.88 | 105 |
-| Node | 4,070 | 4,004 | 4,109 (4,036–4,182) |  |  | 4.22 | 174 |
-| Python | 9,315 | 7,698 | 6,362 (5,966–6,758) |  |  | 6.34 | ≤ 34 |
-| jq | 14,416 | 18,941 | 14,873 (14,511–15,235) |  |  | 14.81 | 40 |
+| Tool | Answer after an edit | … of the report only | First run | … input on disk | First build | Rebuild | CPU s | Peak MB |
+|---|--:|--:|--:|--:|--:|--:|--:|--:|
+| DuckDB, loaded first | 80.0 | 80.4 | 72.9 (72.5–85.6) | 102 (89.7–112) |  |  | 0.09 | 56 |
+| **Sangam** | 147 | 35.1 | 179 (154–193) | 535 (506–598) |  |  | 0.58 | 923 |
+| DuckDB | 400 | 451 | 367 (332–447) | 620 (575–679) |  |  | 1.22 | 258 |
+| DuckDB from Python | 496 | 512 | 431 (410–549) | 740 (671–812) |  |  | 1.30 | 298 |
+| Go | 1,077 | 1,140 | 861 (684–1,013) | 1,410 (1,359–1,530) | 180 | 183 | 3.28 | 909 |
+| Polars | 1,156 | 1,138 | 1,009 (860–1,095) | 1,570 (1,534–1,668) |  |  | 3.17 | 986 |
+| Rust | 1,201 | 1,245 | 394 (329–408) | 872 (801–909) | 801 | 789 | 1.49 | 903 |
+| Blood | 1,585 | 1,774 | 254 (200–260) | 765 (717–844) | 2,128 | 1,480 | 0.94 | 906 |
+| Blood, dev build | 1,710 | 1,583 | 1,385 (865–1,396) | 1,567 (1,393–1,619) | 1,157 | 375 | 5.31 | 907 |
+| Bun | 2,819 | 2,887 | 2,565 (2,395–2,926) | 3,757 (3,615–3,797) |  |  | 2.88 | 105 |
+| Node | 4,070 | 4,004 | 4,109 (4,036–4,182) | 4,884 (4,249–5,449) |  |  | 4.22 | 174 |
+| Python | 9,315 | 7,698 | 6,362 (5,966–6,758) | 8,882 (8,443–9,689) |  |  | 6.34 | ≤ 34 |
+| jq | 14,416 | 18,941 | 14,873 (14,511–15,235) | 17,551 (16,355–18,884) |  |  | 14.81 | 40 |
 
 Sangam, run again unchanged: 25.2 (23.8–28.1) ms. The program and then five edits of its reading part, one after another: 175, 151, 42.4, 51.7, 47.5, 45.2 ms. They left 94.1 MB on disk.
 
@@ -63,22 +63,22 @@ Loading the file into DuckDB first took 3,626 ms and 9.3 CPU s, and the database
 
 Compiler `484e065`, 2026-12-28 13:50 UTC.
 
-| Tool | Answer after an edit | … of the report only | First run | First build | Rebuild | CPU s | Peak MB |
-|---|--:|--:|--:|--:|--:|--:|--:|
-| **Sangam** | 14.4 | 15.0 | 18.5 (17.0–29.0) |  |  | 0.06 | 98 |
-| DuckDB, loaded first | 66.8 | 67.3 | 66.1 (65.7–71.9) |  |  | 0.08 | 45 |
-| DuckDB | 203 | 235 | 248 (237–255) |  |  | 0.58 | 141 |
-| Go | 227 | 244 | 73.1 (68.6–74.0) | 171 | 162 | 0.26 | 98 |
-| Polars | 235 | 234 | 245 (221–267) |  |  | 0.37 | 166 |
-| DuckDB from Python | 288 | 317 | 333 (306–373) |  |  | 0.65 | 170 |
-| mawk | 347 | 357 | 350 (343–493) |  |  | 0.35 | ≤ 35 |
-| Blood, dev build | 387 | 506 | 64.0 (49.6–68.4) | 1,112 | 358 | 0.19 | 96 |
-| Bun | 570 | 584 | 579 (541–687) |  |  | 0.63 | 156 |
-| Rust | 609 | 620 | 64.4 (55.5–75.8) | 707 | 564 | 0.23 | 96 |
-| Node | 700 | 703 | 788 (716–994) |  |  | 0.82 | 169 |
-| pandas | 748 | 736 | 811 (721–1,214) |  |  | 1.16 | 86 |
-| Blood | 1,164 | 1,356 | 17.0 (13.9–18.3) | 2,046 | 1,244 | 0.04 | 96 |
-| Python | 1,221 | 1,225 | 1,277 (1,214–1,750) |  |  | 1.27 | ≤ 35 |
+| Tool | Answer after an edit | … of the report only | First run | … input on disk | First build | Rebuild | CPU s | Peak MB |
+|---|--:|--:|--:|--:|--:|--:|--:|--:|
+| **Sangam** | 14.4 | 15.0 | 18.5 (17.0–29.0) | 66.1 (58.7–73.2) |  |  | 0.06 | 98 |
+| DuckDB, loaded first | 66.8 | 67.3 | 66.1 (65.7–71.9) | 102 (78.7–111) |  |  | 0.08 | 45 |
+| DuckDB | 203 | 235 | 248 (237–255) | 243 (236–261) |  |  | 0.58 | 141 |
+| Go | 227 | 244 | 73.1 (68.6–74.0) | 113 (106–132) | 171 | 162 | 0.26 | 98 |
+| Polars | 235 | 234 | 245 (221–267) | 300 (296–366) |  |  | 0.37 | 166 |
+| DuckDB from Python | 288 | 317 | 333 (306–373) | 381 (366–425) |  |  | 0.65 | 170 |
+| mawk | 347 | 357 | 350 (343–493) | 393 (368–600) |  |  | 0.35 | ≤ 35 |
+| Blood, dev build | 387 | 506 | 64.0 (49.6–68.4) | 99.5 (95.5–104) | 1,112 | 358 | 0.19 | 96 |
+| Bun | 570 | 584 | 579 (541–687) | 769 (616–799) |  |  | 0.63 | 156 |
+| Rust | 609 | 620 | 64.4 (55.5–75.8) | 102 (97.3–109) | 707 | 564 | 0.23 | 96 |
+| Node | 700 | 703 | 788 (716–994) | 872 (738–966) |  |  | 0.82 | 169 |
+| pandas | 748 | 736 | 811 (721–1,214) | 984 (876–1,008) |  |  | 1.16 | 86 |
+| Blood | 1,164 | 1,356 | 17.0 (13.9–18.3) | 84.5 (74.2–89.9) | 2,046 | 1,244 | 0.04 | 96 |
+| Python | 1,221 | 1,225 | 1,277 (1,214–1,750) | 1,663 (1,341–1,863) |  |  | 1.27 | ≤ 35 |
 
 Sangam, run again unchanged: 23.2 (2.9–26.7) ms. The program and then five edits of its reading part, one after another: 18.0, 17.6, 17.4, 23.8, 14.4, 14.8 ms.
 
@@ -88,19 +88,19 @@ Loading the file into DuckDB first took 1,238 ms and 2.0 CPU s, and the database
 
 Compiler `484e065`, 2026-12-28 13:50 UTC.
 
-| Tool | Answer after an edit | … of the report only | First run | First build | Rebuild | CPU s | Peak MB |
-|---|--:|--:|--:|--:|--:|--:|--:|
-| **Sangam** | 3.3 | 3.5 | 4.1 (3.8–5.1) |  |  | 0.00 | ≤ 35 |
-| mawk | 13.5 | 12.8 | 13.9 (13.3–18.4) |  |  | 0.01 | ≤ 35 |
-| Bun | 20.9 | 19.3 | 23.6 (19.8–24.9) |  |  | 0.03 | 41 |
-| Python | 23.2 | 21.2 | 21.6 (20.7–31.5) |  |  | 0.02 | ≤ 35 |
-| Node | 43.3 | 44.1 | 45.4 (41.6–69.9) |  |  | 0.05 | 50 |
-| DuckDB | 85.2 | 81.5 | 100 (89.1–107) |  |  | 0.11 | 53 |
-| DuckDB from Python | 147 | 148 | 184 (143–202) |  |  | 0.19 | 80 |
-| Go | 178 | 182 | 3.7 (3.6–4.1) | 192 | 177 | 0.00 | ≤ 35 |
-| Blood, dev build | 303 | 286 | 5.5 (4.3–6.7) | 753 | 290 | 0.01 | ≤ 35 |
-| Rust | 374 | 355 | 4.5 (4.2–5.8) | 532 | 355 | 0.00 | ≤ 35 |
-| Blood | 950 | 924 | 3.1 (2.8–4.0) | 1,532 | 938 | 0.00 | ≤ 35 |
+| Tool | Answer after an edit | … of the report only | First run | … input on disk | First build | Rebuild | CPU s | Peak MB |
+|---|--:|--:|--:|--:|--:|--:|--:|--:|
+| **Sangam** | 3.3 | 3.5 | 4.1 (3.8–5.1) | 4.8 (4.6–5.6) |  |  | 0.00 | ≤ 35 |
+| mawk | 13.5 | 12.8 | 13.9 (13.3–18.4) | 14.2 (13.8–18.2) |  |  | 0.01 | ≤ 35 |
+| Bun | 20.9 | 19.3 | 23.6 (19.8–24.9) | 25.5 (22.3–27.6) |  |  | 0.03 | 41 |
+| Python | 23.2 | 21.2 | 21.6 (20.7–31.5) | 23.4 (22.5–26.8) |  |  | 0.02 | ≤ 35 |
+| Node | 43.3 | 44.1 | 45.4 (41.6–69.9) | 46.7 (45.2–52.4) |  |  | 0.05 | 50 |
+| DuckDB | 85.2 | 81.5 | 100 (89.1–107) | 91.2 (81.8–112) |  |  | 0.11 | 53 |
+| DuckDB from Python | 147 | 148 | 184 (143–202) | 158 (156–162) |  |  | 0.19 | 80 |
+| Go | 178 | 182 | 3.7 (3.6–4.1) | 4.3 (4.0–4.4) | 192 | 177 | 0.00 | ≤ 35 |
+| Blood, dev build | 303 | 286 | 5.5 (4.3–6.7) | 5.5 (5.1–6.1) | 753 | 290 | 0.01 | ≤ 35 |
+| Rust | 374 | 355 | 4.5 (4.2–5.8) | 6.0 (5.7–7.1) | 532 | 355 | 0.00 | ≤ 35 |
+| Blood | 950 | 924 | 3.1 (2.8–4.0) | 4.7 (3.9–5.0) | 1,532 | 938 | 0.00 | ≤ 35 |
 
 Sangam, run again unchanged: 3.4 (3.3–4.3) ms. The program and then five edits of its reading part, one after another: 3.9, 3.7, 3.0, 3.1, 3.1, 3.0 ms.
 
@@ -108,23 +108,24 @@ Sangam, run again unchanged: 3.4 (3.3–4.3) ms. The program and then five edits
 
 Compiler `484e065`, 2026-12-28 13:50 UTC.
 
-| Tool | Answer after an edit | … of the report only | First run | First build | Rebuild | CPU s | Peak MB |
-|---|--:|--:|--:|--:|--:|--:|--:|
-| **Sangam** | 243 | 221 | 247 (224–262) |  |  | 0.89 | 58 |
-| ripgrep | 269 | 261 | 265 (250–305) |  |  | 1.03 | ≤ 35 |
-| git grep | 657 | 624 | 659 (587–682) |  |  | 1.54 | 99 |
-| Rust | 665 | 630 | 255 (251–272) | 532 | 402 | 0.96 | 73 |
-| GNU grep | 855 | 756 | 760 (749–959) |  |  | 0.77 | ≤ 35 |
-| Go | 1,144 | 1,120 | 970 (931–1,047) | 169 | 153 | 2.83 | 149 |
-| Node | 1,663 | 1,535 | 1,581 (1,520–1,851) |  |  | 1.67 | 128 |
-| Bun | 1,750 | 1,628 | 1,804 (1,558–1,900) |  |  | 2.19 | 152 |
-| Python | 3,200 | 2,536 | 2,607 (2,413–2,817) |  |  | 2.60 | 57 |
+| Tool | Answer after an edit | … of the report only | First run | … input on disk | First build | Rebuild | CPU s | Peak MB |
+|---|--:|--:|--:|--:|--:|--:|--:|--:|
+| **Sangam** | 243 | 221 | 247 (224–262) | 2,874 (2,708–3,008) |  |  | 0.89 | 58 |
+| ripgrep | 269 | 261 | 265 (250–305) | 3,413 (3,278–3,670) |  |  | 1.03 | ≤ 35 |
+| git grep | 657 | 624 | 659 (587–682) | 3,425 (3,247–3,674) |  |  | 1.54 | 99 |
+| Rust | 665 | 630 | 255 (251–272) | 2,966 (2,743–3,084) | 532 | 402 | 0.96 | 73 |
+| GNU grep | 855 | 756 | 760 (749–959) | 7,882 (7,078–8,034) |  |  | 0.77 | ≤ 35 |
+| Go | 1,144 | 1,120 | 970 (931–1,047) | 3,330 (3,174–3,453) | 169 | 153 | 2.83 | 149 |
+| Node | 1,663 | 1,535 | 1,581 (1,520–1,851) | 8,743 (8,491–9,344) |  |  | 1.67 | 128 |
+| Bun | 1,750 | 1,628 | 1,804 (1,558–1,900) | 8,738 (8,131–9,078) |  |  | 2.19 | 152 |
+| Python | 3,200 | 2,536 | 2,607 (2,413–2,817) | 10,505 (9,204–10,850) |  |  | 2.60 | 57 |
 
 Sangam, run again unchanged: 241 (230–247) ms. The program and then five edits of its reading part, one after another: 214, 213, 230, 221, 209, 227 ms.
 
 ## Many agents at once
 
 Compiler at commit `484e065`, on the real data. `swarm.py` has the questions and programs.
+Every question is a new process, as when separate agents ask. Starting DuckDB takes most of the time of its loaded rows; one open DuckDB that all agents share would be faster, and isn't tried here.
 
 ### Each process asks for the ten highest places by a different column of the 98 MB CSV, all 4 cores
 
