@@ -2,8 +2,9 @@ import { readdirSync, readFileSync } from "fs"
 let n = 0, hits = 0
 const walk = d => {
   for (const e of readdirSync(d, { withFileTypes: true })) {
+    if (e.name[0] === ".") continue
     const p = d + "/" + e.name
-    if (e.isDirectory()) { if (e.name !== ".git") walk(p) }
+    if (e.isDirectory()) walk(p)
     else if (e.isFile()) {
       const b = readFileSync(p)
       let k = 0

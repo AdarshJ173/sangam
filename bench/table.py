@@ -9,7 +9,7 @@ import json, os, statistics, sys
 
 from run import HERE, NAMES
 
-TITLES = {"crates": "Yanked versions by crate, 936 MB of JSON lines", "covid": "Cases by place, 98 MB CSV with 67 columns", "weblog": "Status codes and missing pages, 2.4 MB web log", "tree": "Lines with one word in the Linux kernel, 98,264 files",
+TITLES = {"crates": "Yanked versions by crate, 936 MB of JSON lines", "covid": "Cases by place, 98 MB CSV with 67 columns", "weblog": "Status codes and missing pages, 2.4 MB web log", "tree": "Lines with one word in the Linux kernel, 97,787 files",
           "hello": "Print a line", "errors": "Server errors by path, 501 MB JSON lines", "csv": "Bytes by path, 510 MB CSV", "access": "Totals by status and method, 509 MB web log", "ips": "Bytes by address, 509 MB web log",
           "grep": "Lines with a word, 509 MB", "nbody": "Planet simulation", "mandel": "Mandelbrot set", "matmul": "Matrix product, 700 x 700", "sieve": "Prime sieve", "fib": "Recursion", "sort": "Sort 5 million integers", "collatz": "Collatz lengths", "memo": "Dependent map updates"}
 

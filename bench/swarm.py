@@ -77,9 +77,10 @@ SANGAM_TREE = """fn main(dir: str) reads dir {
 PYTHON_TREE = """import os, sys
 n = 0
 for d, ds, fs in os.walk(sys.argv[1]):
-    if ".git" in ds:
-        ds.remove(".git")
+    ds[:] = [x for x in ds if x[0] != "."]
     for f in fs:
+        if f[0] == ".":
+            continue
         p = os.path.join(d, f)
         if not os.path.islink(p):
             with open(p, "rb") as h:
@@ -127,9 +128,9 @@ def programs(job, n):
             P["Blood"] = [({"main.blood": blood_table(c), "package.blood": 'Package { name: "covid", entry: "covid.main" }\n'}, ["sh", "-c", f'{BLOOD} build --release -o q >/dev/null && ./q "$1"', "sh", arg]) for c in q]
             P["Blood, dev build"] = [(f, [c[0], c[1], c[2].replace("--release", "--dev"), *c[3:]]) for f, c in P["Blood"]]
     else:
-        P["ripgrep"] = [({}, ["sh", "-c", "rg --no-ignore --hidden -g '!.git' -cF \"$1\" \"$2\" | awk -F: '{ n += $NF } END { print n + 0 }'", "sh", w, arg]) for w in q]
-        P["GNU grep"] = [({}, ["sh", "-c", 'grep -rhF --exclude-dir=.git "$1" "$2" | wc -l', "sh", w, arg]) for w in q]
-        P["git grep"] = [({}, ["sh", "-c", 'git -C "$2" grep -hF "$1" | wc -l', "sh", w, arg]) for w in q]
+        P["ripgrep"] = [({}, ["sh", "-c", "rg --no-ignore -cF \"$1\" \"$2\" | awk -F: '{ n += $NF } END { print n + 0 }'", "sh", w, arg]) for w in q]
+        P["GNU grep"] = [({}, ["sh", "-c", 'grep -rhF --exclude=".*" --exclude-dir=".*" "$1" "$2" | wc -l', "sh", w, arg]) for w in q]
+        P["git grep"] = [({}, ["sh", "-c", 'git -C "$2" grep -hF "$1" -- . ":(exclude,glob)**/.*" ":(exclude,glob)**/.*/**" | wc -l', "sh", w, arg]) for w in q]
     return P
 
 

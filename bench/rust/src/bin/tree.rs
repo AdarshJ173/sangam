@@ -4,8 +4,9 @@ fn walk(d: &Path) -> (i64, i64) {
     let (mut dirs, mut files): (Vec<PathBuf>, Vec<PathBuf>) = (vec![], vec![]);
     for e in std::fs::read_dir(d).unwrap() {
         let e = e.unwrap();
+        if e.file_name().as_encoded_bytes()[0] == b'.' { continue }
         let t = e.file_type().unwrap();
-        if t.is_dir() && e.file_name() != ".git" { dirs.push(e.path()) }
+        if t.is_dir() { dirs.push(e.path()) }
         if t.is_file() { files.push(e.path()) }
     }
     let f = memchr::memmem::Finder::new("EXPORT_SYMBOL_GPL(");

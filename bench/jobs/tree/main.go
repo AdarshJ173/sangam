@@ -44,8 +44,11 @@ func main() {
 		})
 	}
 	filepath.WalkDir(os.Args[1], func(p string, d fs.DirEntry, err error) error {
-		if d.IsDir() && d.Name() == ".git" {
-			return filepath.SkipDir
+		if d.Name()[0] == '.' {
+			if d.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
 		}
 		if d.Type().IsRegular() {
 			paths <- p

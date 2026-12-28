@@ -1,0 +1,9 @@
+# files("dir/**") leaves out names that start with a dot, without a word, and the guide doesn't say so. In the Linux
+# source that is 477 of 98,264 files: `list_for_each_entry_safe` counts 5,367 lines where grep -r finds 5,375 (8 in .clang-format).
+# There is no way to ask for them: "dir/**/.*" finds hidden files, but not those below a hidden directory.
+# Wanted: a way to include them, and a line in the guide.
+fn main(dir: str) reads dir {
+    var n = 0
+    flow path in files(dir + "/**") { n += 1 }
+    print(n)
+}

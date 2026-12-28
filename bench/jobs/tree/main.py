@@ -1,9 +1,10 @@
 import os, sys
 n = hits = 0
 for d, ds, fs in os.walk(sys.argv[1]):
-    if ".git" in ds:
-        ds.remove(".git")
+    ds[:] = [x for x in ds if x[0] != "."]
     for f in fs:
+        if f[0] == ".":
+            continue
         p = os.path.join(d, f)
         if os.path.islink(p):
             continue
