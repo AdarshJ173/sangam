@@ -8,8 +8,9 @@ description: Answer questions about large local data files by writing a small Sa
 A statically typed language for programs you write once and run at once. It looks like Rust and Python,
 compiles in about a millisecond, and uses every core for a `flow` loop.
 
-Take Python instead when the file is small and the job needs regular expressions, dates, a parser for some
-language, or a library. Sangam has none of these, and on small files nobody will notice its speed.
+Take Python instead when the files are small (tens of megabytes) or the job needs a library or a parser for some
+language: there you won't notice the speed. **Ask everything you know you want in one program**: one pass over
+the file can fill any number of maps. For a later question on the same file just write the next program.
 
 ```sh
 sangam run job.sgm app.jsonl --top 5       # arguments follow main's parameters, by order or by name
@@ -26,19 +27,21 @@ Every program below runs as shown, on the files in `data/`.
 
 <!-- examples/json_logs.sgm -->
 ```rust
-// JSON lines: count, group, percentiles. A field without a default must be in every record; other keys are ignored.
+// JSON lines: several questions in one pass, which costs one read of the file.
 struct User { id: int }
-struct Event { ts: str, level: str, service: str, user: User, ms: float, error: str = "" }
+struct Event { ts: str, level: str, service: str, user: User, ms: float, error: str = "" }   // other keys are ignored
 struct Stat { n: int, errors: int, worst: float, ms: [float], users: {int: bool} }
 
 fn main(log: str) reads log {
     var by: {str: Stat} = {}
     var causes: {str: int} = {}
+    var hours: {str: int} = {}
     flow e in json(log, Event) {
         by[e.service].n += 1                      // a missing key starts at zero, empty or its default
         by[e.service].worst max= e.ms
         by[e.service].ms.push(e.ms)
         by[e.service].users[e.user.id] |= true    // {K: bool} is the set
+        hours[e.ts[..13]] += 1
         if e.level == "error" {
             by[e.service].errors += 1
             causes[e.error] += 1
@@ -49,7 +52,8 @@ fn main(log: str) reads log {
         let ms = s.ms.sorted()
         print("{name}: {s.n} events, {100.0 * float(s.errors) / float(s.n):.1}% errors, median {ms[ms.len() / 2]:.1} ms, worst {s.worst:.1}, {s.users.len()} users")
     }
-    for c in causes.keys().sorted(by: -causes[it], it) { print("{causes[c]} {c}") }
+    for c in causes.keys().sorted(by: -causes[it], it).first(10) { print("{causes[c]} {c}") }
+    for h in hours.keys().sorted() { print("{h} {hours[h]}") }
 }
 ```
 
@@ -73,41 +77,25 @@ fn main(path: str) reads path {
 }
 ```
 
-## Dates and patterns by hand
+## Patterns and times
 
 <!-- examples/log_dates.sgm -->
 ```rust
-// No dates and no regular expressions: turn a time into a number you can sort and subtract.
-fn seconds(t: str) -> int {                       // 01/Dec/2026:10:05:00, right for any two days of one month
-    let hms = [int(x) for x in t[12..20].split(":")]
-    return int(t[0..2]) * 86400 + hms[0] * 3600 + hms[1] * 60 + hms[2]
-}
-fn day(t: str) -> str {                           // 2026-12-01 sorts as text
-    let m = "JanFebMarAprMayJunJulAugSepOctNovDec".find(t[3..6]) / 3 + 1
-    return "{t[7..11]}-{str(100 + m).last(2)}-{t[0..2]}"
-}
-fn digits_to_n(s: str) -> str {                   // /api/items/17 -> /api/items/N
-    var out = ""
-    var last = false
-    for i in 0..s.len() {
-        let digit = s.byte(i) >= 48 and s.byte(i) <= 57
-        if digit and !last { out += "N" }
-        if !digit { out += s[i..i + 1] }
-        last = digit
-    }
-    return out
-}
-
+// Patterns and times. `r"..."` keeps backslashes, and `r#"..."#` may hold quotes too. `captures` gives [whole, group 1, ...], or [] without a match.
 struct Seen { n: int, first: int = int_max, last: int = 0 }
 
 fn main(log: str) reads log {
     var by: {str: Seen} = {}
     var kinds: {str: int} = {}
-    flow r in scan(log, "{ip} - - [{time}] \"{} {path} {}\" {}") {
-        by["{day(r.time)} {r.ip}"].n += 1
-        by["{day(r.time)} {r.ip}"].first min= seconds(r.time)
-        by["{day(r.time)} {r.ip}"].last max= seconds(r.time)
-        kinds[digits_to_n(r.path)] += 1
+    flow line in lines(log) {
+        let m = line.captures(r#"^(\S+) .*\[([^\]]+)\] "(\w+) (\S+)"#)
+        if m.len() == 0 { continue }
+        let t = time(m[2])                        // seconds since 1970; knows ISO, log and mail formats
+        let key = "{format_time(t, "%Y-%m-%d")} {m[1]}"
+        by[key].n += 1
+        by[key].first min= t
+        by[key].last max= t
+        kinds["{m[3]} {m[4].replace_all(r"\d+", "N")}"] += 1
     }
     for k in by.keys().sorted() { print("{k}: {by[k].n} requests in {by[k].last - by[k].first} s") }
     for k in kinds.keys().sorted(by: -kinds[it], it) { print("{kinds[k]:>4}  {k}") }
@@ -277,7 +265,7 @@ has no line numbers. When a step needs an earlier one, use `for`. Every loop abo
 ## Everything built in
 
 - Types: `int` (64-bit), `float`, `bool`, `str`, `[T]`, `{K: V}`, `struct`. No null, tuples, sets,
-  closures, classes, `match`, imports, regular expressions or dates: write a small function instead.
+  closures, classes, `match` or imports.
 - `let` is fixed, `var` can change. An empty literal needs its type: `var xs: [int] = []`. One statement a
   line, or `;` between them.
 - `int` and `float` never mix: `float(n) / 2.0`. `int / int` drops the fraction. `int(x)`, `float(x)` and
@@ -292,15 +280,20 @@ has no line numbers. When a step needs an earlier one, use `for`. Every loop abo
   first(n) last(n) int float int_or float_or`, pieces `s[2..5]`. `find` gives -1 when absent. Positions are
   bytes; `s.byte(i)` is a number (`"a"` is 97) and `s[i..i + 1]` is one character. A piece outside the
   string stops the program.
+- str, patterns: `s.matches(r"^\d+$")`, `s.captures(r"(\w+)=(\d+)")` is `[whole, group 1, ...]` or `[]`,
+  `s.find_all(p)`, `s.replace_all(p, "$2-$1")`, `s.split_all(p)`. `split`, `replace` and `find` take plain text.
+- times: `time(s)` reads ISO, web log, mail and syslog times as seconds, `time(s, "%d.%m.%Y")` others;
+  `time_ms`, `format_time(t, "%Y-%m")`, `now()`.
 - array: `len push pop first(n) last(n) contains index_of join sum max min sort sorted reverse clear
   remove(i)`, pieces `xs[1..]`. Sort by keys with `it`: `xs.sort(by: -it.n, it.name)`. `x in xs` works.
 - map: `len has get(key, default) keys values remove clear`, `for k, v in m`, `m[k] += 1`. Reading a
-  missing `m[k]` stops the program, `m[k].n` too: ask `m.has(k)` first. Maps keep insertion order.
+  missing `m[k]` stops the program: use `get` or `has`. Outside a `flow`, `m[k].n` of a missing key is the default. Maps keep insertion order.
 - Files: `lines(path)`, `json(path, Struct)`, `csv(path, Struct)`, `scan(path, "pattern")`, `read(path)`,
   `files(pattern)`, `write(path, text)`, `append(path, text)`. Loop over the first four;
-  `[r.x for r in json(path, R)]` makes an array. A path may hold `*` and `**`, and `-` is standard input.
+  `[r.x for r in json(path, R)]` makes an array. A path may hold `*` and `**`, not
+  `[ab]`; it may end in `.gz`; `-` is standard input.
 - `json` reads objects one after another, or an array of them, indented or not. A field may be a struct, an
-  array or a map, and a key that may be absent needs a default. `from_json(text, T)` reads a string.
+  array or a map. A key that may be absent or null needs a default, and takes it. `from_json(text, T)` reads a string.
 - A field has the key's or column's exact name, capitals too, with `_` for spaces and signs:
   `dev-dependencies` is `dev_dependencies`, `userId` is `userId`, `order id` is `order_id`.
 - `csv`: an empty cell needs a default, as in `age: float = -1.0`. The separator may be `,`, `;` or a tab.
