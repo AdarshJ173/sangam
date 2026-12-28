@@ -8,10 +8,10 @@ line      tests that ran a changed line or its neighbours: a perfect selector, a
 function  tests that ran any line of the changed function, and every test for a change outside functions: pytest-testmon's rule
 file      tests that ran any function of the changed file
 """
-import ast, collections, glob, json, os, re, statistics, sys
+import ast, collections, glob, json, os, random, re, sqlite3, statistics, sys
 import xml.etree.ElementTree as ET
 
-import coverage
+from coverage.numbits import numbits_to_nums
 
 repo, covdir, junit, hunks = sys.argv[1:]
 dur = collections.Counter()
@@ -25,22 +25,24 @@ def key(nodeid):
     return (re.sub(r"\.py$", "", p[0]) + "".join("/" + x for x in p[1:-1]), p[-1])
 
 
+wanted = {h[0] for hs in json.load(open(hunks)).values() for h in hs}
 lines = collections.defaultdict(lambda: collections.defaultdict(set))  # file -> line -> test numbers
 ids, times = {}, []
-for f in glob.glob(covdir + "/cov.*"):
+for f in glob.glob(covdir + "/cov.*"):  # read the tables directly: the library's own calls take minutes here
     if f.endswith(".log"):
         continue
-    d = coverage.CoverageData(f)
-    d.read()
-    for m in d.measured_files():
-        rel = os.path.relpath(m, repo)
-        for ln, cs in d.contexts_by_lineno(m).items():
-            for c in cs:
-                if c:
-                    if c not in ids:
-                        ids[c] = len(times)
-                        times.append(dur.get(key(c), 0.0))
-                    lines[rel][ln].add(ids[c])
+    db = sqlite3.connect(f)
+    num = {}
+    for i, c in db.execute("select id, context from context where context != ''"):
+        if c not in ids:
+            ids[c] = len(times)
+            times.append(dur.get(key(c), 0.0))
+        num[i] = ids[c]
+    files = {i: os.path.relpath(p, repo) for i, p in db.execute("select id, path from file")}
+    for fi, ci, bits in db.execute("select file_id, context_id, numbits from line_bits"):
+        if ci in num and files[fi] in wanted:
+            for ln in numbits_to_nums(bits):
+                lines[files[fi]][ln].add(num[ci])
 total = sum(times)
 print(f"{len(times)} tests ran library code, {total:.0f} s of {sum(dur.values()):.0f} s in {len(dur)} tests")
 
@@ -77,3 +79,15 @@ print(f"one change at a time ({len(rows['line'])} different ones), share of suit
 for r, v in rows.items():
     v.sort()
     print(f"  {r:9} median {statistics.median(v):5.1f}%, mean {statistics.mean(v):5.1f}%, a quarter are over {v[int(.75 * len(v))]:.1f}%")
+
+# Agents ran the whole suite 24 times in 7 sessions, with about 80 changes each: some 23 changes between two runs.
+rnd, hs = random.Random(20261228), [json.load(open(hunks))[k] for k in json.load(open(hunks))]
+for size in (3, 10, 23):
+    got = collections.defaultdict(list)
+    for _ in range(40):
+        ses = [h for h in rnd.choice(hs) if tuple(h[:3]) in seen]
+        # neighbours in the same files, as in real work, not scattered changes
+        i = rnd.randrange(max(1, len(ses) - size + 1))
+        for r in rows:
+            got[r].append(share(set().union(*(seen[tuple(h[:3])][r] for h in ses[i:i + size]))))
+    print(f"{size:3} neighbouring changes, mean of 40 draws: " + ", ".join(f"{r} {statistics.mean(v):.0f}%" for r, v in got.items()))

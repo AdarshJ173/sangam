@@ -1,0 +1,26 @@
+     runs log found data file read size known  >=50MB  share  text 3+ cmds
+C      66        66             46         26       1   1.5%     0       0
+       tasks with a big file: 1 of 57
+       of the wait: commands naming a data file 1.04%, a known big one 0.07%; plain searches, reads and fitting scripts 5.08% (42 of 771 took 1 s or more)
+       linux-6.9.tar 144 MB
+     runs log found data file read size known  >=50MB  share  text 3+ cmds
+D      41        41              9          1       0   0.0%     0       0
+       tasks with a big file: 0 of 41
+       of the wait: commands naming a data file 0.12%, a known big one 0.00%; plain searches, reads and fitting scripts 6.40% (67 of 103 took 1 s or more)
+     runs log found data file read size known  >=50MB  share  text 3+ cmds
+E1     84        84             79         24       0   0.0%     0       0
+       tasks with a big file: 0 of 12
+       of the wait: commands naming a data file 9.87%, a known big one 0.00%; plain searches, reads and fitting scripts 1.84% (130 of 4127 took 1 s or more)
+     runs log found data file read size known  >=50MB  share  text 3+ cmds
+E2    232       232            227         20       0   0.0%     0       0
+       tasks with a big file: 0 of 29
+       of the wait: commands naming a data file 1.34%, a known big one 0.00%; plain searches, reads and fitting scripts 4.53% (233 of 6922 took 1 s or more)
+     runs log found data file read size known  >=50MB  share  text 3+ cmds
+E4    108       108             88         75      51  47.2%    51      50
+       tasks with a big file: 3 of 26
+       subject_versions.csv 80 MB, identity_aliases.csv 169 MB, subject_versions.csv 90 MB, subject_versions.csv 87 MB, identity_aliases.csv 166 MB, identity_aliases.csv 158 MB, subject_versions.csv 85 MB, subject_versions.csv 89 MB
+     runs log found data file read size known  >=50MB  share  text 3+ cmds
+F     237       237            237        196     128  54.0%     0     113
+       tasks with a big file: 4 of 6
+       of the wait: commands naming a data file 45.73%, a known big one 18.49%; plain searches, reads and fitting scripts 0.79% (31 of 729 took 1 s or more)
+       og_raw_counts.h5ad 115 MB, Parse_10M_PBMC_100K_subset.h5ad 1591 MB, 4T1_viable_post_norm.h5ad 81 MB, illumina_pipseeker.h5ad 138 MB, 4T1_viable_post_norm.h5ad 77 MB, Parse_10M_PBMC_100K_subset.h5ad 1500 MB, illumina_pipseeker.h5ad 132 MB, og_raw_counts.h5ad 110 MB

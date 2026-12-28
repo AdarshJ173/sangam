@@ -1,0 +1,15 @@
+29023 tests ran library code, 299 s of 299 s in 29026 tests
+high/run-1       76 changes, all together affect: line 67.1%, function 100.0%, file 89.4%
+low/run-1        55 changes, all together affect: line 67.6%, function 100.0%, file 89.4%
+max/run-1        83 changes, all together affect: line 67.7%, function 100.0%, file 89.4%
+max/run-2       176 changes, all together affect: line 67.4%, function 100.0%, file 89.4%
+max/run-3        76 changes, all together affect: line 67.6%, function 100.0%, file 89.4%
+medium/run-1     79 changes, all together affect: line 67.5%, function 100.0%, file 89.4%
+xhigh/run-1      75 changes, all together affect: line 67.4%, function 100.0%, file 89.4%
+one change at a time (304 different ones), share of suite time affected:
+  line      median   0.6%, mean   6.8%, a quarter are over 3.5%
+  function  median  11.9%, mean  38.5%, a quarter are over 100.0%
+  file      median  58.9%, mean  60.5%, a quarter are over 76.8%
+  3 neighbouring changes, mean of 40 draws: line 22%, function 67%, file 63%
+ 10 neighbouring changes, mean of 40 draws: line 29%, function 93%, file 66%
+ 23 neighbouring changes, mean of 40 draws: line 49%, function 100%, file 74%

@@ -1,0 +1,12 @@
+
+E2: 232 runs, wait 18.11 h, model 83.6%, tools 16.4%
+  commands with a fitting script: 502, 219.7 s whole = 0.34% of the wait; nothing else in the command: 299, 67.7 s = 0.10%; any Python script: 2.05%
+  to save 5% of the wait, each fitting script would have to take 6.5 s
+  their seconds: median 0.214, 90% 0.277, 99% 0.618, longest 0.95; over 1 s: 0
+  tool time: search or read 27.0% (6437), tests 26.9% (1449), python file 13.3% (737), build 13.0% (400), python script 9.5% (1893), install 5.6% (62), git 4.1% (1019), wait 0.5% (8), other 0.1% (41)
+
+F: 237 runs, wait 36.49 h, model 50.4%, tools 49.6%
+  commands with a fitting script: 62, 133.5 s whole = 0.10% of the wait; nothing else in the command: 47, 5.5 s = 0.00%; any Python script: 33.68%
+  to save 5% of the wait, each fitting script would have to take 106.0 s
+  their seconds: median 0.112, 90% 0.126, 99% 0.246, longest 0.25; over 1 s: 0
+  tool time: python script 67.8% (3197), python file 26.0% (600), tests 4.2% (56), search or read 1.4% (667), wait 0.3% (4), other 0.3% (21), build 0.0% (7), install 0.0% (8), git 0.0% (1)
