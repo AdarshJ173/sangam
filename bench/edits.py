@@ -14,7 +14,7 @@ EDITS = {
                                        (r"\+= v\.yanked as", "+= {k} * v.yanked as"), (r"\{ 1 \} else", "{{ {k} }} else"), (r"then 1 else", "then {k} else"),
                                        (r"count\(\*\) filter", "{k} * count(*) filter"), (r'pl\.col\("yanked"\)\.sum\(\)', '({k} * pl.col("yanked").sum())')]), "report": ([9, 8, 7, 6, 5], TOP)},
     "covid": {"loop": ([2, 3, 4, 5, 6], [(r"\+= r\.new_cases", "+= {k}.0 * r.new_cases"), (r"s\[0\] \+= float", "s[0] += {k} * float"), (r"d\.groupby", "d.assign(new_cases=d.new_cases * {k}).groupby"),
-                                      (r"sum\(new_cases::double\)", "{k} * sum(new_cases::double)"), (r'pl\.col\("new_cases"\)\.sum\(\)', 'pl.col("new_cases").sum() * {k}'), (r"\+= \$c;", "+= {k} * $c;"), (r"s\.c \+= ", "s.c += {k} * "),
+                                      (r"sum\(new_cases::double\)", "{k} * sum(new_cases::double)"), (r"sum\(new_cases\)", "{k} * sum(new_cases)"), (r'pl\.col\("new_cases"\)\.sum\(\)', 'pl.col("new_cases").sum() * {k}'), (r"\+= \$c;", "+= {k} * $c;"), (r"s\.c \+= ", "s.c += {k} * "),
                                       (r"s\.cases \+= c\b", "s.cases += {k} * c"), (r"s\.cases \+= f\(b\)", "s.cases += {k}.0 * f(b)"), (r"path, cases, worst\)$", "path, {k}.0 * cases, worst)")]), "report": ([9, 8, 7, 6, 5], TOP)},
     "weblog": {"loop": ([304, 301, 500, 206, 416], [(r"404", "{k}")]), "report": ([9, 8, 7, 6, 5], TOP)},
     "tree": {"loop": (["EXPORT_SYMBOL(", "MODULE_LICENSE(", "MODULE_AUTHOR(", "module_init(", "MODULE_ALIAS("], [(r"EXPORT_SYMBOL_GPL\(", "{k}")]), "report": ([1, 2, 3, 4, 5], [(r"lines in", "lines ({k}) in")])},
