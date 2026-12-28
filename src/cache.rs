@@ -154,7 +154,9 @@ pub fn dir() -> Option<PathBuf> {
 
 fn write(p: PathBuf, b: &[u8]) {
     let Some(d) = p.parent() else { return };
-    let t = d.join(format!(".{}.tmp", std::process::id()));
+    // Several threads of one process may be here at once, so the process's number isn't enough.
+    static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let t = d.join(format!(".{}-{}.tmp", std::process::id(), N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
     if std::fs::create_dir_all(d).is_ok() && std::fs::write(&t, b).is_ok() && std::fs::rename(&t, &p).is_err() {
         let _ = std::fs::remove_file(&t);
     }
