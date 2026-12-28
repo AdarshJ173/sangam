@@ -52,7 +52,7 @@ flow e in json("data/app.jsonl", {ts, level, service, user: {id: int}, ms: float
     }
 }
 for name, s in by.sorted() {                      # by key
-    print("{name}: {s.n} events, {100 * s.errors / s.n:.1}% errors, median {s.ms.sorted()[s.ms.len() / 2]:.1} ms, worst {s.worst:.1}, {s.users.len()} users")
+    print("{name}: {s.n} events, {100 * s.errors / s.n:.1}% errors, median {s.ms.sorted()[s.ms.len() // 2]:.1} ms, worst {s.worst:.1}, {s.users.len()} users")
 }
 for c, n in causes.top(10) { print(n, c) }        # biggest first, ties by key
 for h, n in hours.sorted() { print(h, n) }
@@ -272,8 +272,8 @@ use `for`. Every `flow` above works with `for` too.
   `by[k].push(x)`, `xs.push({name: k, n: 3})`. One statement a line, or `;` between them.
 - A record in a loop's `{name, n: int, ok = false, note = ""}`: a bare name is `str`, a default gives the type.
 - Numbers work as in Python: `7 / 2` is `3.5`, an `int` becomes a `float` beside one, and a `var total = 0` that
-  floats are added to is a float. `int(a / b)` drops the fraction, and so does `/` in an index or map key:
-  `xs[xs.len() / 2]`, `hist[ms / 50 * 50]` with an int `ms`. `a // 60` is Python's whole division, `x ** 2` a power,
+  floats are added to is a float. `a // b` is Python's whole division:
+  `xs[xs.len() // 2]`, `hist[int(ms) // 50 * 50]`. `x ** 2` is a power,
   and `-7 % 3` is `2`. After a value `//` always divides; comments start with `#`. `int(x)`, `float(x)`, `str(x)` and `round(x, 2)` convert; `round(x)` is an int.
 - `&& || !` or `and or not`, `x in xs`, `x not in xs`. `if name { .. }` asks whether text, an array or a map isn't
   empty. A field that no `min=` or `max=` has reached prints as `null` and stops the program when it is used:

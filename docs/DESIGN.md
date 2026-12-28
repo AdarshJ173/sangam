@@ -66,8 +66,8 @@ Small enough to learn from one page, because no model has been trained on it.
 - **What an agent writes should run.** Every rejected program costs a turn, seconds where running takes
   milliseconds. So a type is only needed where it can't be found from use, and a Python habit with one clear
   meaning is accepted. On 2026-12-28 we wrote 25 small programs with Python habits: 21 were rejected, and one
-  gave a wrong answer in silence, because `errors / total` dropped the fraction. So `/` now gives a float, except
-  where only an int makes sense (`xs[n / 2]`), and an int becomes a float beside one. The cost: ints above 2^53
+  gave a wrong answer in silence, because `errors / total` dropped the fraction. So `/` now gives a float
+  everywhere, `//` divides into whole numbers, and an int becomes a float beside one. The cost: ints above 2^53
   lose digits there, as in Python and JavaScript.
 - Errors are JSON on request, with the exact edit that fixes them; `sangam fix` applies it.
 

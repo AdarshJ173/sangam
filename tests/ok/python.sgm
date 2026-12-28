@@ -4,10 +4,10 @@ test "numbers" {
     for x in [1.5, 2] { total += x }
     assert total == 3.5 and total / 2 == 1.75 and 1 / 4 == 0.25
     let xs = [5, 3, 9]
-    assert xs[len(xs) / 2] == 3 and xs[(0 + len(xs)) / 2 + 1] == 9 and int(0.95 * len(xs)) == 2
+    assert xs[len(xs) // 2] == 3 and xs[(0 + len(xs)) // 2 + 1] == 9 and int(0.95 * len(xs)) == 2
     assert max(xs) == 9 and min(1, 0.5) == 0.5 and sum(xs) == 17 and round(3.14159, 2) == 3.14
     var hist = {}
-    for i in 0..40 { hist[i / 10 * 10] += 1 }
+    for i in 0..40 { hist[i // 10 * 10] += 1 }
     assert hist.len() == 4 and hist[30] == 10
 }
 test "slices, sorting, loops" {

@@ -64,9 +64,8 @@ pub struct Checker<'a> {
     /// Variables that were set to what another place holds, where, and variables whose contents change, where.
     copied: HashMap<VarId, (Span, String)>,
     changed: HashMap<VarId, Vec<Span>>,
-    /// Whole numbers are wanted from the next expression, so `/` between ints drops the fraction there: 1 if
-    /// that is only so when it is a division itself, 2 if also in the parts of a sum or product.
-    cut: u8,
+    /// The next expression stands in `int(..)`: a division of two ints there needs no float in between.
+    cut: bool,
     /// `sorted(m.items(), key=..)` leaves equal ones in the order they came, unlike `m.sorted(by: ..)`.
     stable: bool,
 }
@@ -247,7 +246,7 @@ pub fn check(src: &str, p: Program) -> (Hir, Vec<Diag>) {
         let mut c = Checker {
             src, types: Types::default(), struct_ids: HashMap::new(), sigs: vec![], fn_ids: HashMap::new(), consts: HashMap::new(), errs: vec![],
             vars: vec![], scopes: vec![], flows: vec![], looping: vec![], loops: 0, ret: VOID, cur: 0, calls: vec![], effects: vec![], outs: vec![], texts: HashMap::new(),
-            written: HashMap::new(), loose: HashMap::new(), shapes, scans, new: false, hoisted: vec![], copied: HashMap::new(), changed: HashMap::new(), cut: 0, stable: false,
+            written: HashMap::new(), loose: HashMap::new(), shapes, scans, new: false, hoisted: vec![], copied: HashMap::new(), changed: HashMap::new(), cut: false, stable: false,
         };
         for (i, (at, name, s)) in c.shapes.iter().enumerate().filter(|s| s.1 .2.known()) {
             let same = c.shapes[..i].iter().filter(|s| s.1 == *name).count();
@@ -808,7 +807,7 @@ impl<'a> Checker<'a> {
         // The keys and the value are checked again when the statement is.
         let (calls, effects, errs, vars) = (self.calls.len(), self.effects.len(), self.errs.len(), self.vars.len());
         let steps: Option<Vec<Step>> = path.iter().rev().map(|p| match p {
-            Ok(k) => match { self.cut = 2; self.shape_of(k)? } {
+            Ok(k) => match self.shape_of(k)? {
                 Shape::Is(t) => Some(Step::Key(t)),
                 _ => None,
             },
@@ -963,8 +962,16 @@ impl<'a> Checker<'a> {
     }
     /// An int where only an int makes sense: an index, an end of a range.
     fn index(&mut self, e: &Expr, t: Ty) -> R<HExpr> {
-        self.cut = 2 * (t == INT) as u8;
-        self.expr_as(e, t)
+        let h = self.expr(e, Some(t))?;
+        if (h.ty, t) == (FLOAT, INT) {
+            let d = Diag::new("E022", e.span, "this needs a whole number, and this is a float");
+            // `xs[n / 2]`: as in Python, `/` always gives a float.
+            return Err(match &e.k {
+                ExprKind::Bin(BinOp::Div, a, b) => d.fix("divide with `//`, which gives an int", Span { lo: a.span.hi, hi: b.span.lo }, " // "),
+                _ => d.note(None, "`a // b` divides into whole numbers, and `int(x)` drops the fraction"),
+            });
+        }
+        self.want(h, t)
     }
     /// What decides an `if` or `while`. As in Python, text and collections count as true when they aren't
     /// empty, and numbers when they aren't 0.
@@ -2348,7 +2355,6 @@ impl<'a> Checker<'a> {
                 Err(self.unknown(n, sp))
             }
             ExprKind::Neg(a) => {
-                self.cut = if cut == 2 { 2 } else { 0 };
                 let a = self.expr(a, want)?;
                 if !matches!(a.ty, INT | FLOAT) {
                     return Err(self.op_err(sp, "-", a.ty));
@@ -2690,7 +2696,7 @@ impl<'a> Checker<'a> {
         Diag::new("E022", sp, format!("`{}` doesn't work on {}", op, self.types.name(t)))
     }
 
-    fn bin(&mut self, op: BinOp, a: &Expr, b: &Expr, want: Option<Ty>, sp: Span, cut: u8) -> R<HExpr> {
+    fn bin(&mut self, op: BinOp, a: &Expr, b: &Expr, want: Option<Ty>, sp: Span, cut: bool) -> R<HExpr> {
         use BinOp::*;
         let mk = |k, ty| Ok(HExpr { k, ty, span: sp });
         if matches!(op, And | Or) {
@@ -2742,14 +2748,11 @@ impl<'a> Checker<'a> {
         // Literals take the other side's type, so `x * 2` works for a float `x`.
         let lit = |e: &Expr| matches!(&e.k, ExprKind::Int(_)) || matches!(&e.k, ExprKind::Neg(x) if matches!(x.k, ExprKind::Int(_)));
         let hint = if arith { want.filter(|t| *t == FLOAT) } else { None };
-        let pass = if cut == 2 && arith { 2 } else { 0 };
-        self.cut = pass;
         let (mut x, mut y) = if lit(a) && !lit(b) {
             let y = self.expr(b, hint)?;
             (self.expr(a, Some(y.ty))?, y)
         } else {
             let x = self.expr(a, hint)?;
-            self.cut = pass;
             let y = self.expr(b, Some(x.ty))?;
             (x, y)
         };
@@ -2763,7 +2766,7 @@ impl<'a> Checker<'a> {
             }
         }
         // An int becomes a float beside one, and `/` gives a float unless only an int makes sense.
-        if matches!((x.ty, y.ty), (INT, FLOAT) | (FLOAT, INT)) || op == Div && cut == 0 && (x.ty, y.ty) == (INT, INT) {
+        if matches!((x.ty, y.ty), (INT, FLOAT) | (FLOAT, INT)) || op == Div && !cut && (x.ty, y.ty) == (INT, INT) {
             if let (Div, HK::Int(0)) = (op, &y.k) {
                 return Err(Diag::new("E022", sp, "this always divides by zero"));
             }
@@ -2970,7 +2973,7 @@ impl<'a> Checker<'a> {
             }
             "int" | "float" | "str" => {
                 one(1)?;
-                self.cut = (n == "int") as u8;
+                self.cut = n == "int";
                 let h = self.expr(&a[0].e, None)?;
                 let (b, t) = match n {
                     "int" => (Bi::ToInt, INT),

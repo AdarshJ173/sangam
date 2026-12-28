@@ -8,5 +8,5 @@ fn main(n: int) {
     xs.sort()
     var h = 0
     for i, v in xs { h = (h * 31 + v * (i % 7)) % 1000000007 }
-    print("{xs[0]} {xs[n / 2]} {xs[n - 1]} {h}")
+    print("{xs[0]} {xs[n // 2]} {xs[n - 1]} {h}")
 }

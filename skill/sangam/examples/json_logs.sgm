@@ -14,7 +14,7 @@ flow e in json("data/app.jsonl", {ts, level, service, user: {id: int}, ms: float
     }
 }
 for name, s in by.sorted() {                      # by key
-    print("{name}: {s.n} events, {100 * s.errors / s.n:.1}% errors, median {s.ms.sorted()[s.ms.len() / 2]:.1} ms, worst {s.worst:.1}, {s.users.len()} users")
+    print("{name}: {s.n} events, {100 * s.errors / s.n:.1}% errors, median {s.ms.sorted()[s.ms.len() // 2]:.1} ms, worst {s.worst:.1}, {s.users.len()} users")
 }
 for c, n in causes.top(10) { print(n, c) }        # biggest first, ties by key
 for h, n in hours.sorted() { print(h, n) }
