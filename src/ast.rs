@@ -1,0 +1,150 @@
+//! Syntax tree, straight from the parser.
+
+use crate::diag::Span;
+
+#[derive(Clone, Debug)]
+pub struct Name {
+    pub s: String,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug)]
+pub enum TyKind {
+    Named(String),
+    Array(Box<TyX>),
+    Map(Box<TyX>, Box<TyX>),
+}
+#[derive(Clone, Debug)]
+pub struct TyX {
+    pub k: TyKind,
+    pub span: Span,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum BinOp {
+    Add, Sub, Mul, Div, Rem,
+    Eq, Ne, Lt, Le, Gt, Ge,
+    And, Or,
+    BitAnd, BitOr, BitXor, Shl, Shr,
+    In,
+}
+impl BinOp {
+    pub fn text(self) -> &'static str {
+        use BinOp::*;
+        match self {
+            Add => "+", Sub => "-", Mul => "*", Div => "/", Rem => "%", Eq => "==", Ne => "!=", Lt => "<", Le => "<=", Gt => ">", Ge => ">=",
+            And => "&&", Or => "||", BitAnd => "&", BitOr => "|", BitXor => "^", Shl => "<<", Shr => ">>", In => "in",
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub enum StrPieceX {
+    Text(String),
+    /// The expression, plus an optional number of decimals: `{x:.2}`.
+    Expr(Expr, Option<u32>),
+}
+
+#[derive(Clone, Debug)]
+pub enum ExprKind {
+    Int(i64),
+    Float(f64),
+    Bool(bool),
+    /// Pieces, and the raw text between the quotes (scan patterns need it).
+    Str(Vec<StrPieceX>, String),
+    Name(String),
+    Bin(BinOp, Box<Expr>, Box<Expr>),
+    Neg(Box<Expr>),
+    Not(Box<Expr>),
+    Call(Box<Expr>, Vec<Arg>),
+    Method(Box<Expr>, Name, Vec<Arg>),
+    Index(Box<Expr>, Box<Expr>),
+    Slice(Box<Expr>, Option<Box<Expr>>, Option<Box<Expr>>),
+    Field(Box<Expr>, Name),
+    Struct(Name, Vec<(Name, Expr)>),
+    Array(Vec<Expr>),
+    Fill(Box<Expr>, Box<Expr>),
+    Map(Vec<(Expr, Expr)>),
+    Range(Box<Expr>, Box<Expr>, bool),
+    If(Box<Expr>, Box<Expr>, Box<Expr>),
+    /// `[e for x in xs if c]`, with one or two loop names.
+    Comp(Box<Expr>, Vec<Name>, Box<Expr>, Option<Box<Expr>>),
+}
+#[derive(Clone, Debug)]
+pub struct Expr {
+    pub k: ExprKind,
+    pub span: Span,
+}
+#[derive(Clone, Debug)]
+pub struct Arg {
+    pub name: Option<Name>,
+    pub mutable: Option<Span>,
+    pub e: Expr,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AssignOp {
+    Set, Add, Sub, Mul, Div, Rem, Or, And, Max, Min,
+}
+
+#[derive(Clone, Debug)]
+pub enum StmtKind {
+    Let { mutable: bool, name: Name, ty: Option<TyX>, e: Expr },
+    Assign(Expr, AssignOp, Expr),
+    Expr(Expr),
+    If(Expr, Block, Option<Block>),
+    While(Expr, Block),
+    /// `for` and `flow` share their syntax.
+    For { flow: bool, names: Vec<Name>, it: Expr, body: Block },
+    Return(Option<Expr>),
+    Break,
+    Continue,
+    Assert(Expr),
+}
+#[derive(Clone, Debug)]
+pub struct Stmt {
+    pub k: StmtKind,
+    pub span: Span,
+}
+#[derive(Clone, Debug)]
+pub struct Block {
+    pub stmts: Vec<Stmt>,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug)]
+pub struct Param {
+    pub name: Name,
+    pub mutable: bool,
+    pub ty: TyX,
+    pub default: Option<Expr>,
+}
+#[derive(Clone, Debug)]
+pub struct Fn {
+    pub name: Name,
+    pub params: Vec<Param>,
+    pub ret: Option<TyX>,
+    pub reads: Vec<Expr>,
+    pub writes: Vec<Expr>,
+    pub body: Block,
+    /// Where `reads`/`writes` would be inserted.
+    pub sig_end: u32,
+}
+#[derive(Clone, Debug)]
+pub struct Struct {
+    pub name: Name,
+    pub fields: Vec<Param>,
+}
+#[derive(Clone, Debug)]
+pub struct Test {
+    pub name: String,
+    pub span: Span,
+    pub body: Block,
+}
+#[derive(Clone, Debug, Default)]
+pub struct Program {
+    pub structs: Vec<Struct>,
+    pub fns: Vec<Fn>,
+    pub tests: Vec<Test>,
+    pub consts: Vec<(Name, Expr)>,
+}

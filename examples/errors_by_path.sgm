@@ -1,0 +1,33 @@
+// Which paths return server errors, and how slow are they?
+struct Req {
+    path: str
+    status: int
+    ms: float = 0.0
+}
+
+struct Row {
+    path: str
+    errors: int
+    worst_ms: float
+}
+
+fn main(log: str, top: int = 10) reads log {
+    var errors: {str: int} = {}
+    var worst: {str: float} = {}
+    var total = 0
+
+    flow r in json(log, Req) {
+        total += 1
+        if r.status >= 500 {
+            errors[r.path] += 1
+            worst[r.path] max= r.ms
+        }
+    }
+
+    var rows = [Row { path: p, errors: n, worst_ms: worst[p] } for p, n in errors]
+    rows.sort(by: -it.errors)
+    print("{total} requests")
+    for row in rows.first(top) {
+        print("{row.errors}  {row.worst_ms:.1} ms  {row.path}")
+    }
+}
