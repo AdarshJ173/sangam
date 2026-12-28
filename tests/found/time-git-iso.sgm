@@ -1,0 +1,3 @@
+// From round 5: `git log --date=iso` prints times like this, and `time` doesn't know them without a format.
+// Expected: 1798462859. Got: an error that asks for a format.
+fn main() { print(time("2026-12-28 05:00:59 -0800")) }
