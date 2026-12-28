@@ -1,0 +1,11 @@
+// Search one file with line numbers. `for`, not `flow`, because the lines are numbered.
+fn main(path: str, word: str) reads path {
+    var hits = 0
+    for i, line in lines(path) {
+        if line.contains(word) {
+            hits += 1
+            print("{path}:{i + 1}: {line.trim()}")
+        }
+    }
+    print("{hits} hits")
+}

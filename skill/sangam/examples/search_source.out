@@ -1,0 +1,4 @@
+../data/shop.py:5: # TODO: reject negative quantities
+../data/shop.py:12: # TODO: close the file
+2 hits
+exit 0
