@@ -624,3 +624,46 @@ fn output_that_cannot_be_written() {
         assert!(c.wait().unwrap().success());
     }
 }
+
+/// A link inside a declared place doesn't let a program write outside of it, and files that a pattern
+/// leaves out for their name are mentioned.
+#[test]
+fn links_and_hidden() {
+    let d = format!("{}/sangam-links-{}", std::env::temp_dir().display(), std::process::id());
+    let _ = std::fs::remove_dir_all(&d);
+    for s in ["out/deep", "else/.git"] {
+        std::fs::create_dir_all(format!("{}/{}", d, s)).unwrap();
+    }
+    std::fs::write(format!("{}/else/kept", d), "kept").unwrap();
+    std::fs::write(format!("{}/else/.x", d), "x").unwrap();
+    let link = |to: &str, at: &str| std::os::unix::fs::symlink(format!("{}/{}", d, to), format!("{}/{}", d, at)).unwrap();
+    link("else", "out/way");
+    link("else/kept", "out/one");
+    link("else/new", "out/none");
+    link("out", "same");
+    let run = |writes: &str, to: &str, how: &str| {
+        let p = format!("fn main() writes \"{d}/{writes}\" {{ {how}(\"{d}/{to}\", \"new\") }}", d = d);
+        std::fs::write(format!("{}/p.sgm", d), p).unwrap();
+        std::process::Command::new(env!("CARGO_BIN_EXE_sangam")).args(["run", &format!("{}/p.sgm", d)]).output().unwrap().status.success()
+    };
+    for how in ["write", "append"] {
+        for w in ["out", "out/*", "out/**"] {
+            for to in ["out/one", "out/none", "out/way/kept", "out/way/new"] {
+                assert!(!run(w, to, how) || w == "out/*" && to.contains("way"), "{} {} {}", w, to, how);
+            }
+        }
+        assert!(run("out", "out/a", how) && run("out/**", "out/deep/a", how) && run("same", "same/b", how) && run("out/one", "out/one", how));
+        assert!(std::fs::read(format!("{}/else/kept", d)).unwrap().ends_with(b"new"));
+        std::fs::write(format!("{}/else/kept", d), "kept").unwrap();
+    }
+    assert!(!std::path::Path::new(&format!("{}/else/new", d)).exists());
+    let said = |p: &str| {
+        let o = std::process::Command::new(env!("CARGO_BIN_EXE_sangam")).args(["-e", &p.replace('@', &d)]).output().unwrap();
+        assert!(o.status.success());
+        String::from_utf8_lossy(&o.stderr).to_string()
+    };
+    assert!(said("print(files(\"@/else/**\"))").contains("leaves out 1 hidden file and 1 hidden folder"));
+    assert!(said("for l in lines(\"@/else/*\") { print(l) }").contains("leaves out 1 hidden file;"));
+    assert_eq!(said("print(files(\"@/else/**\", hidden: true), files(\"@/else/k*\"))"), "");
+    let _ = std::fs::remove_dir_all(&d);
+}

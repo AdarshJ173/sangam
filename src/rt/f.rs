@@ -1554,7 +1554,7 @@ pub unsafe extern "C" fn rt_builtin(c: C, b: i64, ty: Ty, a: *const i64, o: *mut
         Bi::Write | Bi::Append => {
             use std::io::Write;
             let p = super::file::name(str1());
-            if let Err(e) = c.shared.access.read().unwrap().check(&p, true) {
+            if let Err(e) = c.shared.access.read().unwrap().may_write(&p) {
                 return c.trap(e);
             }
             let r = if bi == Bi::Write {

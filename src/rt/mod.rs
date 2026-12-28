@@ -76,6 +76,31 @@ pub struct Access {
     pub writes: Vec<String>,
 }
 impl Access {
+    /// A link inside a declared place can lead out of it, so writing also looks at where the file really is.
+    pub fn may_write(&self, path: &str) -> Result<(), String> {
+        self.check(path, true)?;
+        if self.writes.iter().any(|p| p == "*" || p == path) {
+            return Ok(());
+        }
+        let real = |p: &str| std::fs::canonicalize(if p.is_empty() { ".".into() } else { file::os(p) }).ok();
+        let (dir, name) = path.rsplit_once('/').map(|(d, n)| (if d.is_empty() { "/" } else { d }, n)).unwrap_or(("", path));
+        let at = match (real(path), real(dir)) {
+            (Some(p), _) => p,
+            // A link to a file that isn't there yet: writing would make it.
+            (None, _) if std::fs::symlink_metadata(file::os(path)).is_ok() => return Err(format!("`{}` is a link that leads nowhere", path)),
+            (None, Some(d)) => d.join(name),
+            // No such directory, which writing will say.
+            _ => return Ok(()),
+        };
+        let within = self.writes.iter().flat_map(|p| braces(p)).any(|p| {
+            let base = match p.find(['*', '?', '[']) {
+                Some(i) => p[..i].rsplit_once('/').map(|(d, _)| if d.is_empty() { "/" } else { d }).unwrap_or(""),
+                None => &p,
+            };
+            real(base).is_some_and(|b| at.starts_with(b))
+        });
+        if within { Ok(()) } else { Err(format!("`{}` is reached through a link that leads out of what `main` declares: writes {}", path, self.writes.join(", "))) }
+    }
     pub fn check(&self, path: &str, write: bool) -> Result<(), String> {
         let list = if write { &self.writes } else { &self.reads };
         // The common case first: something below a declared directory.
