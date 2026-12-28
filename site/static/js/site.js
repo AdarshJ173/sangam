@@ -103,7 +103,7 @@ for (const fig of $$("[data-race]")) {
     $$(".end", ends).forEach((e) => {
       const k = e.dataset.k, i = on ? s.last : s.upto, y = Math.max(0, Math.min(99, (s.at(k, i) / 1000 / top) * 100));
       e.style.bottom = y + "%";
-      if (innerWidth > 860) e.style.left = `calc(${X(Math.min(i, x1))}% + 16px)`;
+      e.style.left = innerWidth > 860 ? `calc(${X(Math.min(i, x1))}% + 16px)` : "";
     });
   }
 
@@ -140,6 +140,7 @@ for (const fig of $$("[data-race]")) {
     $(".ask", fig).hidden = on;
   }
 
+  addEventListener("resize", () => render(false));
   range.addEventListener("input", () => { n = +range.value; render(false); });
   $$("[data-file]", fig).forEach((b) => b.addEventListener("click", () => {
     file = b.dataset.file;
