@@ -7,7 +7,7 @@ description: Ask questions of big JSON, CSV, logs and source trees without loadi
 <div class="labels" aria-hidden="true"><i class="l-json">JSON</i><i class="l-csv">CSV</i><i class="l-logs">logs</i><i class="l-tree">source trees</i><i class="l-answer">one answer</i></div>
 <div class="says">
 <h1>Ask the raw&nbsp;file.</h1>
-<p class="lead">Sangam is a small language for questions about big JSON, CSV, logs and source trees. There is no database to load and nothing to build. Write a few lines, run them, read the answer.</p>
+<p class="lead">Sangam is a small language for asking several questions of a big raw file: a log, JSON, CSV or a source tree. Nothing is loaded first. It is for data work, by people and by agents.</p>
 <p class="proof">{{ f.race["crates"]["n"] }} questions about {{ mb(f.race["crates"]["bytes"]) }} of JSON took <strong>{{ sec(f.race["crates"]["tools"]["sangam"][-1]) }}</strong> in all, each from a program of its own, with nothing loaded first. <a href="#race">See how a database compares</a></p>
 </div>
 </section>
@@ -27,6 +27,19 @@ description: Ask questions of big JSON, CSV, logs and source trees without loadi
 {{ output(f.compiler["front"]["output"], "What it prints: crate, withdrawn versions, all versions") }}
 <p class="note">Crate, withdrawn versions, all versions. Real output for every eighth crate of the crates.io index. Compiling a program of this size takes {{ dur(f.compiler["compile_ms"]) }} on the machine that built this page.</p>
 </div>
+</section>
+
+<section class="other" aria-labelledby="h-other">
+<h2 id="h-other">Who it is for, and who not</h2>
+<dl>
+<div><dt>Sangam</dt><dd>For data work: a raw file of hundreds of megabytes or more, and questions that come one after another. A log that SQL can't read, or JSON whose fields nobody knows yet.</dd></div>
+<div><dt>DuckDB</dt><dd>For joins, when you know which columns you need, or when a session stays open anyway.</dd></div>
+<div><dt>Python</dt><dd>For files of a few tens of megabytes, for anything that needs a library, and for charts.</dd></div>
+<div><dt>ripgrep</dt><dd>For finding a word in a source tree. On the whole Linux source it was {{ against("tree", "rg", "run") }}, it takes one short command, and it skips what git ignores.</dd></div>
+<div><dt>Rust, Go or Blood</dt><dd>For a program that you build once and run every day. Once built, Blood was {{ against("weblog", "blood", "run") }} on the small web log and {{ against("covid", "blood", "run") }} on the CSV.</dd></div>
+<div><dt>Everyday coding</dt><dd>Nothing to gain here. Of {{ f.bigfiles[1] }} published runs of coding agents, {{ f.bigfiles[0] }} read a file of 50 MB or more. {{ src("experiments/agent-time/RESULTS.md", "How we counted") }}</dd></div>
+</dl>
+<p class="cond">Sangam makes machine code for Linux on x86-64, and only there.</p>
 </section>
 
 <section class="racing" id="race" aria-labelledby="h-race">
@@ -72,7 +85,7 @@ description: Ask questions of big JSON, CSV, logs and source trees without loadi
 <section class="jobs" aria-labelledby="h-jobs">
 <div class="head">
 <h2 id="h-jobs">Four real jobs, {{ rivals() }} other tools</h2>
-<p>Sangam is built for the time from changing a program to seeing its answer. When only the running counts, compiled languages come close or win.</p>
+<p>Sangam is built for the time from changing a program to seeing its answer. The second column leaves building out, which is fairer to compiled languages when a program runs often.</p>
 </div>
 {{ standing() }}
 <div class="under">
@@ -91,17 +104,6 @@ description: Ask questions of big JSON, CSV, logs and source trees without loadi
 <p class="loses"><b>Read this with care.</b> DuckDB was close on the package index: {{ round(f.by_set(4, "H", "duckdb")) }} seconds against {{ round(f.by_set(4, "H", "sangam")) }}, and by the mean it was ahead, {{ round(mean(4, "H", "duckdb")) }} against {{ round(mean(4, "H", "sangam")) }}. Free text suits SQL badly, and it is half the test. There were three runs for each tool and file, with one model and an older Sangam, and only the agents with Sangam had a guide. A harder round that mends this is being prepared.</p>
 <p class="cond">Each dot is one agent, from first word to last answer. {{ src("experiments/agents/round4/README.md", "Round 4, with every transcript") }}</p>
 </div>
-</section>
-
-<section class="other" aria-labelledby="h-other">
-<h2 id="h-other">When to take something else</h2>
-<dl>
-<div><dt>Python</dt><dd>For files of a few tens of megabytes, for anything that needs a library, and for charts. Agents know it already and write it faster.</dd></div>
-<div><dt>DuckDB</dt><dd>For hundreds of questions about one file, for joins, or when a session stays open anyway.</dd></div>
-<div><dt>ripgrep</dt><dd>For finding a word in a source tree. On the whole Linux source it was {{ against("tree", "rg", "run") }}, it takes one short command, and it skips what git ignores.</dd></div>
-<div><dt>Rust, Go or Blood</dt><dd>For a program that you build once and run every day. Once built, Blood was {{ against("weblog", "blood", "run") }} on the small web log and {{ against("covid", "blood", "run") }} on the CSV.</dd></div>
-<div><dt>Anything else on a Mac or Windows</dt><dd>Sangam makes machine code for Linux on x86-64, and only there.</dd></div>
-</dl>
 </section>
 
 <section class="beds" aria-labelledby="h-beds">

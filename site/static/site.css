@@ -155,7 +155,7 @@ thead th { color: var(--soft); font-size: .92rem; vertical-align: bottom }
 .axis span { position: absolute; transform: translateX(-50%) } .axis span:first-child { transform: none }
 
 /* ---- something else ---- */
-.other h2 { grid-column: 1 / 5 } .other dl { grid-column: 6 / -1 }
+.other h2 { grid-column: 1 / 5 } .other dl, .other .cond { grid-column: 6 / -1 } .other .cond { margin-top: 18px }
 .other dl > div { display: grid; grid-template-columns: 4fr 7fr; gap: var(--gap); padding: 20px 0; border-top: 1px solid var(--line) } .other dl > div:last-child { border-bottom: 1px solid var(--line) }
 .other dt { font: 400 1.6rem/1.15 var(--display); letter-spacing: -.01em }
 
