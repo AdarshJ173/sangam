@@ -752,6 +752,11 @@ impl<'a> Parser<'a> {
                         StrPart::Text(t) => out.push(StrPieceX::Text(t)),
                         StrPart::Hole(h) => {
                             let txt = &self.src[h.lo as usize..h.hi as usize];
+                            if txt.contains(',') && txt.bytes().all(|c| c.is_ascii_alphanumeric() || b",._-".contains(&c)) {
+                                // `*.{c,h}` in a path or `[0-9]{2,3}` in a pattern: no expression looks like that.
+                                out.push(StrPieceX::Text(format!("{{{}}}", txt)));
+                                continue;
+                            }
                             let (end, dec) = match format_spec(txt) {
                                 Some((c, f)) => (h.lo as usize + c, Some(f)),
                                 None => (h.hi as usize, None),
@@ -768,7 +773,14 @@ impl<'a> Parser<'a> {
                         }
                     }
                 }
-                Ok(Expr { k: ExprKind::Str(out, raw), span: s })
+                let mut v: Vec<StrPieceX> = vec![];
+                for p in out {
+                    match (v.last_mut(), p) {
+                        (Some(StrPieceX::Text(a)), StrPieceX::Text(b)) => a.push_str(&b),
+                        (_, p) => v.push(p),
+                    }
+                }
+                Ok(Expr { k: ExprKind::Str(v, raw), span: s })
             }
             Tok::P("(") => {
                 self.bump();

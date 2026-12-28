@@ -1,0 +1,12 @@
+//! E030 8
+struct A { n: int, last: str = "" }
+fn main() {
+    var by: {str: A} = {}
+    var last = {}
+    flow i in 0..9 {
+        by["{i % 2}"].n += 1
+        by["{i % 2}"].last = "{i}"
+        last["{i % 2}"] = "{i}"
+    }
+    print(by, last)
+}

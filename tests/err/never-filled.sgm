@@ -1,0 +1,5 @@
+//! E022 3
+fn main() {
+    var by = {}
+    print(by.len())
+}

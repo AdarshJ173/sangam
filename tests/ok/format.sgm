@@ -10,3 +10,8 @@ test "columns" {
     assert "{n + 1:>4} {if n > 1 { "y" } else { "n" }:>2}" == "  43  y"
     assert "{7:02} {7:>02} {-7:03} {123:02} {2.5:05.1}" == "07 07 -07 123 002.5"
 }
+test "braces and lines" {
+    let e = "txt"
+    assert "a.{c,h}.{e}" == "a.\{c,h\}.txt" and "x{2,3}" == r"x{2,3}"
+    assert "-" * 5 == "-----" and ("ab" * e.len()).len() == 6
+}

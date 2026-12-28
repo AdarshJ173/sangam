@@ -157,7 +157,9 @@ pub fn check(src: &str, p: Program) -> (Hir, Vec<Diag>) {
         let h = c.program(q);
         if !c.new {
             let mut errs = c.errs;
-            for (at, name, s) in c.shapes.iter().filter(|s| !s.2.known()) {
+            // After another mistake it may only seem so.
+            let sure = errs.is_empty();
+            for (at, name, s) in c.shapes.iter().filter(|s| sure && !s.2.known()) {
                 let (what, how) = if matches!(s, Shape::List(_)) { ("array", format!("var {}: [int] = []", name)) } else { ("map", format!("var {}: {{str: int}} = {{}}", name)) };
                 errs.push(Diag::new("E022", Span { lo: *at, hi: *at + 2 }, format!("the type of this empty {} isn't known", what)).note(None, format!("nothing below puts something into it that shows the type; write it: `{}`", how)));
             }
@@ -702,6 +704,11 @@ impl<'a> Checker<'a> {
                     (Some(Proj::Index(_)), Some(i)) => d.note(None, format!("`{}[{}] = ...` is allowed: each iteration may write the slot of its own index", name, i)),
                     _ => d.note(None, "if each step needs the one before, use `for`"),
                 });
+            }
+            if m == Merge::Last && !wraps.last().is_some_and(|w| w.2) {
+                // Threads fill copies of the entry, and one that never sets the field couldn't tell.
+                return Err(Diag::new("E030", what, format!("a `flow` can set a whole entry of `{}` with `=`, but not a part of one", name))
+                    .note(None, "keep this part in a map of its own (`last[key] = value`), or use `max=` or `min=` if that is what's meant"));
             }
             let mut tree = m;
             for (k, w) in wraps.iter().enumerate().rev() {
@@ -1705,6 +1712,9 @@ impl<'a> Checker<'a> {
         if t != y.ty {
             if t == ERR || y.ty == ERR {
                 return Err(Diag::new("", sp, ""));
+            }
+            if (op, t, y.ty) == (Mul, STR, INT) {
+                return mk(HK::B(Bi::StrRepeat, vec![x, y]), STR);
             }
             let d = Diag::new("E022", sp, format!("`{}` needs the same type on both sides, and these are {} and {}", op.text(), self.types.name(t), self.types.name(y.ty)));
             return Err(match (t, y.ty) {
