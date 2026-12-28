@@ -14,22 +14,22 @@ WORK = os.path.join(ROOT, "skill/sangam")  # its data/ folder holds the small fi
 
 # One loop, and lines to try in it. `after` is what the program prints once the loop is over.
 RULE = [
-    ("add", "by[r.service] += r.ms", "var by = {}", "for s, ms in by.top(3) { print(s, ms) }"),
-    ("max", "worst max= r.ms", "var worst = 0.0", "print(worst)"),
-    ("push", "if r.ms > 200 { slow.push(r.service) }", "var slow = []", "print(slow.len(), \"slow\")"),
-    ("assign", "last = r.service", "var last = \"\"", "print(last)"),
-    ("read", "if n > 10 { n += 1 }", "var n = 0", "print(n)"),
-    ("break", "if r.ms > 200 { break }", "", "print(\"done\")"),
+    ("add", "by[r.service] += r.ms", "by = {}", "for s, ms in by.top(3): print(s, ms)"),
+    ("max", "worst max= r.ms", "worst = 0.0", "print(worst)"),
+    ("push", "if r.ms > 200: slow.append(r.service)", "slow = []", "print(len(slow), \"slow\")"),
+    ("assign", "last = r.service", "last = \"\"", "print(last)"),
+    ("read", "if n > 10: n += 1", "n = 0", "print(n)"),
+    ("break", "if r.ms > 200: break", "", "print(\"done\")"),
     ("print", "print(r.service)", "", "print(\"done\")"),
 ]
-FRONT = '''var by = {}
-flow r in json("crates.jsonl", {name, yanked = false}) {
+FRONT = '''by = {}
+flow r in json("crates.jsonl", {name, yanked = false}):
     by[r.name].versions += 1
-    if r.yanked { by[r.name].yanked += 1 }
-}
-for name, v in by.sorted(by: -it.yanked, key).first(5) {
-    print(name, v.yanked, v.versions)
-}'''
+    if r.yanked:
+        by[r.name].yanked += 1
+most = sorted(by.items(), key=lambda kv: -kv[1].yanked)
+for name, v in most[:5]:
+    print(name, v.yanked, v.versions)'''
 
 
 def run(program, where, *options):
@@ -41,7 +41,7 @@ def run(program, where, *options):
 def main():
     out = {"compiler": subprocess.run(["git", "-C", ROOT, "log", "-1", "--format=%h", "--", "src"], capture_output=True, text=True).stdout.strip(), "date": time.strftime("%Y-%m-%d", time.gmtime()), "rule": []}
     for name, line, before, after in RULE:
-        program = "\n".join(x for x in (before, 'flow r in json("data/app.jsonl", {service, ms: float}) {', "    " + line, "}", after) if x)
+        program = "\n".join(x for x in (before, 'flow r in json("data/app.jsonl", {service, ms: float}):', "    " + line, after) if x)
         code, o, e = run(program, WORK, "--no-cache")
         out["rule"].append({"id": name, "line": line, "program": program, "ok": code == 0, "says": o if code == 0 else e})
     times = []
@@ -59,6 +59,14 @@ def main():
     elif os.path.exists(old):
         front["output"] = json.load(open(old))["front"]["output"]
     out["front"] = front
+    # What `look` says about the big file: the fields of a record, without those nested in them, and the loop at the end.
+    if os.path.exists(os.path.join(big, "crates.jsonl")):
+        p = subprocess.run([S, "look", "crates.jsonl"], capture_output=True, text=True, cwd=big, check=True).stdout.rstrip()
+        lines = p[: p.index("\nflow ")].rstrip().split("\n")
+        kept = [l.rstrip() for l in lines if not l.startswith("   ")]
+        out["look"] = {"output": "\n".join(kept), "left_out": len(lines) - len(kept)}
+    elif os.path.exists(old):
+        out["look"] = json.load(open(old))["look"]
     json.dump(out, open(old, "w"), indent=1, ensure_ascii=False)
     for r in out["rule"]:
         print("ok " if r["ok"] else "no ", r["line"], "\n   ", r["says"].splitlines()[0])

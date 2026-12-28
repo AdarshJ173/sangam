@@ -1,60 +1,64 @@
 {
- "compiler": "80a560c",
+ "compiler": "395362b",
  "date": "2026-12-28",
  "rule": [
   {
    "id": "add",
    "line": "by[r.service] += r.ms",
-   "program": "var by = {}\nflow r in json(\"data/app.jsonl\", {service, ms: float}) {\n    by[r.service] += r.ms\n}\nfor s, ms in by.top(3) { print(s, ms) }",
+   "program": "by = {}\nflow r in json(\"data/app.jsonl\", {service, ms: float}):\n    by[r.service] += r.ms\nfor s, ms in by.top(3): print(s, ms)",
    "ok": true,
    "says": "auth 1482.9\napi 1214.8\npay 1098.0"
   },
   {
    "id": "max",
    "line": "worst max= r.ms",
-   "program": "var worst = 0.0\nflow r in json(\"data/app.jsonl\", {service, ms: float}) {\n    worst max= r.ms\n}\nprint(worst)",
+   "program": "worst = 0.0\nflow r in json(\"data/app.jsonl\", {service, ms: float}):\n    worst max= r.ms\nprint(worst)",
    "ok": true,
    "says": "261.7"
   },
   {
    "id": "push",
-   "line": "if r.ms > 200 { slow.push(r.service) }",
-   "program": "var slow = []\nflow r in json(\"data/app.jsonl\", {service, ms: float}) {\n    if r.ms > 200 { slow.push(r.service) }\n}\nprint(slow.len(), \"slow\")",
+   "line": "if r.ms > 200: slow.append(r.service)",
+   "program": "slow = []\nflow r in json(\"data/app.jsonl\", {service, ms: float}):\n    if r.ms > 200: slow.append(r.service)\nprint(len(slow), \"slow\")",
    "ok": true,
    "says": "4 slow"
   },
   {
    "id": "assign",
    "line": "last = r.service",
-   "program": "var last = \"\"\nflow r in json(\"data/app.jsonl\", {service, ms: float}) {\n    last = r.service\n}\nprint(last)",
+   "program": "last = \"\"\nflow r in json(\"data/app.jsonl\", {service, ms: float}):\n    last = r.service\nprint(last)",
    "ok": false,
-   "says": "error[E030]: a `flow` can only merge into `last`, and `=` overwrites it\n  --> program:3:5\n  |\n3 |     last = r.service\n  |     ^^^^^^^^^^^^^^^^\n  note: `last` is declared outside the loop (line 1, column 5: `var last = \"\"`)\n  note: iterations run in parallel, so what one writes the others can't see; use `+=`, `max=`, `min=`, `|=`, `&=` or `push`\n  note: to keep the best record, hold it in a map: `if r.ms > best[\"all\"].ms { best[\"all\"] = r }`; if each step needs the one before, use `for`"
+   "says": "error[E030]: a `flow` can only merge into `last`, and `=` overwrites it\n  --> program:3:5\n  |\n3 |     last = r.service\n  |     ^^^^^^^^^^^^^^^^\n  note: `last` is declared outside the loop (line 1, column 1: `last = \"\"`)\n  note: iterations run in parallel, so what one writes the others can't see; use `+=`, `max=`, `min=`, `|=`, `&=` or `push`\n  note: to keep the best record, hold it in a map: `if r.ms > best[\"all\"].ms { best[\"all\"] = r }`; if each step needs the one before, use `for`"
   },
   {
    "id": "read",
-   "line": "if n > 10 { n += 1 }",
-   "program": "var n = 0\nflow r in json(\"data/app.jsonl\", {service, ms: float}) {\n    if n > 10 { n += 1 }\n}\nprint(n)",
+   "line": "if n > 10: n += 1",
+   "program": "n = 0\nflow r in json(\"data/app.jsonl\", {service, ms: float}):\n    if n > 10: n += 1\nprint(n)",
    "ok": false,
-   "says": "error[E030]: `n` can't be read here, because this `flow` merges into it\n  --> program:3:8\n  |\n3 |     if n > 10 { n += 1 }\n  |        ^\n  note: the merge is here (line 3, column 17: `if n > 10 { n += 1 }`)\n  note: iterations run in parallel, so a half-merged value has no meaning; read it after the loop"
+   "says": "error[E030]: `n` can't be read here, because this `flow` merges into it\n  --> program:3:8\n  |\n3 |     if n > 10: n += 1\n  |        ^\n  note: the merge is here (line 3, column 16: `if n > 10: n += 1`)\n  note: iterations run in parallel, so a half-merged value has no meaning; read it after the loop"
   },
   {
    "id": "break",
-   "line": "if r.ms > 200 { break }",
-   "program": "flow r in json(\"data/app.jsonl\", {service, ms: float}) {\n    if r.ms > 200 { break }\n}\nprint(\"done\")",
+   "line": "if r.ms > 200: break",
+   "program": "flow r in json(\"data/app.jsonl\", {service, ms: float}):\n    if r.ms > 200: break\nprint(\"done\")",
    "ok": false,
-   "says": "error[E032]: a `flow` can't stop early: its iterations run in parallel\n  --> program:2:21\n  |\n2 |     if r.ms > 200 { break }\n  |                     ^^^^^\n  note: use `for` to stop at the first match, or merge the match with `min=`"
+   "says": "error[E032]: a `flow` can't stop early: its iterations run in parallel\n  --> program:2:20\n  |\n2 |     if r.ms > 200: break\n  |                    ^^^^^\n  note: use `for` to stop at the first match, or merge the match with `min=`"
   },
   {
    "id": "print",
    "line": "print(r.service)",
-   "program": "flow r in json(\"data/app.jsonl\", {service, ms: float}) {\n    print(r.service)\n}\nprint(\"done\")",
+   "program": "flow r in json(\"data/app.jsonl\", {service, ms: float}):\n    print(r.service)\nprint(\"done\")",
    "ok": false,
    "says": "error[E033]: a `flow` can't print: its iterations run in parallel and may be skipped when their result is already known\n  --> program:2:5\n  |\n2 |     print(r.service)\n  |     ^^^^^^^^^^^^^^^^\n  note: collect with `push` or `+=` inside the loop, and do this after it"
   }
  ],
- "compile_ms": 0.42,
+ "compile_ms": 0.55,
  "front": {
-  "program": "var by = {}\nflow r in json(\"crates.jsonl\", {name, yanked = false}) {\n    by[r.name].versions += 1\n    if r.yanked { by[r.name].yanked += 1 }\n}\nfor name, v in by.sorted(by: -it.yanked, key).first(5) {\n    print(name, v.yanked, v.versions)\n}",
+  "program": "by = {}\nflow r in json(\"crates.jsonl\", {name, yanked = false}):\n    by[r.name].versions += 1\n    if r.yanked:\n        by[r.name].yanked += 1\nmost = sorted(by.items(), key=lambda kv: -kv[1].yanked)\nfor name, v in most[:5]:\n    print(name, v.yanked, v.versions)",
   "output": "wild-doc 203 295\nex3-node-types 181 255\nfluidattacks-core-git 118 118\ntypedown-types 101 215\nkrishiv-plan 78 82"
+ },
+ "look": {
+  "output": "crates.jsonl: 533377 records\n\n  name                     str      \"A-Mazed\" to \"zzz-arc\"\n  vers                     str      \"0.0.0\" to \"999.999.999\"\n  deps                     list\n  cksum                    str      \"0000079e95ece2cacc5ab6ba52656f495d1b826d7\" to \"fffff8622b1ec07363a71dffcd750da683a9de6f7\"\n  features                 record\n  features2                record   in 17.642%\n  yanked                   bool\n  pubtime                  str      \"2014-11-11T06:15:02Z\" to \"2026-12-28T11:51:53Z\"\n  v                        int      in 17.642%, 2 to 2\n  rust_version             str      in 37.723%, \"1.100\" to \"1.99.1\", often \"1.95\", \"1.85\", \"1.88\", \"1.89\", \"1.91\"\n  links                    str      in 1.018%, \"BlackmagicRawAPI\" to \"zvec_c_api\"",
+  "left_out": 14
  }
 }
