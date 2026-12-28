@@ -49,7 +49,7 @@ pub struct FlowDesc {
     /// Hash of everything that decides what the body computes, captured values aside.
     pub code: u64,
     /// See `rt::FlowRt::group`.
-    pub group: Option<u32>,
+    pub group: bool,
     /// The body opens files that no key covers.
     pub opens: bool,
     /// Float sums keep one partial per lane so that scalar and vector code agree.
@@ -155,8 +155,8 @@ fn needed(s: &Source, ix: Option<VarId>, line: VarId, body: &[HS]) -> Vec<u8> {
 }
 
 /// Do the merges of this flow give the same in any order? Then one thread's chunks can share their
-/// private results. Returns how many additions an iteration makes at most.
-fn order_free(t: &Types, vars: &[Var], f: &Flow) -> Option<u32> {
+/// private results.
+fn order_free(t: &Types, vars: &[Var], f: &Flow) -> bool {
     fn exact(t: &Types, ty: Ty, m: &Merge, top: bool) -> bool {
         match (m, t.get(ty)) {
             (Merge::Keep, _) => true,
@@ -166,22 +166,13 @@ fn order_free(t: &Types, vars: &[Var], f: &Flow) -> Option<u32> {
             _ => false,
         }
     }
-    let out = |v: VarId| f.accs.iter().any(|a| a.0 == v);
     if !f.accs.iter().all(|(v, m)| exact(t, vars[*v as usize].ty, m, true)) || !f.accs.iter().any(|a| matches!(a.1, Merge::Map(_))) {
-        return None;
+        return false;
     }
-    // Merges inside inner loops can't be counted.
-    fn direct(b: &[HS], out: &impl Fn(VarId) -> bool) -> u32 {
-        b.iter().map(|s| match &s.k {
-            SK::Assign(p, ..) => out(p.root) as u32,
-            SK::If(_, a, b) => direct(a, out) + direct(b, out),
-            _ => 0,
-        }).sum()
-    }
-    let mut all = 0;
-    deep(&f.body, &mut |s| if matches!(&s.k, SK::Assign(p, ..) | SK::Push(p, _) if out(p.root)) { all += 1 }, &mut |_| {});
-    let n = direct(&f.body, &out);
-    (n == all).then_some(n)
+    // Additions are watched where they happen, see `ctx::SUMS`; a flow inside is another function.
+    let mut inner = false;
+    deep(&f.body, &mut |s| inner |= matches!(&s.k, SK::Flow(_)), &mut |_| {});
+    !inner
 }
 
 /// Rough size of a body, for inlining. Recursive or large functions are never inlined.
@@ -1448,7 +1439,7 @@ impl<'h> Lower<'h> {
             _ => None,
         };
         let is_src = srcd.is_some();
-        let group = if is_src { order_free(self.t(), vars, f) } else { None };
+        let group = order_free(self.t(), vars, f);
         self.u.flows.push(FlowDesc {
             func: 0, vfunc: None, accs: f.accs.iter().map(|(v, m)| (vars[*v as usize].ty, m.clone())).collect(), caps: cap_tys, src: srcd, span: sp,
             code: crate::cache::code_hash(self.h, f, vars, sp, self.src), group, lanes: false,
@@ -1458,7 +1449,7 @@ impl<'h> Lower<'h> {
         // The body, as a function of (env, lo, hi, acc) or (env, scanner, -, acc).
         let name = format!("{} flow {}", self.f.name, id);
         let (mut l, ps, arr_at) = Lower::new(self.h, self.u, self.opt, self.sizes, self.allocs, self.src).flow_head(fun, name.clone(), &caps, f);
-        if group.is_some() {
+        if group {
             l.sums = f.accs.iter().map(|a| a.0).collect();
         }
         let ah = arr.map(|_| l.load(Mem::Own, Cl::I, ps[0], arr_at));
@@ -1710,12 +1701,13 @@ impl<'h> Lower<'h> {
 
     fn assign(&mut self, p: &Place, op: AssignOp, e: &HExpr, sp: Span) {
         let mut w = self.owned(e);
-        if p.ty == INT && matches!(op, AssignOp::Add | AssignOp::Sub) && self.frames.len() == 1 && self.sums.contains(&p.root) && self.const_of(w[0]).is_none_or(|k| k.abs() > 1 << 16) {
-            let c = self.int(63);
-            let s = self.bin(Op::Sar, w[0], c);
-            let t = self.bin(Op::Xor, w[0], s);
+        if p.ty == INT && matches!(op, AssignOp::Add | AssignOp::Sub) && self.frames.len() == 1 && self.sums.contains(&p.root) && self.const_of(w[0]).is_none_or(|k| k.unsigned_abs() > 1 << 16) {
+            let x = self.emit(Op::I2F, Cl::F, w[0], NONE, NONE, 0);
+            let x = self.emit(Op::FAbs, Cl::F, x, NONE, NONE, 0);
             let o = self.ctx_load(ctx::SUMS);
-            let o = self.bin(Op::Or, o, t);
+            let o = self.emit(Op::BitsF, Cl::F, o, NONE, NONE, 0);
+            let o = self.emit(Op::FAdd, Cl::F, o, x, NONE, 0);
+            let o = self.emit(Op::BitsI, Cl::I, o, NONE, NONE, 0);
             self.ctx_store(ctx::SUMS, o);
         }
         let text = p.ty == STR && matches!(op, AssignOp::Max | AssignOp::Min);
@@ -2289,12 +2281,12 @@ impl<'h> Lower<'h> {
                 let one = self.int(1);
                 vec![self.bin(Op::Shr, x, one)]
             }
-            Bi::Print | Bi::Eprint => {
+            Bi::Print | Bi::Eprint | Bi::Put | Bi::Eput => {
                 let vals: Vec<Vec<Vec<V>>> = v.iter().map(|x| match &x.k { HK::Interp(p) => self.pieces(p), _ => vec![self.expr(x)] }).collect();
-                let err = self.int((b == Bi::Eprint) as i64);
+                let err = self.int(matches!(b, Bi::Eprint | Bi::Eput) as i64);
                 self.rt(rf::rt_sink_std as usize, &[err], None);
                 for (i, (x, w)) in v.iter().zip(&vals).enumerate() {
-                    if i > 0 {
+                    if i > 0 && matches!(b, Bi::Print | Bi::Eprint) {
                         let sp: &'static [u8] = b" ";
                         let (a, n) = (self.int(sp.as_ptr() as i64), self.int(1));
                         self.rt(rf::rt_put_str as usize, &[a, n], None);
@@ -2304,7 +2296,8 @@ impl<'h> Lower<'h> {
                         _ => self.put(x.ty, &w[0], None),
                     }
                 }
-                self.rt(rf::rt_sink_line as usize, &[], None);
+                let line = self.int(matches!(b, Bi::Print | Bi::Eprint) as i64);
+                self.rt(rf::rt_sink_line as usize, &[line], None);
                 vec![]
             }
             Bi::ToStr => {

@@ -1,3 +1,3 @@
-//! E001 3
+//! E020 3
 let n = 2
-let half = n // n
+let half = n // halves
