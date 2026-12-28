@@ -1,0 +1,7 @@
+// Expected: every .rs file below src, as in ripgrep, Python and the shell.
+// Got: error[R004]: can't read `src/**/*.rs`: no such file
+fn main() reads "src/**" {
+    var n = 0
+    flow l in lines("src/**/*.rs") { n += 1 }
+    print(n)
+}
