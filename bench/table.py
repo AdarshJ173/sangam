@@ -1,0 +1,120 @@
+#!/usr/bin/env python3
+"""Writes bench/RESULTS.md from the raw results of run.py and swarm.py.
+
+    python3 bench/table.py RUN.json [SWARM.json...]
+"""
+import json, os, statistics, sys
+
+from run import HERE, NAMES
+
+TITLES = {"crates": "Yanked versions by crate, 936 MB of JSON lines", "covid": "Cases by place, 98 MB CSV with 67 columns", "weblog": "Status codes and missing pages, 2.4 MB web log", "tree": "Lines with one word in the Linux kernel, 98,264 files",
+          "hello": "Print a line", "errors": "Server errors by path, 501 MB JSON lines", "csv": "Bytes by path, 510 MB CSV", "access": "Totals by status and method, 509 MB web log", "ips": "Bytes by address, 509 MB web log",
+          "grep": "Lines with a word, 509 MB", "nbody": "Planet simulation", "mandel": "Mandelbrot set", "matmul": "Matrix product, 700 x 700", "sieve": "Prime sieve", "fib": "Recursion", "sort": "Sort 5 million integers", "collatz": "Collatz lengths", "memo": "Dependent map updates"}
+
+
+def ok(v):
+    return [x for x in v if "failed" not in x]
+
+
+def ms(v, spread=False):
+    v = [x["s"] * 1e3 for x in ok(v)]
+    if not v:
+        return ""
+    f = lambda x: f"{x:,.0f}" if x >= 100 else f"{x:.1f}"
+    return f(statistics.median(v)) + (f" ({f(min(v))}–{f(max(v))})" if spread and len(v) > 1 else "")
+
+
+def key(r):
+    e = ok(r.get("loop") or r.get("report") or [])
+    return statistics.median(x["s"] for x in e) if e else 1e9
+
+
+def job_table(job, j):
+    rows = sorted(j["rows"].items(), key=lambda x: key(x[1]))
+    out = [f"### {TITLES[job]}", ""]
+    if j["disagree"]:
+        out += [f"**The answers differ:** {json.dumps(j['disagree'])}", ""]
+    out += ["| Tool | Answer after an edit | … of the report only | Run | First build | Rebuild | CPU s | Peak MB |", "|---|--:|--:|--:|--:|--:|--:|--:|"]
+    for n, r in rows:
+        run = ok(r["run"])
+        name = f"**{NAMES[n]}**" if n == "sangam" else NAMES[n]
+        if not run:
+            out.append(f"| {name} | failed: {r['run'][0]['failed'][:120].replace('|', '/')} | | | | | | |")
+            continue
+        med = lambda k: statistics.median(x[k] for x in run)
+        out.append(f"| {name} | {ms(r.get('loop', []))} | {ms(r.get('report', []))} | {ms(r['run'], True)} | {ms(r.get('cold', []))} | {ms(r.get('rebuild', []))} | {med('cpu'):.2f} | {med('mb'):,.0f} |")
+    again = j["rows"].get("sangam", {}).get("again")
+    if again and ok(again):
+        out += ["", f"Sangam, run again unchanged: {ms(again, True)} ms."]
+    return out + [""]
+
+
+def standing(jobs):
+    """Where Sangam comes among all tools, for the two questions that matter."""
+    out = ["| Job | Data | Answer after an edit | Run time only |", "|---|---|---|---|"]
+    for job, j in jobs.items():
+        cells = []
+        for k in (key, lambda r: statistics.median(x["s"] for x in ok(r["run"])) if ok(r["run"]) else 1e9):
+            s = k(j["rows"]["sangam"])
+            rest = sorted((k(r), NAMES[n]) for n, r in j["rows"].items() if n != "sangam")
+            if s == 1e9:
+                cells.append("**fails**")
+            elif not rest or rest[0][0] == 1e9:
+                cells.append("no rival")
+            else:
+                b, who = rest[0]
+                f = max(b / s, s / b)
+                cells.append(f"level with {who}" if f < 1.05 else f"wins, {f:.1f}x faster than {who}" if s < b else f"**loses**, {f:.1f}x slower than {who}")
+        out.append(f"| {TITLES[job]} | {'real' if j['real'] else 'generated'} | {cells[0]} | {cells[1]} |")
+    return out
+
+
+def swarm_table(d):
+    out = []
+    for job, what in (("table", "Each process asks for the ten highest places by a different column of the 98 MB CSV"), ("tree", "Each process counts a different word in the Linux kernel source")):
+        rows = [r for r in d["rows"] if r["job"] == job]
+        for cores in sorted({r["cores"] for r in rows}, key=lambda c: -c if c else -99):
+            rs = [r for r in rows if r["cores"] == cores]
+            ns = sorted({r["n"] for r in rs})
+            out += [f"### {what}, {f'limited to {cores:g} of a core' if 0 < cores < 1 else f'limited to {cores:g} cores' if cores > 1 else 'limited to 1 core' if cores else 'all ' + str(d['cores']) + ' cores'}", "", "Seconds until the last answer, and in brackets the processor seconds of all processes together.", "",
+                    "| Tool | " + " | ".join(f"{n} at once" for n in ns) + " |", "|---|" + "--:|" * len(ns)]
+            def cell(t, n):
+                s = next((r["samples"] for r in rs if r["tool"] == t and r["n"] == n), None)
+                if not s:
+                    return ""
+                if "failed" in s[0]:
+                    return f"{s[0]['failed']} failed"
+                m = lambda k: statistics.median(x[k] for x in s)
+                return f"{m('total'):.2f} ({m('cpu'):.1f})" + ("" if s[0]["agrees"] == n else " wrong answers")
+            def order(t):
+                s = [r["samples"][0]["total"] for r in rs if r["tool"] == t and r["n"] == ns[-1]]
+                return s[0] if s else 1e9
+            for t in sorted({r["tool"] for r in rs}, key=order):
+                out.append(f"| {'**Sangam**' if t == 'Sangam' else t} | " + " | ".join(cell(t, n) for n in ns) + " |")
+            out.append("")
+    return out
+
+
+def main():
+    d = json.load(open(sys.argv[1]))
+    real = {k: v for k, v in d["jobs"].items() if v["real"]}
+    gen = {k: v for k, v in d["jobs"].items() if not v["real"]}
+    v = d["versions"]
+    out = ["# Results", "", f"Compiler at commit `{d['compiler']}`, measured {d['when'][:16].replace('T', ' ')} UTC on {d['cores']} cores of a virtual machine ({d['cpu']}).",
+           "All tools ran on that machine, with the same input, and printed the same answer unless it says otherwise. Times are medians in milliseconds, with the fastest and slowest run in brackets.",
+           "`run.py` says what each column means. Losses and failures stay in.", ""]
+    if missing := [t for t in list(TITLES) if t not in d["jobs"]]:
+        out += [f"**Partial:** not in this round: {', '.join(missing)}.", ""]
+    out += ["## Where Sangam stands", "", "Against the fastest other tool on each job.", ""] + standing(d["jobs"]) + [""]
+    if real:
+        out += ["## Real data", ""] + [l for k, j in real.items() for l in job_table(k, j)]
+    for s in sys.argv[2:]:
+        s = json.load(open(s))
+        out += ["## Many agents at once", "", f"Compiler at commit `{s['compiler']}`, on the real data. `swarm.py` has the questions and programs.", ""] + swarm_table(s)
+    if gen:
+        out += ["## Generated data and pure computing", "", "Made by `gen.py`, whose block of 60,000 records repeats, so these say less about real use.", ""] + [l for k, j in gen.items() for l in job_table(k, j)]
+    out += ["## Versions", "", ", ".join(x for x in v.values()) + ".", ""]
+    open(f"{HERE}/RESULTS.md", "w").write("\n".join(out))
+
+
+main()
