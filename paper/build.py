@@ -6,7 +6,7 @@
 The paper never holds a measured number of its own: the text says \\val{name}, and an unknown name stops LaTeX.
 Where a result file has a newer version, the newest one counts, and the text says how many repeats it holds.
 """
-import csv, glob, json, os, re, statistics as st, subprocess
+import csv, glob, json, os, random, re, statistics as st, subprocess
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -100,6 +100,34 @@ def followups():
         write(f"fu-{n}-each.dat", "q ms mem\n" + "".join(f"{i + 1} {a} {b}\n" for i, (a, b) in enumerate(zip(r["sangam_each_ms"], r["duckdb_columns_memory_query_each_ms"]))))
     a, b, c, d = need(r"the two meet at about question (\d+) on the JSON file and (\d+) on the CSV\. With all columns loaded into memory they would meet at about\s+(\d+) and (\d+)", page, "where DuckDB catches up")
     put("fu.json.meet", a), put("fu.csv.meet", b), put("fu.json.meetall", c), put("fu.csv.meetall", d)
+
+
+# ---------------------------------------------------------------- twenty questions of other kinds
+def harder():
+    rows = [json.loads(l) for l in read("experiments/harder/results.jsonl").splitlines() if l.strip()]
+    rows = [r for r in rows if r["compiler"] == rows[-1]["compiler"]]
+    assert not any(r["answers_that_differ"] for r in rows), "the text says that no answer differed"
+    put("fh.compiler", rows[-1]["compiler"])
+    for f, n in (("crates", "json"), ("covid", "csv")):
+        rs = [r for r in rows if r["file"] == f]
+        put(f"fh.{n}.repeats", len(rs))
+        cols = {}
+        for c in ("sangam", "partmem", "mem", "raw"):
+            who, each = WHO[c]
+            cols[c] = [[r["total_ms"]["1"][who] - r[each][0] + sum(r[each][: i + 1]) for i in range(10)] for r in rs]
+            for i in (1, 5, 10):
+                put(f"fh.{n}.{c}.{i}", num(st.median(y[i - 1] for y in cols[c]) / 1e3))
+        write(f"fh-{n}.dat", "q " + " ".join(f"{c} {c}lo {c}hi" for c in cols) + "\n" + "".join(
+            str(i + 1) + "".join(f" {st.median(x[i] for x in c) / 1e3:.4f} {min(x[i] for x in c) / 1e3:.4f} {max(x[i] for x in c) / 1e3:.4f}" for c in cols.values()) + "\n" for i in range(10)))
+        put(f"fh.{n}.disk", num(st.median(r["sangam_disk_mb"] for r in rs), 0)), put(f"fh.{n}.partdisk", num(st.median(r["duckdb_columns_disk_mb"] for r in rs), 0))
+        # The question from which DuckDB with the needed columns in memory stays ahead, in each repeat.
+        at = [next((i + 1 for i in range(10) if all(b < a for a, b in zip(x[i:], y[i:]))), 11) for x, y in zip(cols["sangam"], cols["partmem"])]
+        put(f"fh.{n}.from", min(at)), put(f"fh.{n}.to", max(at))
+        put(f"fh.{n}.ahead", sum(a[9] < b[9] for a, b in zip(cols["sangam"], cols["partmem"])))
+        # Query against query, by question.
+        ask = lambda r, c, q: r[WHO[c][1]][r["question_order"].index(q)]
+        put(f"fh.{n}.slower", sum(st.median(ask(r, "sangam", q) for r in rs) > st.median(ask(r, "partmem", q) for r in rs) for q in range(10)))
+    assert V["fh.json.slower"] == V["fh.csv.slower"] == "10" and float(V["fh.json.partmem.10"]) < float(V["fh.json.sangam.10"]) and int(V["fh.json.to"]) <= 10, "the harder questions no longer read as the text says"
 
 
 # ---------------------------------------------------------------- jobs against other tools
@@ -217,7 +245,7 @@ def agents():
         for r in rows:
             s, t, i = r["run"].split("-")
             tools.setdefault(t, []).append((s, r))
-        asked = {2: 3, 3: 3, 4: 5}.get(n)
+        asked = {2: 3, 3: 3, 4: 5, 5: 5}.get(n)
         put(f"ag{n}.runs", len(rows))
         for t, rs in tools.items():
             f = lambda k: [float(r[k]) for _, r in rs if r.get(k)]
@@ -241,12 +269,48 @@ def agents():
                 for f_ in "HI":
                     out[f"4{f_}", t] = [float(r["seconds"]) for q, r in rs if q == f_]
                     put(f"ag4.{t}.{f_}.all", ", ".join(num(x, 0) for x in sorted(out[f"4{f_}", t])))
-    # Round 4 file by file: H is the package index, I the kernel's log.
-    order = [(2, "sangam"), (2, "python"), (3, "sangam"), (3, "python"), ("4H", "sangam"), ("4H", "duckdb"), ("4H", "python"), ("4I", "sangam"), ("4I", "duckdb"), ("4I", "python")]
-    y = dict(zip(order, (12.1, 11.1, 9.2, 8.2, 6.3, 5.3, 4.3, 2.4, 1.4, 0.4)))
-    for t in ("sangam", "duckdb", "python"):
-        write(f"agents-{t}.dat", "sec y\n" + "".join(f"{s} {y[k]}\n" for k in order if k[1] == t for s in out[k]))
-        write(f"agents-{t}-med.dat", "sec y\n" + "".join(f"{st.median(out[k])} {y[k]}\n" for k in order if k[1] == t))
+            if n == 5:
+                for f_ in "JKL":
+                    out[f"5{f_}", t] = [float(r["seconds"]) for q, r in rs if q == f_]
+    # Rounds 4 and 5 file by file. Round 5: J vulnerabilities, K Uber pickups, L Chromium's log.
+    three, two = ("sangam", "duckdb", "python"), ("sangam", "python")
+    for name, groups in (("now", [("5J", three), ("5K", three), ("5L", three)]), ("before", [(2, two), (3, two), ("4H", three), ("4I", three)])):
+        y, order = 0, []
+        for n, tools in groups:
+            for t in tools:
+                order.append((n, t, y))
+                y -= 1
+            y -= 0.8
+        for t in three:
+            write(f"agents-{name}-{t}.dat", "sec y\n" + "".join(f"{s} {y:.1f}\n" for n, u, y in order if u == t for s in out[n, t]))
+            write(f"agents-{name}-{t}-med.dat", "sec y\n" + "".join(f"{st.median(out[n, t])} {y:.1f}\n" for n, u, y in order if u == t))
+        lab = {"sangam": "\\textbf{Sangam}", "duckdb": "DuckDB", "python": "Python"}
+        write(f"agents-{name}.tex", f"\\pgfplotsset{{agents {name}/.style={{ytick={{{','.join(f'{y:.1f}' for *_, y in order)}}},yticklabels={{{','.join(lab[t] for _, t, _ in order)}}}}}}}\n")
+
+    # Round 5: could the differences be chance? Labels shuffled within each file, 20,000 times, both sides.
+    def chance(a, b, files, f):
+        R, G = random.Random(5), [(out[f"5{x}", a], out[f"5{x}", b]) for x in files]
+        gap = lambda G: abs(f([v for g in G for v in g[0]]) - f([v for g in G for v in g[1]]))
+        seen, hits = gap(G), 0
+        for _ in range(20000):
+            H = []
+            for x, y in G:
+                z = x + y
+                R.shuffle(z)
+                H.append((z[: len(x)], z[len(x):]))
+            hits += gap(H) >= seen - 1e-9
+        return f"{hits / 20000:.2f}" if hits >= 100 else f"{hits / 20000:.3f}"
+    for k, a, b, files in (("duck.all", "sangam", "duckdb", "JKL"), ("duck.K", "sangam", "duckdb", "K"), ("duck.JK", "sangam", "duckdb", "JK"), ("py.JK", "sangam", "python", "JK"), ("py.all", "sangam", "python", "JKL")):
+        put(f"p.{k}.med", chance(a, b, files, st.median)), put(f"p.{k}.mean", chance(a, b, files, st.mean))
+    for t in three:
+        x = out["5J", t] + out["5K", t]
+        put(f"ag5.{t}.JK", num(st.median(x), 0)), put(f"ag5.{t}.JK.mean", num(st.mean(x), 0))
+    r5 = read("experiments/agents/round5/README.md")
+    put("ag5.duckdb.nocat", need(r"mean without the 120 s of the stray `cat` \| \d+ s \| (\d+) s", r5, "round 5 without the stray cat"))
+    m = {t: st.median(float(r["program_seconds_in_the_run"]) for r in csv.DictReader(open(f"{ROOT}/experiments/agents/round5/results.csv")) if f"-{t}-" in r["run"]) for t in three}
+    put("ag5.half", num(m["sangam"] / m["duckdb"], 2))
+    x = V
+    assert int(x["ag5.sangam.sec"]) < int(x["ag5.duckdb.sec"]) and int(x["ag5.duckdb.JK"]) < int(x["ag5.sangam.JK"]) and float(x["p.duck.all.med"]) > 0.1, "round 5 no longer reads as the text says"
     r2 = read("experiments/agents/round2/README.md")
     a, b = need(r"Program text per run, characters, mean \| ([\d,]+) \| ([\d,]+)", r2, "round 2's program length")
     put("ag2.sangam.chars", a.replace(",", "{,}")), put("ag2.python.chars", b.replace(",", "{,}"))
@@ -335,7 +399,7 @@ def ledger():
 EVENTS = [("a93b5b7", "JSON reader tested before any language exists"), ("fe62152", "First programs run"), ("cb11c13", "First of the found faults is filed"), ("583be36", "Agents, round 1: usable from one page"),
           ("46372f3", "Round 2: Python is better on small files"), ("a2ac44d", "No-go: running agents' own Python"), ("96f0394", "New target: big raw files"), ("9b97d6d", "Round 3: level on big files"),
           ("822d41d", "Fields shared between programs"), ("d55b9c1", "No-go: big files in coding runs"), ("55d0d27", "35 questions against DuckDB"), ("2b0354a", "No-go: remembering repeated steps"), ("202c459", "Round 4: passes its mark"),
-          ("daf18a7", "Programs written as in Python"), ("1b9a336", "First wrong stored answers fixed"), ("b43676f", "Corrected: DuckDB in memory draws level"), ("9b117fa", "The last of five wrong stored answers fixed")]
+          ("daf18a7", "Programs written as in Python"), ("1b9a336", "First wrong stored answers fixed"), ("b43676f", "Corrected: DuckDB in memory draws level"), ("9b117fa", "The last of five wrong stored answers fixed"), ("f0c4b64", "Round 5: level with DuckDB")]
 
 
 def project():
@@ -378,7 +442,7 @@ def project():
     put("store.open", {0: "none", 1: "one", 2: "two", 3: "three", 4: "four", 5: "five"}[len(x)])
 
 
-for f in (followups, jobs, swarm, agents, traces, ledger, project):
+for f in (followups, harder, jobs, swarm, agents, traces, ledger, project):
     f()
 write("numbers.tex", "\\makeatletter\n" + "".join(f"\\expandafter\\def\\csname v@{k}\\endcsname{{{v}}}\n" for k, v in V.items()) + "\\makeatother\n")
 print(len(V), "numbers")
