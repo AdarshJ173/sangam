@@ -16,6 +16,72 @@ pub struct Map {
 unsafe impl Send for Map {}
 unsafe impl Sync for Map {}
 
+/// Texts that one chunk of a `flow` opened. When the chunk ends, what it keeps is copied and they are let go.
+#[derive(Default)]
+pub struct Texts {
+    pub files: std::collections::HashMap<String, Map>,
+    /// Blocks for small files, how many are in use, and how much of the last one is.
+    blocks: Vec<Box<[u8]>>,
+    n: usize,
+    at: usize,
+    maps: Vec<Map>,
+    own: Vec<Vec<u8>>,
+}
+const BLOCK: usize = 8 << 20;
+thread_local!(static TEXTS: std::cell::RefCell<(bool, Texts)> = Default::default());
+impl Texts {
+    /// From here on, files this thread opens are the chunk's.
+    pub fn begin() {
+        TEXTS.with_borrow_mut(|t| t.0 = true);
+    }
+    pub fn on() -> bool {
+        TEXTS.with_borrow(|t| t.0)
+    }
+    pub fn with<X>(f: impl FnOnce(&mut Texts) -> X) -> X {
+        TEXTS.with_borrow_mut(|t| f(&mut t.1))
+    }
+    /// Ends the chunk. The texts are only let go if nothing points into them.
+    pub fn end(free: bool) {
+        TEXTS.with_borrow_mut(|(on, t)| {
+            *on = false;
+            if !free {
+                std::mem::forget(std::mem::take(t));
+                return;
+            }
+            for m in t.maps.drain(..) {
+                unsafe { m.unmap() };
+            }
+            t.own.clear();
+            t.files.clear();
+            (t.n, t.at) = (0, 0);
+        })
+    }
+    fn room(&mut self, n: usize) -> &'static mut [u8] {
+        if self.n == 0 || self.at + n > BLOCK {
+            if self.n == self.blocks.len() {
+                self.blocks.push(vec![0; BLOCK].into_boxed_slice());
+            }
+            self.n += 1;
+            self.at = 0;
+        }
+        let b = &mut self.blocks[self.n - 1][self.at..self.at + n];
+        self.at += n.next_multiple_of(64);
+        unsafe { std::slice::from_raw_parts_mut(b.as_mut_ptr(), n) }
+    }
+}
+/// Text with zeros after it, for the rest of the run or of the chunk.
+fn hold(mut v: Vec<u8>) -> Map {
+    let len = v.len();
+    v.resize(len + 128, 0);
+    let ptr = v.as_ptr();
+    if Texts::on() {
+        Texts::with(|t| t.own.push(v));
+    } else {
+        v.leak();
+    }
+    Map { ptr, len }
+}
+
 /// Files up to this size are copied into memory rather than mapped.
 pub const SMALL: usize = 256 << 10;
 
@@ -46,13 +112,11 @@ impl Map {
                 return Ok((m, md));
             }
         }
-        let mut v = super::gzip::unpack(m.bytes()).map_err(std::io::Error::other)?;
-        let len = v.len();
+        let v = super::gzip::unpack(m.bytes()).map_err(std::io::Error::other)?;
         if let Some((p, _)) = kept {
             crate::cache::keep_unpacked(p, &v);
         }
-        v.resize(len + 128, 0);
-        Ok((Map { ptr: v.leak().as_ptr(), len }, md))
+        Ok((hold(v), md))
     }
     /// Reads to the end of something whose length isn't known.
     pub fn rest(mut f: &std::fs::File) -> std::io::Result<Map> {
@@ -79,7 +143,7 @@ impl Map {
             if len == 0 {
                 return Ok((Self::rest(&f)?, md));
             }
-            let b = room(len + 128);
+            let b = if Texts::on() { Texts::with(|t| t.room(len + 128)) } else { room(len + 128) };
             let mut n = 0;
             while n < len {
                 match (&f).read(&mut b[n..len]) {
@@ -89,9 +153,14 @@ impl Map {
                     Err(e) => return Err(e),
                 }
             }
+            b[n..].fill(0);
             return Ok((Map { ptr: b.as_ptr(), len: n }, md));
         }
-        Ok((Self::map(&f, len)?, md))
+        let m = Self::map(&f, len)?;
+        if Texts::on() {
+            Texts::with(|t| t.maps.push(m));
+        }
+        Ok((m, md))
     }
     /// Maps a file, with a zero page after its end.
     pub fn map(f: &std::fs::File, len: usize) -> std::io::Result<Map> {

@@ -259,13 +259,7 @@ pub unsafe fn load(code: u64, key: Hash, ops: &Ops, accs: &[(Ty, Merge)], from: 
     let n = *w.first()? as usize;
     let extra = w.get(1..1 + n)?.to_vec();
     let mut r = Reader { w: &w, at: 1 + n, ok: true };
-    let total: usize = accs.iter().map(|x| ops.t.words(x.0)).sum();
-    let out = (*a).alloc(total * 8) as *mut i64;
-    let mut o = 0;
-    for (ty, m) in accs {
-        r.get(ops, m, *ty, from.add(o), out.add(o), a);
-        o += ops.t.words(*ty);
-    }
+    let out = r.all(ops, accs, from, a);
     (r.ok && r.at == w.len()).then_some((extra, out))
 }
 pub unsafe fn pack(ops: &Ops, accs: &[(Ty, Merge)], acc: *const i64) -> Option<Vec<u64>> {
@@ -286,6 +280,10 @@ pub fn save(code: u64, key: Hash, extra: &[u64], body: &[u64]) {
     w.extend_from_slice(extra);
     w.extend_from_slice(body);
     write(d.join(key.hex()), &sealed(&w));
+}
+/// What `pack` packed, in memory of its own.
+pub unsafe fn unpack(ops: &Ops, accs: &[(Ty, Merge)], w: &[u64], from: *const i64, a: *mut Arena) -> *mut i64 {
+    Reader { w, at: 0, ok: true }.all(ops, accs, from, a)
 }
 
 /// Containers inside a map entry merge by the entry's rule; everything else is stored as it is.
@@ -358,6 +356,16 @@ impl Reader<'_> {
     fn count(&mut self) -> usize {
         let n = self.next() as usize;
         if n > self.w.len() * 8 { self.ok = false; 0 } else { n }
+    }
+    unsafe fn all(&mut self, o: &Ops, accs: &[(Ty, Merge)], from: *const i64, a: *mut Arena) -> *mut i64 {
+        let words: usize = accs.iter().map(|x| o.t.words(x.0)).sum();
+        let out = (*a).alloc(words * 8) as *mut i64;
+        let mut at = 0;
+        for (ty, m) in accs {
+            self.get(o, m, *ty, from.add(at), out.add(at), a);
+            at += o.t.words(*ty);
+        }
+        out
     }
     unsafe fn get(&mut self, o: &Ops, m: &Merge, ty: Ty, from: *const i64, w: *mut i64, a: *mut Arena) {
         if *m == Merge::Keep {

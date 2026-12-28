@@ -1,0 +1,31 @@
+// A flow lets go of the files a chunk opened; what it keeps of them has to stay right.
+test "files let go" {
+    var n = 0
+    for i in 0..900 {
+        let pad = "x" * 40
+        write("/tmp/sangam-rel-{i}.txt", "name{i}\nk{i % 7} {i}\n{pad}\n")
+    }
+    var names = {}
+    var last = {}
+    var all = []
+    var sums = {}
+    flow p in files("/tmp/sangam-rel-*.txt") {
+        for i, l in lines(p) {
+            if i == 0 { names[l] += 1; all.push(l) }
+            if i == 1 {
+                let v = l.split(" ")
+                sums[v[0]].total += int(v[1])
+                sums[v[0]].lines.push(l)
+                last[v[0]] = v[1]
+            }
+        }
+        let t = read(p)
+        names[t.split("\n")[0]] += 1
+    }
+    assert names.len() == 900 and names["name899"] == 2 and all.len() == 900 and all.sorted()[1] == "name1"
+    var want = 0
+    for i in 0..900 { if i % 7 == 3 { want += i } }
+    assert sums["k3"].total == want and sums["k3"].lines.sorted()[0] == "k3 10" and last.len() == 7
+    for l in all { assert l.starts_with("name") }
+}
+

@@ -94,6 +94,7 @@ pub fn load(h: &Hir, opt: &Options, src: &str, threads: usize, cache: bool) -> P
         entry: img.entry[f.func], ventry: f.vfunc.map(|v| img.entry[v]).unwrap_or(0), caps: f.caps, rec: f.src.as_ref().map(|s| s.rec).unwrap_or(VOID),
         plan: f.src.map(|s| scan::Plan::new(&h.types, &s.kind, s.rec, &s.need, s.skip)), site: 0, code: f.code, group: f.group,
         cached: !f.opens && f.accs.iter().all(|a| crate::cache::storable(&a.1)), seen: cache && crate::cache::flow_dir(f.code).is_some_and(|d| d.exists()),
+        lets_go: f.opens && f.accs.iter().all(|a| crate::cache::storable(&a.1)),
         accs: f.accs,
     }).collect();
     let shared = Box::leak(Box::new(Shared {

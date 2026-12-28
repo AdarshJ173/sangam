@@ -2,7 +2,7 @@
 
 use super::arena::Arena;
 use super::ctx::Ctx;
-use super::file::{populate, Map as FMap};
+use super::file::{populate, Map as FMap, Texts};
 use super::scan::{locate, Plan, Scanner};
 use super::simd::find1;
 use super::value::*;
@@ -340,7 +340,8 @@ unsafe fn drive(ctx: &mut Ctx, id: usize, from: usize, n: usize, mut start: Opti
             }
             let wrapped = i < from + turn;
             let own = !grouped || keep && i == n - 1;
-            let mine = match group {
+            let clean = c.acc.ptr;
+            let mut mine = match group {
                 Some((m, w)) if !own && w == wrapped => m,
                 _ => {
                     let mine = c.acc.alloc(words * 8) as *mut i64;
@@ -358,6 +359,11 @@ unsafe fn drive(ctx: &mut Ctx, id: usize, from: usize, n: usize, mut start: Opti
             let mut sl = Slot { acc: mine as usize, ..Default::default() };
             if !own {
                 sl.fresh = tops.iter().map(|o| ((*(*mine.add(*o) as *const Map)).used, 0)).collect();
+            }
+            // Only if this isn't a flow inside such a chunk.
+            let lets_go = fl.lets_go && own && !Texts::on();
+            if lets_go {
+                Texts::begin();
             }
             match arg(c, i, &mut sc) {
                 Err(e) => sl.trap = Some((2, fl.site, 0, 0, Some(e))),
@@ -384,6 +390,16 @@ unsafe fn drive(ctx: &mut Ctx, id: usize, from: usize, n: usize, mut start: Opti
                     }
                     c.entry_rsp = outer;
                 }
+            }
+            if lets_go {
+                // Text that stays is copied out of the files.
+                let kept = if sl.trap.is_none() { cache::pack(&ops, &fl.accs, mine) } else { None };
+                if let Some(w) = &kept {
+                    c.acc.ptr = clean;
+                    mine = cache::unpack(&ops, &fl.accs, w, accp as *const i64, &mut c.acc);
+                    sl.acc = mine as usize;
+                }
+                Texts::end(kept.is_some());
             }
             c.arena.ptr = mark;
             if let Some(s) = &mut sc {
@@ -517,7 +533,8 @@ pub unsafe extern "C" fn rt_flow_range(ctx: *mut Ctx, id: usize, lo: i64, hi: i6
     let mark = ctx.acc.ptr;
     let n = (hi - lo) as u64;
     // The split depends on the length alone, never on the machine, so results don't either.
-    let chunks = n.min(256);
+    // Smaller ones where a chunk holds on to the files it opens.
+    let chunks = if fl.lets_go { n.min((n / 16).clamp(256, 2048)) } else { n.min(256) };
     let size = n.div_ceil(chunks);
     let chunks = n.div_ceil(size) as usize;
     let on = sh.cache && fl.cached && !ctx.worker;
@@ -603,11 +620,20 @@ pub fn open(ctx: &mut Ctx, path: &str) -> Result<Vec<(String, FMap)>, String> {
         if let Some(f) = sh.files.lock().unwrap().get(p) {
             return Ok(f.0);
         }
+        if Texts::on() {
+            if let Some(m) = Texts::with(|t| t.files.get(p).copied()) {
+                return Ok(m);
+            }
+        }
         let (m, md) = FMap::open(p, sh.cache).map_err(|e| format!("can't read `{}`: {}", p, super::io_text(&e)))?;
         if !md.is_file() {
             sh.odd.store(true, Ordering::Relaxed);
         } else if m.len <= super::file::SMALL {
             sh.held.fetch_add(m.len, Ordering::Relaxed);
+        }
+        if md.is_file() && Texts::on() {
+            Texts::with(|t| t.files.insert(p.clone(), m));
+            return Ok(m);
         }
         // Another thread may have been first; everyone uses the same copy.
         Ok(sh.files.lock().unwrap().entry(p.clone()).or_insert_with(|| (m, cache::Stat::from(&md))).0)

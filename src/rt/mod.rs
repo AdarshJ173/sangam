@@ -33,6 +33,8 @@ pub struct FlowRt {
     /// Can its result be stored, and has it been?
     pub cached: bool,
     pub seen: bool,
+    /// It opens files, and what a chunk keeps of them can be copied so that they can be let go.
+    pub lets_go: bool,
 }
 /// One per run; every thread's context points to it.
 pub struct Shared {

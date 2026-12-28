@@ -927,6 +927,9 @@ pub fn locate(ctx: &Ctx, at: *const u8, what: &str) -> String {
             }
         }
     }
+    if let Some(t) = super::file::Texts::with(|t| t.files.iter().find_map(|(path, m)| place(path, *m, at, what))) {
+        return t;
+    }
     let fs = ctx.shared.files.lock().unwrap();
     fs.iter().find_map(|(path, (m, _))| place(path, *m, at, what)).unwrap_or(what.to_string())
 }
