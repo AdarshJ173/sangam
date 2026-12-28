@@ -1,0 +1,7 @@
+by = {}
+flow r in csv("covid.csv", {continent = "", location, new_cases = 0.0, new_deaths = 0.0}):
+    if r.continent:
+        by[r.location].cases += r.new_cases
+        by[r.location].worst max= r.new_deaths
+for place, s in sorted(by.items(), key=lambda kv: -kv[1].cases)[:5]:
+    print(place, int(s.cases), int(s.worst))

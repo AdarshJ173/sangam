@@ -1,0 +1,10 @@
+status = {}
+missing = {}
+flow r in scan("weblog.log", "{ip} - {} [{time}] \"{method} {path} {}\" {status:int} {} {}"):
+    status[r.status] += 1
+    if r.status == 404:
+        missing[r.path] += 1
+for code, n in status.sorted():
+    print(code, n)
+for path, n in missing.top(5):
+    print(n, path)

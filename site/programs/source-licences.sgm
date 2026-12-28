@@ -1,0 +1,9 @@
+licences = {}
+flow path in files("linux/**/*.{c,h}"):
+    for line in lines(path):
+        m = line.captures(r"SPDX-License-Identifier: ([^*]+)")
+        if len(m) > 0:
+            licences[m[1].strip()] += 1
+            break
+for name, n in licences.top(5):
+    print(n, name)

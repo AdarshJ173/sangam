@@ -1,0 +1,8 @@
+hours = {}
+flow r in scan("weblog.log", "{ip} - {} [{time}] \"{} {path} {}\" {status:int} {bytes} {}"):
+    h = format_time(time(r.time), "%Y-%m-%d %H:00")
+    hours[h].requests += 1
+    hours[h].visitors.add(r.ip)
+    hours[h].bytes += r.bytes.int_or(0)
+for h, x in sorted(hours.items(), key=lambda kv: -kv[1].requests)[:5]:
+    print(h, x.requests, "requests from", len(x.visitors), "addresses,", x.bytes // 1000000, "MB")

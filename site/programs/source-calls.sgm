@@ -1,0 +1,11 @@
+n = 0
+hits = 0
+flow path in files("linux/**"):
+    k = 0
+    for line in lines(path):
+        if "EXPORT_SYMBOL_GPL(" in line:
+            k += 1
+    if k > 0:
+        hits += 1
+    n += k
+print(n, "lines in", hits, "files")

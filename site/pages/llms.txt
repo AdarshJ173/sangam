@@ -13,13 +13,17 @@
 - An automated review that the author asked for filed {{ R["issues"] }} issues on {{ day(R["date"]) }}, among them rare wrong answers: {{ C["repository"] }}/issues
 - Agents, five questions in a row about one file of 0.7 to 1.9 GB ({{ f.agents[5]["runs"] }} runs, one model): median {{ secs(5, "JKL", "sangam") }} s with Sangam, {{ secs(5, "JKL", "duckdb") }} s with DuckDB, {{ secs(5, "JKL", "python") }} s with Python. Level with DuckDB, ahead of Python. On JSON {{ secs(5, "J", "sangam") }}, {{ secs(5, "J", "duckdb") }} and {{ secs(5, "J", "python") }} s; on CSV {{ secs(5, "K", "sangam") }}, {{ secs(5, "K", "duckdb") }} and {{ secs(5, "K", "python") }} s; on a text log {{ secs(5, "L", "sangam") }}, {{ secs(5, "L", "duckdb") }} and {{ secs(5, "L", "python") }} s. An earlier, smaller round had shown a clear lead, which didn't hold up.
 
-## Pages
+## Uses, each with programs that run
 
-{{ "\n".join(f"- [{m.get('nav', 'Home')}]({a}): {m['description']}" for _, m, a in pages) }}
+{{ "\n".join(f"- [{m['title']}]({a}index.html.md): {m['description']}" for n, m, a, _ in pages if n in C["uses"]) }}
+
+## About Sangam
+
+{{ "\n".join(f"- [{m.get('nav', 'Home')}]({a}index.html.md): {m['description']}" for n, m, a, _ in pages if n not in C["uses"]) }}
 
 ## Data and source
 
-- [All pages as plain text]({{ C["site"] }}llms-full.txt)
+- [All pages in one Markdown file]({{ C["site"] }}llms-full.txt)
 - [Benchmark data as JSON]({{ C["site"] }}data/results.json)
 - [Source, benchmarks and experiments]({{ C["repository"] }})
 - [The guide that agents get]({{ C["repository"] }}/blob/main/skill/sangam/SKILL.md)

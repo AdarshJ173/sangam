@@ -11,7 +11,7 @@ import datetime, glob, hashlib, html, json, math, os, re, shutil, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-import facts
+import facts, tomarkdown
 
 C = json.load(open(os.path.join(HERE, "config.json")))
 FLAT = "--flat" in sys.argv
@@ -278,6 +278,24 @@ def standing():
     return f'<table class="standing"><thead><tr><th scope="col">Job</th><th scope="col">Answer after an edit</th><th scope="col">Run time only</th></tr></thead><tbody>{rows}</tbody></table>'
 
 
+def jobs_table():
+    """The numbers of all four charts."""
+    rows = "".join(f'<tr><th scope="row">{esc(facts.JOBS[k][1])}</th><td>{esc(r["name"])}</td><td>{dur(r["loop"])}</td><td>{dur(r["run"])}</td><td>{dur(r["build"]) if r["build"] else "none"}</td><td>{dur(r["load"]) if r["load"] else "none"}</td><td>{r["runs"]}</td></tr>'
+                   for k, j in f.bench.items() for r in sorted(j["rows"], key=lambda r: r["loop"]))
+    return f'<details class="table wide"><summary>All four as one table</summary><div class="scroll" tabindex="0" role="group" aria-label="Table"><table><thead><tr><th scope="col">Job</th><th scope="col">Tool</th><th scope="col">Answer after an edit</th><th scope="col">Run only</th><th scope="col">Build</th><th scope="col">Load, not counted</th><th scope="col">Runs</th></tr></thead><tbody>{rows}</tbody></table></div></details>'
+
+
+def runs_table(groups):
+    """Every agent's seconds: the dots of a strip as a table."""
+    rows = ""
+    for title, n, sets in groups:
+        for t in TOOLS:
+            if t in f.agents[n]["tools"]:
+                v = sorted(s for s, k in f.agents[n]["tools"][t]["seconds"] if k in sets)
+                rows += f'<tr><th scope="row">{esc(title)}</th><td>{TOOLS[t]}</td><td>{facts.statistics.median(v):.0f} s</td><td>{", ".join(f"{x:.0f}" for x in v)}</td></tr>'
+    return f'<details class="table wide"><summary>Every run, as a table</summary><div class="scroll" tabindex="0" role="group" aria-label="Table"><table><thead><tr><th scope="col">Test</th><th scope="col">Tool</th><th scope="col">Median</th><th scope="col">Each run, in seconds</th></tr></thead><tbody>{rows}</tbody></table></div></details>'
+
+
 def crowd():
     """Bars for the most processes at once, and a table of all."""
     bars, rows, sizes = "", "", sorted({n for s in f.swarms.values() for t in s["tools"].values() for n in t})
@@ -288,7 +306,7 @@ def crowd():
         for name, t in sorted(s["tools"].items(), key=lambda x: x[1][max(x[1])]["s"] / max(x[1])):
             rows += f'<tr><th scope="row">{esc(name)}</th><td>{"98 MB CSV" if k == "table" else "Linux source"}</td>' + "".join(f"<td>{dur(t[n]['s'] * 1000) if n in t else 'not run'}</td>" for n in sizes) + "</tr>"
     head = "".join(f'<th scope="col">{n} at once</th>' for n in sizes)
-    return f'<figure class="strip crowd">{bars}</figure><details class="table"><summary>From {sizes[0]} to {sizes[-1]} at once, as a table</summary><div class="scroll" tabindex="0" role="group" aria-label="Table"><table><thead><tr><th scope="col">Tool</th><th scope="col">Data</th>{head}</tr></thead><tbody>{rows}</tbody></table></div></details>'
+    return f'<figure class="strip crowd">{bars}</figure><details class="table wide"><summary>From {sizes[0]} to {sizes[-1]} at once, as a table</summary><div class="scroll" tabindex="0" role="group" aria-label="Table"><table><thead><tr><th scope="col">Tool</th><th scope="col">Data</th>{head}</tr></thead><tbody>{rows}</tbody></table></div></details>'
 
 
 def against(k, tool, what):
@@ -368,13 +386,21 @@ def rule():
 
 # ---- the story ----
 
+def steps():
+    """The story's steps, each with a name of its own to link to. Two steps can share a commit."""
+    seen = {}
+    for e in json.load(open(os.path.join(HERE, "pages/story.json"))):
+        n = seen[e["commit"]] = seen.get(e["commit"], 0) + 1
+        yield {**e, "id": f"c-{e['commit']}" + (f"-{n}" if n > 1 else "")}
+
+
 def story():
     out = ""
-    for e in json.load(open(os.path.join(HERE, "pages/story.json"))):
+    for e in steps():
         c = f.commits.get(e["commit"])
         if not c:
             sys.exit(f"story.json: no commit {e['commit']}")
-        out += f'''<li class="{e["kind"]}"><p class="when"><time datetime="{c["when"]}">{clock(c["when"])}</time> {commit(e["commit"])}</p><h3>{esc(e["title"])}</h3><p>{fill(e["text"])}</p></li>'''
+        out += f'''<li class="{e["kind"]}" id="{e["id"]}"><p class="when"><time datetime="{c["when"]}">{clock(c["when"])}</time> {commit(e["commit"])}</p><h3>{esc(e["title"])}</h3><p>{fill(e["text"])}</p></li>'''
     return out
 
 
@@ -410,6 +436,67 @@ def example(name, title):
     return f'<section class="example" id="{name.replace("_", "-")}"><div><h3>{esc(title)}</h3>{markdown(first)}</div><div>{code(rest)}{said}</div></section>'
 
 
+# ---- pages for one use each ----
+
+def took(k, tool, what="run"):
+    """How long a tool took for a job, reading the raw file."""
+    return dur(next(r[what] for r in f.bench[k]["rows"] if r["id"] == tool))
+
+
+def shell(line):
+    return f'<pre class="code" data-lang="sh" tabindex="0" aria-label="Command"><code>{esc(line, quote=False)}</code></pre>'
+
+
+def use(name, title, words):
+    """One of site/programs with what it printed; capture.py ran it."""
+    e = f.examples["programs"][name]
+    program = facts.text(f"site/programs/{name}.sgm").rstrip()
+    if e["program"] != program:
+        sys.exit(f"site/programs/{name}.sgm changed: run site/capture.py")
+    return f'<section class="example" id="{name}"><div><h3>{esc(title)}</h3><p>{words}</p></div><div>{code(program)}{output(e["output"])}</div></section>'
+
+
+def rival(k, file, title, note=""):
+    """A program of the benchmark, as it was timed."""
+    p = f"bench/jobs/{k}/{file}"
+    t = re.sub(r"^import sys\nsys\.path\.pop\(0\)\n", "import sys\n", facts.text(p).rstrip())
+    lang = {"sgm": "sangam", "sh": "sh", "py": "python"}[file.split(".")[-1]]
+    pre = code(t) if lang == "sangam" else f'<pre class="code" data-lang="{lang}" tabindex="0" aria-label="{esc(title)}"><code>{esc(t, quote=False)}</code></pre>'
+    more = f"<p>{esc(note)}</p>" if note else ""
+    return f'<section class="example"><div><h3>{esc(title)}</h3>{more}<p>{src(p, "As it was timed")}</p></div><div>{pre}</div></section>'
+
+
+def job_table(k):
+    rows = "".join(f'<tr class="{"me" if r["id"] == "sangam" else ""}"><th scope="row">{esc(r["name"])}</th><td>{dur(r["run"])}</td><td>{dur(r["loop"])}</td><td>{"a load of " + dur(r["load"]) + " not counted" if r["load"] else "a build of " + dur(r["build"]) + " in the second column" if r["build"] else ""}</td></tr>' for r in sorted(f.bench[k]["rows"], key=lambda r: r["run"]))
+    return f'<div class="scroll" tabindex="0" role="group" aria-label="Table"><table class="times"><thead><tr><th scope="col">Tool</th><th scope="col">Run only</th><th scope="col">Answer after an edit</th><th scope="col">Note</th></tr></thead><tbody>{rows}</tbody></table></div>'
+
+
+def phrasebook():
+    """Every question of the long tests in both languages."""
+    out, kind = "", {0: ("of one kind", f.race), 1: ("harder questions", f.hard)}
+    for i, sql in enumerate(f.sql):
+        words, series = kind[i]
+        for k in ("crates", "covid"):
+            r = series[k]
+            rows = ""
+            for j, ((name, q), program) in enumerate(zip(sql[k], r["questions"])):
+                program = re.sub(r"^# .*\n", "", program) if name else program
+                rows += (f'<li class="pair"><h3>{esc(name[0].upper() + name[1:]) if name else f"Question {j + 1}"}</h3>{code(program)}'
+                         f'<pre class="code" data-lang="sql" tabindex="0" aria-label="The same in SQL"><code>{esc(q, quote=False)}</code></pre>'
+                         f'<p class="cond">Sangam <b>{dur(r["own"][j])}</b>, DuckDB <b>{dur(r["own_columns"][j])}</b></p></li>')
+            out += f'<section class="pairs" aria-labelledby="{"harder-" if i else ""}{k}"><div class="head"><h2 id="{"harder-" if i else ""}{k}">{RACE_FILES[k]}: {len(sql[k])} {words}</h2></div><ol>{rows}</ol></section>'
+    return out
+
+
+def uses(but=""):
+    """Links to the pages for one use each."""
+    return "".join(f'<li><a href="{url(n + "/")}">{esc(METAS[n][0]["short"])}</a></li>' for n in C["uses"] if n != but)
+
+
+def more(name):
+    return f'<section class="further" aria-labelledby="more"><h2 id="more">More</h2><ul>{uses(name)}<li><a href="{url("language/")}">The language on one page</a></li><li><a href="{url()}#try-it">Install it</a></li></ul></section>'
+
+
 # ---- questions and answers ----
 
 def faq():
@@ -426,7 +513,20 @@ def answers(only=None):
 # ---- pages ----
 
 def canonical(name, address):
-    return f'<link rel="canonical" href="{address}">' if name != "404" else '<meta name="robots" content="noindex">'
+    if name == "404":
+        return '<meta name="robots" content="noindex">'
+    return (f'<link rel="canonical" href="{address}">\n<meta name="robots" content="index, follow, max-snippet:-1, max-image-preview:large">\n'
+            f'<link rel="alternate" type="text/markdown" href="{address}index.html.md" title="This page as Markdown">')
+
+
+def picture(name):
+    """The image that a shared link shows: the page's own, if it has one."""
+    return f"img/social/{name}.jpg" if os.path.exists(os.path.join(HERE, f"static/img/social/{name}.jpg")) else "img/social.png"
+
+
+def changed(name):
+    """When this page's words or the results that it shows last changed."""
+    return facts.changed(f"site/pages/{name}.html", *C["sources"].get(name, []))
 
 
 def fill(t, **more):
@@ -437,36 +537,42 @@ def fill(t, **more):
     return re.sub(r"\{\{(.+?)\}\}", one, t, flags=re.S)
 
 
-def plain(h):
-    """A page's main part as plain text, for llms-full.txt."""
-    kept = []
-    def keep(m):
-        kept.append("```\n" + html.unescape(re.sub(r"<[^>]+>", "", m.group(1))) + "\n```")
-        return f"\n\n\x00{len(kept) - 1}\x00\n\n"
-    h = re.sub(r"<(script|svg|canvas|button|output|noscript)\b.*?</\1>", "", h, flags=re.S)
-    h = re.sub(r'<div class="(controls|ask|xaxis|grid|ends|labels|jobhead)".*?</div>', "", h, flags=re.S)
-    h = re.sub(r"<li class=\"lines\".*?</li>", "", h, flags=re.S)
-    h = re.sub(r"<pre[^>]*><code>(.*?)</code></pre>", keep, h, flags=re.S)
-    h = re.sub(r"[ \t\n]+", " ", h)
-    for a, b in ((r"<h1[^>]*>", "\n\n# "), (r"<h2[^>]*>", "\n\n## "), (r"<h[34][^>]*>", "\n\n### "), (r"</h\d>|</?p[^>]*>|</figcaption>|</?ul>|</?ol[^>]*>|</table>|</dl>|</summary>", "\n\n"),
-                 (r"<tr[^>]*>", "\n"), (r"</t[dh]>", " | "), (r"<li[^>]*>", "\n- "), (r"<dt>", "\n- "), (r"</dt>", ": "), (r"<br>", "\n"), (r"</span>", " "), (r"<[^>]+>", "")):
-        h = re.sub(a, b, h)
-    h = re.sub(r" *\n *", "\n", html.unescape(h))
-    h = re.sub(r"\x00(\d+)\x00", lambda m: kept[int(m.group(1))], re.sub(r"\n{3,}", "\n\n", h))
-    return re.sub(r"\n{3,}", "\n\n", h).strip()
+def anchored(h):
+    """Gives every heading a name to link to, and the link itself."""
+    seen = set(re.findall(r'\bid="([^"]+)"', h))
+    def one(m):
+        level, attrs, words = m.groups()
+        if 'class="unseen"' in attrs:
+            return m.group()
+        name = re.search(r'\bid="([^"]+)"', attrs)
+        if name:
+            name = name.group(1)
+        else:
+            base = re.sub(r"[^a-z]+", "-", html.unescape(re.sub(r"<[^>]+>", "", words)).lower().replace("'", "").replace("’", "")).strip("-") or "part"
+            before = [x for x in re.findall(r'<section class="(?:qa|example)" id="([^"]+)">', h[:m.start()])][-1:]
+            if before and h.rindex(f'id="{before[0]}"', 0, m.start()) > h.rfind("</section>", 0, m.start()):
+                name = before[0]  # its section has the name already
+            else:
+                name, i = base, 2
+                while name in seen:
+                    name, i = f"{base}-{i}", i + 1
+                seen.add(name)
+                attrs += f' id="{name}"'
+        return f'<h{level}{attrs}>{words}<a class="anchor" href="#{name}" aria-label="Link to this part">#</a></h{level}>'
+    return re.sub(r"<h([23])((?: [^>]*)?)>(.*?)</h\1>", one, h, flags=re.S)
 
 
-def structured(page, meta, address):
-    person = {"@type": "Person", "@id": C["site"] + "#author", "name": C["author"], "url": C["author_page"]}
+def structured(page, meta, address, when):
+    person = {"@type": "Person", "@id": C["site"] + "#author", "name": C["author"], "url": C["author_page"], "sameAs": [C["author_page"]]}
     site = {"@type": "WebSite", "@id": C["site"] + "#site", "url": C["site"], "name": "Sangam", "inLanguage": "en", "author": {"@id": person["@id"]}}
-    code_ = {"@type": "SoftwareSourceCode", "@id": C["site"] + "#sangam", "name": "Sangam", "alternateName": ["संगम", "సంగమం"], "description": C["description"], "url": C["site"], "license": C["repository"] + "/blob/main/LICENSE", "programmingLanguage": "Rust", "runtimePlatform": "Linux on x86-64", "author": {"@id": person["@id"]}, "dateCreated": f.started, "dateModified": f.updated}
+    code_ = {"@type": ["SoftwareSourceCode", "SoftwareApplication"], "applicationCategory": "DeveloperApplication", "operatingSystem": "Linux on x86-64", "isAccessibleForFree": True, "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}, "keywords": "query JSON, query CSV, log analysis, big files, programming language, coding agents, DuckDB alternative for raw files", "@id": C["site"] + "#sangam", "name": "Sangam", "alternateName": ["संगम", "సంగమం"], "description": C["description"], "url": C["site"], "license": C["repository"] + "/blob/main/LICENSE", "programmingLanguage": "Rust", "runtimePlatform": "Linux on x86-64", "author": {"@id": person["@id"]}, "dateCreated": f.started, "dateModified": f.updated}
     if C["repository_is_public"]:
         code_["codeRepository"] = C["repository"]
     graph = [person, site, code_]
-    here = {"@type": "TechArticle" if page != "index" else "WebPage", "@id": address, "url": address, "headline" if page != "index" else "name": meta["title"], "description": meta["description"], "isPartOf": {"@id": site["@id"]}, "about": {"@id": code_["@id"]}, "author": {"@id": person["@id"]}, "datePublished": f.started, "dateModified": f.updated, "image": C["site"] + "img/social.png", "inLanguage": "en"}
+    here = {"@type": "TechArticle" if page != "index" else "WebPage", "@id": address, "url": address, "headline" if page != "index" else "name": meta["title"], "description": meta["description"], "isPartOf": {"@id": site["@id"]}, "about": {"@id": code_["@id"]}, "author": {"@id": person["@id"]}, "datePublished": f.started, "dateModified": when, "image": C["site"] + picture(page), "inLanguage": "en", "encoding": {"@type": "MediaObject", "encodingFormat": "text/markdown", "contentUrl": address + "index.html.md"}}
     graph.append(here)
     if page != "index":
-        graph.append({"@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Sangam", "item": C["site"]}, {"@type": "ListItem", "position": 2, "name": meta["nav"], "item": address}]})
+        graph.append({"@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Sangam", "item": C["site"]}, {"@type": "ListItem", "position": 2, "name": meta.get("nav") or meta["short"], "item": address}]})
     if page == "questions":
         here["@type"] = "FAQPage"
         here["name"] = here.pop("headline")
@@ -476,13 +582,23 @@ def structured(page, meta, address):
     return json.dumps({"@context": "https://schema.org", "@graph": graph}, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
 
 
+def feed():
+    """The story as an Atom feed, newest first."""
+    out = ""
+    for e in reversed(list(steps())):
+        when = f.commits[e["commit"]]["when"]
+        link = f'{C["site"]}story/#{e["id"]}'
+        out += f'<entry><title>{esc(e["title"])}</title><id>{link}</id><link href="{link}"/><updated>{when}</updated><summary>{esc(html.unescape(re.sub(r"<[^>]+>", "", fill(e["text"]))))}</summary></entry>\n'
+    return f'<?xml version="1.0" encoding="utf-8"?>\n<feed xmlns="http://www.w3.org/2005/Atom"><title>The story of Sangam</title><id>{C["site"]}story/</id><link href="{C["site"]}story/"/><link rel="self" href="{C["site"]}feed.xml"/><updated>{changed("story")}</updated><author><name>{esc(C["author"])}</name></author>\n{out}</feed>\n'
+
+
 def paper():
     p = sorted(glob.glob(facts.path("paper/*.pdf")))
     return p[0] if p else None
 
 
 def main():
-    global ROOT
+    global ROOT, METAS
     shutil.rmtree(DIST, ignore_errors=True)
     shutil.copytree(os.path.join(HERE, "static"), DIST)
     if paper():
@@ -496,6 +612,7 @@ def main():
         raw = open(os.path.join(HERE, f"pages/{name}.html"), encoding="utf-8").read()
         head, body = raw.split("\n---\n", 1)
         metas[name] = (dict(l.split(": ", 1) for l in head.splitlines()), body)
+    METAS = metas
     for name, (meta, body) in metas.items():
         ROOT = "" if name == "index" else "../" if name != "404" else C["base"]
         where = "" if name == "index" else f"{name}/"
@@ -505,20 +622,25 @@ def main():
         nav = "".join(f'<a href="{url(n + "/")}"{current if n == name else ''}>{esc(m["nav"])}</a>' for n, (m, _) in metas.items() if m.get("nav") and n != "index")
         if paper():
             nav += f'<a href="{url("sangam-paper.pdf")}">Paper</a>'
-        inner = fill(body)
-        page = fill(layout, name=name, meta=meta, address=address, nav=nav, body=inner, stamp=stamp, data=structured(name, meta, address) if name != "404" else "")
+        inner = anchored(fill(body))
+        when = changed(name) if name != "404" else ""
+        page = fill(layout, name=name, meta=meta, address=address, nav=nav, body=inner, stamp=stamp, when=when, image=C["site"] + picture(name), data=structured(name, meta, address, when) if name != "404" else "")
         target = os.path.join(DIST, f"{name}.html" if FLAT or name == "404" else where + "index.html")
         os.makedirs(os.path.dirname(target), exist_ok=True)
         open(target, "w", encoding="utf-8").write(page)
         if name != "404":
-            pages.append((name, meta, address))
-            texts.append(f"<!-- {address} -->\n" + plain(inner))
+            pages.append((name, meta, address, when))
+            text = tomarkdown.convert(inner, address)
+            texts.append(f"<!-- Page: {address} -->\n\n{text}")
+            if not FLAT:
+                open(target + ".md", "w", encoding="utf-8").write(f"---\ntitle: {json.dumps(meta['title'], ensure_ascii=False)}\ndescription: {json.dumps(meta['description'], ensure_ascii=False)}\nurl: {address}\nupdated: {when[:10]}\nauthor: {C['author']}\n---\n\n{text}")
     ROOT = ""
     write = lambda p, t: (os.makedirs(os.path.dirname(os.path.join(DIST, p)), exist_ok=True), open(os.path.join(DIST, p), "w", encoding="utf-8").write(t))
-    write("sitemap.xml", '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' + "".join(f"<url><loc>{a}</loc><lastmod>{f.updated[:10]}</lastmod></url>\n" for _, _, a in pages) + "</urlset>\n")
-    write("robots.txt", f"User-agent: *\nAllow: /\n\nSitemap: {C['site']}sitemap.xml\n")
+    write("sitemap.xml", '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' + "".join(f"<url><loc>{a}</loc><lastmod>{w}</lastmod></url>\n" for _, _, a, w in pages) + (f"<url><loc>{C['site']}sangam-paper.pdf</loc><lastmod>{facts.changed('paper/sangam.pdf')}</lastmod></url>\n" if paper() else "") + "</urlset>\n")
+    write("robots.txt", f"# Everything here may be read by anyone, AI crawlers included. On github.io crawlers only look for robots.txt at the root of\n# the host, which has none, and that means the same. This file counts once the site has a domain of its own.\nUser-agent: *\nAllow: /\n\nSitemap: {C['site']}sitemap.xml\n")
     write("llms.txt", fill(open(os.path.join(HERE, "pages/llms.txt"), encoding="utf-8").read(), pages=pages))
-    write("llms-full.txt", "\n\n\n".join(texts) + "\n")
+    write("llms-full.txt", f"# Sangam, the whole website\n\n> {C['description']}\n\nAll {len(pages)} pages in one file, written on {day(f.updated)} from commit {f.head}. Short version: {C['site']}llms.txt\n\n\n" + "\n\n".join(texts))
+    write("feed.xml", feed())
     write("data/results.json", json.dumps({"updated": f.updated, "commit": f.head, "machine": f"{f.bench['crates']['cores']} cores, {f.bench['crates']['cpu']}", "race": {k: {x: y for x, y in r.items() if x != "questions"} for k, r in f.race.items()}, "harder": {k: {x: y for x, y in r.items() if x != "questions"} for k, r in f.hard.items()}, "at_once": f.swarms, "jobs": {k: {"rows": j["rows"], "when": j["when"], "compiler": j["compiler"]} for k, j in f.bench.items()}, "agents": f.agents}, indent=1))
     write(".nojekyll", "")
     size = sum(os.path.getsize(os.path.join(d, x)) for d, _, fs in os.walk(DIST) for x in fs)

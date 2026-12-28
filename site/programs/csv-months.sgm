@@ -1,0 +1,6 @@
+months = {}
+flow r in csv("covid.csv", {date, location, new_deaths = 0.0}):
+    if r.location == "World":
+        months[r.date[:7]] += r.new_deaths
+for month, n in months.top(5):
+    print(month, int(n))

@@ -1,0 +1,6 @@
+sizes = {}
+flow r in json("crates.jsonl", {pubtime, deps: [{name}] = []}):
+    sizes[r.pubtime[:4]].append(len(r.deps))
+for year, all in sizes.sorted():
+    s = sorted(all)
+    print(year, "middle", s[len(s) // 2], "one in ten above", s[len(s) * 9 // 10], "most", s[-1])

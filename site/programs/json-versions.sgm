@@ -1,0 +1,6 @@
+wanted = {}
+flow r in json("crates.jsonl", {name, rust_version = ""}):
+    if r.rust_version:
+        wanted[r.rust_version].add(r.name)
+for version, who in sorted(wanted.items(), key=lambda kv: -len(kv[1]))[:5]:
+    print(version, len(who))

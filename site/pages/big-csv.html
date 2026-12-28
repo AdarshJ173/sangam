@@ -1,0 +1,48 @@
+title: Query a large CSV file from the command line, without importing it
+short: Big CSV files
+card: Query a large CSV file
+description: Group, sum and rank the rows of a large CSV file without importing it. Working programs with real output, and times for Sangam, DuckDB, awk, pandas and Polars.
+---
+<header class="page"><h1>Ask a large CSV file</h1>
+<p class="lead">A CSV file with dozens of columns needs no import, no schema and no guess at its types. Name the few columns that you want. On {{ mb(f.race["covid"]["bytes"]) }} with 67 columns one question took Sangam {{ took("covid", "sangam") }}, DuckDB {{ took("covid", "duckdb") }}, awk {{ took("covid", "awk") }} and pandas {{ took("covid", "pandas") }}.</p></header>
+
+<section class="examples" aria-labelledby="three-questions"><div class="head"><h2 id="three-questions">Three questions, three programs</h2><p>The file is Our World in Data's table on COVID-19, one row for each place and day. The output is what the programs print. For a file of your own, <code>sangam look data.csv</code> lists the columns first.</p></div>
+{{ use("csv-places", "A sum and a maximum for each group", "Which countries had the most cases, and how many deaths on their worst day? Rows without a continent are totals for whole regions, so they stay out.") }}
+{{ use("csv-months", "Group by a piece of a date", "Which months had the most deaths in the world? The first seven letters of <code>2021-01-26</code> are its month.") }}
+{{ use("csv-percentiles", "One value for each place, then the middle", "How long do people live, by continent? The value repeats on every row of a place, so keep one for each and sort them at the end.") }}
+</section>
+
+<section class="racing" aria-labelledby="awk-duckdb-and-pandas"><div class="head"><h2 id="awk-duckdb-and-pandas">The same question in awk, DuckDB and pandas</h2>
+<p>Cases and worst day for each place, the ten highest. Every tool starts from the raw file and gives the same answer.</p></div>
+{{ job_table("covid") }}
+<div class="under"><p class="cond">Medians, {{ day(f.bench["covid"]["when"]) }}, 4 cores of a virtual machine, file already in memory. The second column is the wait after changing the program, with the build that some languages need. <a href="{{ url("benchmarks/") }}#covid">Drawn as a chart</a></p>
+<p class="loses"><b>In a long session DuckDB overtakes.</b> With its table in memory and only the needed columns loaded, it was {{ "ahead" if f.race["covid"]["tools"]["columns"][-1] < f.race["covid"]["tools"]["sangam"][-1] else "still behind" }} after {{ f.race["covid"]["n"] }} questions about this file, {{ sec(f.race["covid"]["tools"]["columns"][-1], 2) }} against {{ sec(f.race["covid"]["tools"]["sangam"][-1], 2) }}.</p></div>
+</section>
+<section class="examples" aria-labelledby="the-programs"><h2 class="unseen" id="the-programs">The programs</h2>
+{{ rival("covid", "sangam.sgm", "In Sangam") }}
+{{ rival("covid", "duckdb.sh", "In DuckDB") }}
+{{ rival("covid", "awk.sh", "In awk", "Quick to write, but it splits at every comma. A quoted cell with a comma in it would move the columns.") }}
+{{ rival("covid", "pandas.py", "In pandas") }}
+</section>
+
+<section class="prose" aria-labelledby="what-csv-files-do">
+<h2 id="what-csv-files-do">What CSV files do</h2>
+<ul>
+<li><b>Empty cells.</b> A column that may be empty needs a default, which also gives its type: <code>new_cases = 0.0</code>.</li>
+<li><b>Awkward names.</b> <code>Order ID</code> is <code>Order_ID</code>, <code>Date/Time</code> is <code>Date_Time</code> and <code>Growth (%)</code> is <code>Growth</code>.</li>
+<li><b>Other separators.</b> Commas, semicolons and tabs are told apart by themselves.</li>
+<li><b>Quotes.</b> A quoted cell may hold separators and line breaks.</li>
+<li><b>Compressed or in parts.</b> <code>csv("2026-*.csv.gz", {…})</code> reads all that match as one.</li>
+</ul>
+</section>
+
+<section class="other" aria-labelledby="when-to-take-something-else">
+<h2 id="when-to-take-something-else">When to take something else</h2>
+<dl>
+<div><dt>DuckDB</dt><dd>For joins between tables, for many questions in one open session, and for Parquet, which Sangam can't read.</dd></div>
+<div><dt>pandas, Polars</dt><dd>When charts, models or a notebook come next.</dd></div>
+<div><dt>A spreadsheet</dt><dd>For a file that opens in one. You see the data, and nothing here is faster than that.</dd></div>
+</dl>
+<p class="cond">When agents got five questions about 740 MB of CSV, those with DuckDB finished first: {{ secs(5, "K", "duckdb") }} seconds against {{ secs(5, "K", "sangam") }} with Sangam and {{ secs(5, "K", "python") }} with Python. Sangam runs on Linux on x86-64 only.</p>
+</section>
+{{ more("big-csv") }}

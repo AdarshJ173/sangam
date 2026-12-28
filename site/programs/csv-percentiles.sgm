@@ -1,0 +1,7 @@
+values = {}
+flow r in csv("covid.csv", {continent = "", life_expectancy = -1.0, location}):
+    if r.continent and r.life_expectancy >= 0:
+        values[r.continent][r.location] = r.life_expectancy
+for name, places in values.sorted():
+    v = sorted(places.values())
+    print(name, len(v), "places, middle", v[len(v) // 2], "lowest", v[0])

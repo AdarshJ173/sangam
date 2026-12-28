@@ -4,9 +4,9 @@ description: The Sangam language on one page: JSON lines, CSV, logs, source tree
 ---
 <header class="page"><h1>The language</h1>
 <p class="lead">Write the Python you would write, indentation and all. Types are found from use, and a script needs no setup. {{ twins() }} test programs run in both languages and must {{ src("tests/twins", "print the same") }}.</p></header>
-<section class="prose guide" aria-labelledby="h-diff"><h2 id="h-diff">What differs from Python</h2>
+<section class="prose guide" aria-labelledby="differences-from-python"><h2 id="differences-from-python">What differs from Python</h2>
 {{ differences() }}</section>
-<section class="examples" aria-labelledby="h-ex"><div class="head"><h2 id="h-ex">Programs that run</h2><p>The project's own checks run each of these, on small files in the repository. They use braces, which work as well as indentation.</p></div>
+<section class="examples" aria-labelledby="programs-that-run"><div class="head"><h2 id="programs-that-run">Programs that run</h2><p>The project's own checks run each of these, on small files in the repository. They use braces, which work as well as indentation.</p></div>
 {{ example("json_logs", "JSON lines") }}
 {{ example("csv_report", "CSV, and arguments") }}
 {{ example("access_log", "Lines with a fixed shape") }}
@@ -20,8 +20,8 @@ description: The Sangam language on one page: JSON lines, CSV, logs, source tree
 {{ example("convert", "Writing a file") }}
 {{ example("tests", "Functions and tests") }}
 </section>
-<section class="prose guide" aria-labelledby="h-read"><h2 id="h-read">Reading files</h2>
+<section class="prose guide" aria-labelledby="reading-files"><h2 id="reading-files">Reading files</h2>
 {{ guide("Reading files", "Small differences from Python") }}</section>
-<section class="prose guide" aria-labelledby="h-small"><h2 id="h-small">Small differences</h2>
+<section class="prose guide" aria-labelledby="small-differences"><h2 id="small-differences">Small differences</h2>
 {{ guide("Small differences from Python", None) }}
 <p class="cond">From {{ src(guide_file(), "the short guide for agents") }}. The {{ src("skill/sangam/SKILL.md", "long one") }} lists everything that is built in.</p></section>

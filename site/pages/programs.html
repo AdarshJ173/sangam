@@ -1,0 +1,12 @@
+title: 90 Sangam programs beside the same questions in SQL
+short: 90 programs beside SQL
+card: 90 programs beside SQL
+description: Every question of our long tests as a Sangam program and as SQL for DuckDB, with the time each took: groups, counts, joins, distinct counts and percentiles over JSON and CSV.
+---
+<header class="page"><h1>{{ sum(r["n"] for r in [*f.race.values(), *f.hard.values()]) }} programs, beside SQL</h1>
+<p class="lead">These are all the questions behind the chart of <a href="{{ url() }}#race">questions in a row</a>. Each is there as a Sangam program and as SQL for DuckDB, with what it took. Use them to learn one from the other, or to check us.</p></header>
+<section class="prose" aria-labelledby="how-to-read-the-times"><h2 id="how-to-read-the-times">How to read the times</h2>
+<p>Sangam starts a new process for each program and has loaded nothing. DuckDB's time is one query in a session that stays open, with the needed columns already in memory. Loading those took it {{ sec(f.race["crates"]["loads"]["columns"], 2) }} for the JSON file and {{ sec(f.race["covid"]["loads"]["columns"], 2) }} for the CSV, which isn't in the times below.</p>
+<p class="cond">Medians of {{ f.race["crates"]["runs"] }} runs, {{ day(f.race["crates"]["date"]) }}, 4 cores of a virtual machine, files in memory. In most runs the questions came in another order. A Sangam time is short when the fields were already on disk from an earlier question. No answer differed between the two.</p></section>
+{{ phrasebook() }}
+{{ more("programs") }}

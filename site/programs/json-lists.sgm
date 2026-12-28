@@ -1,0 +1,7 @@
+users = {}
+flow r in json("crates.jsonl", {name, deps: [{name, kind = ""}] = []}):
+    for d in r.deps:
+        if d.kind != "dev":
+            users[d.name].add(r.name)
+for name, who in sorted(users.items(), key=lambda kv: (-len(kv[1]), kv[0]))[:5]:
+    print(name, len(who))

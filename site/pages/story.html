@@ -4,15 +4,15 @@ description: How Sangam started, which ideas failed their tests, what two experi
 ---
 <header class="page"><h1>The story so far</h1>
 <p class="lead">Sangam began on {{ day(f.started) }}, and it is {{ f.ncommits }} commits old. It set out to be a language for any small program an agent writes. Two measurements ended that within hours, and this is how it went.</p></header>
-<section class="river" aria-labelledby="h-line"><h2 class="unseen" id="h-line">Step by step</h2>
+<section class="river" aria-labelledby="step-by-step"><h2 class="unseen" id="step-by-step">Step by step</h2>
 <canvas data-story aria-hidden="true"></canvas>
 <ol class="course">
 {{ story() }}
 </ol>
 <p class="cond">Times are UTC, from the commits. Ideas that joined the language come in from the side. Those that failed run dry.</p>
 </section>
-<section class="prose" aria-labelledby="h-now">
-<h2 id="h-now">Where it stands</h2>
+<section class="prose" aria-labelledby="where-it-stands">
+<h2 id="where-it-stands">Where it stands</h2>
 <p>For an agent with a big file, Sangam is level with DuckDB and ahead of Python. That is less than we hoped for, and the figures stand beside it. We had an AI agent that was told nothing about the project tear it apart. It filed {{ issue("", str(R["issues"]) + " issues") }} against it, from wrong answers to claims that went too far. They are being worked through in the open. It is young, it changes every day, and it has been used by us and by our test agents, as far as we know by nobody else.</p>
 <h3>Open questions</h3>
 <ul>

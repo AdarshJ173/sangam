@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Asks the real compiler what it says about the site's small programs, and keeps the answers in data/compiler.json.
+Runs site/programs on the real files (bench/real/fetch.py gets them) and keeps what they print in data/examples.json.
 
     cargo build --release && python3 site/capture.py
 
@@ -73,4 +74,19 @@ def main():
     print("compile", out["compile_ms"], "ms; front page output:", front["output"])
 
 
+def examples():
+    data = os.path.join(ROOT, "bench/data/real")
+    if not all(os.path.exists(os.path.join(data, x)) for x in ("crates.jsonl", "covid.csv", "weblog.log", "linux/COPYING")):
+        return print("site/programs not run: python3 bench/real/fetch.py gets their files")
+    out = {}
+    for p in sorted(os.listdir(os.path.join(HERE, "programs"))):
+        program = open(os.path.join(HERE, "programs", p)).read()
+        code, o, e = run(program, data, "--no-cache")
+        assert code == 0, (p, e)
+        out[p[:-4]] = {"program": program.rstrip(), "output": o}
+    json.dump({"compiler": subprocess.run(["git", "-C", ROOT, "log", "-1", "--format=%h", "--", "src"], capture_output=True, text=True).stdout.strip(), "date": time.strftime("%Y-%m-%d", time.gmtime()), "programs": out}, open(os.path.join(HERE, "data/examples.json"), "w"), indent=1, ensure_ascii=False)
+    print(len(out), "programs run on the real files")
+
+
 main()
+examples()

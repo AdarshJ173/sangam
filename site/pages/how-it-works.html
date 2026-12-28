@@ -5,8 +5,8 @@ description: What happens when a Sangam program runs: it compiles in about a mil
 <header class="page"><h1>How it works</h1>
 <p class="lead">A program is compiled, the file is cut into pieces, the cores share them out, and the pieces merge into one answer. Most of what makes Sangam quick happens the second time.</p></header>
 
-<section class="walk" aria-labelledby="h-walk">
-<h2 id="h-walk">The same file, five times</h2>
+<section class="walk" aria-labelledby="the-same-file-five-times">
+<h2 id="the-same-file-five-times">The same file, five times</h2>
 <div class="stage" data-walk aria-hidden="true"></div>
 <ol class="steps">
 <li data-step="first"><h3>The first run</h3><p>The program becomes machine code in memory, in about a millisecond. The {{ mb(f.race["crates"]["bytes"]) }} file is cut into pieces that end at line ends. Each core takes the next free piece and fills its own small result. The results merge in the order of the file.</p><p class="figure"><b>{{ dur(f.bench["crates"]["me"]["run"]) }}</b> from start to answer</p></li>
@@ -18,8 +18,8 @@ description: What happens when a Sangam program runs: it compiles in about a mil
 <p class="cond">The drawing shows the idea, not the measurement. Times are from the {{ mb(f.race["crates"]["bytes"]) }} JSON file on 4 cores, {{ day(f.bench["crates"]["when"]) }}: {{ src("bench/RESULTS.md") }} and {{ src("experiments/followups/README.md") }}.</p>
 </section>
 
-<section class="prose" aria-labelledby="h-why">
-<h2 id="h-why">What the rule gives</h2>
+<section class="prose" aria-labelledby="what-the-rule-gives">
+<h2 id="what-the-rule-gives">What the rule gives</h2>
 <p>A <code>flow</code> may touch the world outside it only by merging: <code>+=</code>, <code>max=</code>, <code>min=</code>, <code>push</code>, or the same through a map entry. Reading a variable that the loop merges into is a compile error. From that alone the compiler knows five things.</p>
 <dl class="gives">
 <div><dt>It can run on all cores</dt><dd>No iteration can see another, so pieces go to whichever core is free.</dd></div>
@@ -30,19 +30,19 @@ description: What happens when a Sangam program runs: it compiles in about a mil
 </dl>
 </section>
 
-<section class="ruled" aria-labelledby="h-say">
-<div class="text"><h2 id="h-say">What the compiler says</h2><p>Each answer names the place, the reason and what to write instead. With a fix it is sure of, <code>sangam fix</code> applies it.</p></div>
+<section class="ruled" aria-labelledby="what-the-compiler-says">
+<div class="text"><h2 id="what-the-compiler-says">What the compiler says</h2><p>Each answer names the place, the reason and what to write instead. With a fix it is sure of, <code>sangam fix</code> applies it.</p></div>
 <div class="tryline"><pre class="code"><code>{{ color('flow r in json("data/app.jsonl", {service, ms: float}):') }}</code></pre>{{ rule() }}</div>
 </section>
 
-<section class="prose" aria-labelledby="h-old">
-<h2 id="h-old">What is new here, and what isn't</h2>
+<section class="prose" aria-labelledby="what-is-new">
+<h2 id="what-is-new">What is new here, and what isn't</h2>
 <p>None of the parts is new. Sawzall had loops that could only send to aggregators in 2005. Dex had state that you can only add to in 2021. IncPy kept the results of Python functions on disk in 2011, and databases have shared scans between queries for twenty years.</p>
 <p>What we haven't found elsewhere is one language where a single checked rule gives all of it, in a compiler quick enough to run a program once. If you know one, please open an issue and we will correct this page. {{ src("docs/PRIOR_ART.md", "What came before") }}, {{ src("docs/RESEARCH.md", "the papers we lean on") }}, {{ src("docs/CACHE.md", "what is kept on disk") }}.</p>
 </section>
 
-<section class="prose" aria-labelledby="h-lim">
-<h2 id="h-lim">Limits</h2>
+<section class="prose" aria-labelledby="limits">
+<h2 id="limits">Limits</h2>
 <ul>
 <li>Linux on x86-64 only. It runs on any such processor, and faster on newer ones. Those without AVX2 were tried in an emulator, not on real machines of that age.</li>
 <li>An {{ issue("", "automated review") }} that we asked for on {{ day(R["date"]) }} found {{ R["issues"] }} problems, and a few of them give wrong answers in rare cases. Until they are closed, check an answer that matters with a second tool.</li>

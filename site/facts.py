@@ -21,6 +21,11 @@ def git(*a):
     return subprocess.run(["git", "-C", ROOT, *a], capture_output=True, text=True, check=True).stdout.strip()
 
 
+def changed(*paths):
+    """When the newest commit touched any of these files or folders."""
+    return git("log", "-1", "--format=%cI", "--", *paths)
+
+
 def quote(p, pattern):
     """The groups of a pattern in one of the write-ups."""
     m = re.search(pattern, text(p), re.S)
@@ -47,6 +52,18 @@ def questions():
     spec.loader.exec_module(m)
     names = {"crates": "crates.jsonl", "covid": "covid.csv"}
     return {k: [p.strip() for p, _ in getattr(m, k)(f)] for k, f in names.items()}
+
+
+def in_sql():
+    """The same questions as SQL for a table `t`, and names for those that have one: {file: [(name, sql)]} for both sets."""
+    questions(), harder()  # they put a stand-in where duckdb would be
+    out = []
+    for name, where in (("followups_sql", "experiments/followups/run.py"), ("harder_sql", "experiments/harder/questions.py")):
+        spec = importlib.util.spec_from_file_location(name, path(where))
+        m = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(m)
+        out.append({k: [(q[0] if len(q) == 3 else "", " ".join(q[-1].split())) for q in getattr(m, k)(f)] for k, f in (("crates", "crates.jsonl"), ("covid", "covid.csv"))})
+    return out
 
 
 # Our names for the contenders of bench/followups.py. DuckDB with its table in memory is the ordinary way and the fastest.
@@ -223,6 +240,7 @@ def load():
     f = types.SimpleNamespace(
         race=race("experiments/followups/results.jsonl", questions(), 15), hard=race("experiments/harder/results.jsonl", harder(), 5), bench=bench(), swarms=swarms(), agents=agents(), tries=tries(), commits=c, ncommits=len(c), head=git("rev-parse", "--short", "HEAD"),
         updated=git("log", "-1", "--format=%cI"), started=next(iter(c.values()))["when"],
+        sql=in_sql(), examples=json.load(open(os.path.join(HERE, "data/examples.json"))),
         compiler=json.load(open(os.path.join(HERE, "data/compiler.json"))),
         lengths=dict(zip(("python", "before", "now"), lengths())),
         python=dict(zip(("scripts", "runs"), quote(P, r"([\d,]+) inline Python scripts, in (\d+) whole runs")), fit=quote(P, r"scripts \(([\d.]+%)\) could fit"), wait=quote(P, r"at least 5% in real people's sessions \| ([\d.]+%) and")),

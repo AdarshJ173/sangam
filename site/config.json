@@ -6,5 +6,20 @@
   "author": "A. Adarsh Jagannath",
   "author_page": "https://github.com/AdarshJ173",
   "description": "A small language for asking questions about big raw files: JSON, CSV, logs and source trees. It reads like Python, runs on every core and needs nothing loaded first.",
-  "pages": ["index", "how-it-works", "benchmarks", "language", "story", "questions", "404"]
+  "pages": ["index", "how-it-works", "benchmarks", "language", "story", "questions", "big-json", "big-csv", "big-logs", "source-code", "coding-agents", "programs", "404"],
+  "sources": {
+    "index": ["experiments/followups/results.jsonl", "experiments/harder/results.jsonl", "bench/results", "experiments/agents", "site/data/compiler.json", "site/pages/questions.json"],
+    "how-it-works": ["experiments/followups/results.jsonl", "bench/results", "site/data/compiler.json"],
+    "benchmarks": ["experiments/followups/results.jsonl", "experiments/harder/results.jsonl", "bench/results", "experiments/agents", "experiments/speed/README.md"],
+    "language": ["skill/short/SKILL.md", "skill/sangam/examples", "tests/twins"],
+    "story": ["site/pages/story.json"],
+    "questions": ["site/pages/questions.json", "experiments/followups/results.jsonl", "experiments/harder/results.jsonl"],
+    "big-json": ["site/programs", "site/data/examples.json", "bench/results", "experiments/followups/results.jsonl"],
+    "big-csv": ["site/programs", "site/data/examples.json", "bench/results", "experiments/followups/results.jsonl"],
+    "big-logs": ["site/programs", "site/data/examples.json", "bench/results", "experiments/followups/results.jsonl"],
+    "source-code": ["site/programs", "site/data/examples.json", "bench/results", "experiments/followups/results.jsonl"],
+    "coding-agents": ["experiments/agents"],
+    "programs": ["experiments/followups", "experiments/harder"]
+  },
+  "uses": ["big-json", "big-csv", "big-logs", "source-code", "coding-agents", "programs"]
 }

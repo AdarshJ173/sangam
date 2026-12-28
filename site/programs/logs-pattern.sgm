@@ -1,0 +1,7 @@
+bots = {}
+flow line in lines("weblog.log"):
+    m = line.captures(r"([A-Za-z]+[Bb]ot)[/;) ]")
+    if len(m) > 0:
+        bots[m[1]] += 1
+for name, n in bots.top(5):
+    print(n, name)

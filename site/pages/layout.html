@@ -9,19 +9,21 @@
 <meta name="author" content="{{ C["author"] }}">
 <meta name="theme-color" content="#F8F6F0">
 <meta name="color-scheme" content="light">
-<meta property="og:type" content="website">
+<meta property="og:type" content="{{ "website" if name == "index" else "article" }}">
 <meta property="og:site_name" content="Sangam">
 <meta property="og:title" content="{{ esc(meta["title"]) }}">
 <meta property="og:description" content="{{ esc(meta["description"]) }}">
 <meta property="og:url" content="{{ address }}">
-<meta property="og:image" content="{{ C["site"] }}img/social.png">
+<meta property="og:image" content="{{ image }}">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="A map of four rivers that meet, with the words: Sangam, ask the raw file">
+<meta property="og:image:alt" content="A map of rivers that meet, with the words: {{ esc(meta.get("card", "Sangam, ask the raw file")) }}">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="{{ url("img/mark.svg") }}" type="image/svg+xml">
 <link rel="apple-touch-icon" href="{{ url("img/mark.png") }}">
 <link rel="alternate" type="text/plain" href="{{ url("llms.txt") }}" title="For language models">
+<link rel="alternate" type="application/atom+xml" href="{{ url("feed.xml") }}" title="The story, step by step">
+<link rel="sitemap" type="application/xml" href="{{ url("sitemap.xml") }}">
 <link rel="preload" href="{{ url("fonts/newsreader.woff2") }}" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="{{ url("fonts/anek.woff2") }}" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="{{ url("site.css") }}?{{ stamp }}">
@@ -44,7 +46,7 @@
 <div class="foot">
 <p class="names"><span>Sangam</span> <span lang="sa">संगम</span> <span lang="te">సంగమం</span></p>
 <p>The place where rivers merge.</p>
-<nav aria-label="All pages">{{ nav }}<a href="{{ C["repository"] }}">Source</a><a href="{{ url("llms.txt") }}">llms.txt</a></nav>
+<nav aria-label="All pages">{{ nav }}{{ re.sub("</?li>", "", uses()) }}<a href="{{ C["repository"] }}">Source</a><a href="{{ url("llms.txt") }}">llms.txt</a>{{ "" if name == "404" or FLAT else f'<a href="{address}index.html.md">This page as Markdown</a>' }}</nav>
 <p class="fine">By <a href="{{ C["author_page"] }}">{{ C["author"] }}</a>. {{ src("LICENSE", "MIT licence") }}. Built from commit {{ commit(f.head) }} of {{ day(f.updated) }}. Every figure is read from the result files in the repository, wins and losses alike: <a href="{{ url("data/results.json") }}">the same data as JSON</a>.</p>
 </div>
 </footer>

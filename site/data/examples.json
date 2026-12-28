@@ -1,0 +1,54 @@
+{
+ "compiler": "fa59ad2",
+ "date": "2026-12-28",
+ "programs": {
+  "csv-months": {
+   "program": "months = {}\nflow r in csv(\"covid.csv\", {date, location, new_deaths = 0.0}):\n    if r.location == \"World\":\n        months[r.date[:7]] += r.new_deaths\nfor month, n in months.top(5):\n    print(month, int(n))",
+   "output": "2021-01 484000\n2021-05 440629\n2021-08 345972\n2021-04 333155\n2020-12 329388"
+  },
+  "csv-percentiles": {
+   "program": "values = {}\nflow r in csv(\"covid.csv\", {continent = \"\", life_expectancy = -1.0, location}):\n    if r.continent and r.life_expectancy >= 0:\n        values[r.continent][r.location] = r.life_expectancy\nfor name, places in values.sorted():\n    v = sorted(places.values())\n    print(name, len(v), \"places, middle\", v[len(v) // 2], \"lowest\", v[0])",
+   "output": "Africa 58 places, middle 64.13 lowest 53.28\nAsia 50 places, middle 74.53 lowest 64.83\nEurope 48 places, middle 81.32 lowest 71.9\nNorth America 40 places, middle 77.79 lowest 64.0\nOceania 23 places, middle 73.7 lowest 59.96\nSouth America 14 places, middle 76.74 lowest 69.91"
+  },
+  "csv-places": {
+   "program": "by = {}\nflow r in csv(\"covid.csv\", {continent = \"\", location, new_cases = 0.0, new_deaths = 0.0}):\n    if r.continent:\n        by[r.location].cases += r.new_cases\n        by[r.location].worst max= r.new_deaths\nfor place, s in sorted(by.items(), key=lambda kv: -kv[1].cases)[:5]:\n    print(place, int(s.cases), int(s.worst))",
+   "output": "United States 103436829 23312\nChina 99373219 47687\nIndia 45041748 28982\nFrance 38997490 5602\nGermany 38437756 6460"
+  },
+  "json-lists": {
+   "program": "users = {}\nflow r in json(\"crates.jsonl\", {name, deps: [{name, kind = \"\"}] = []}):\n    for d in r.deps:\n        if d.kind != \"dev\":\n            users[d.name].add(r.name)\nfor name, who in sorted(users.items(), key=lambda kv: (-len(kv[1]), kv[0]))[:5]:\n    print(name, len(who))",
+   "output": "serde 20300\nserde_json 16583\nthiserror 11999\ntokio 10096\nanyhow 7323"
+  },
+  "json-percentiles": {
+   "program": "sizes = {}\nflow r in json(\"crates.jsonl\", {pubtime, deps: [{name}] = []}):\n    sizes[r.pubtime[:4]].append(len(r.deps))\nfor year, all in sizes.sorted():\n    s = sorted(all)\n    print(year, \"middle\", s[len(s) // 2], \"one in ten above\", s[len(s) * 9 // 10], \"most\", s[-1])",
+   "output": "2014 middle 0 one in ten above 2 most 5\n2015 middle 2 one in ten above 7 most 29\n2016 middle 3 one in ten above 10 most 22\n2017 middle 4 one in ten above 12 most 24\n2018 middle 4 one in ten above 12 most 45\n2019 middle 5 one in ten above 15 most 45\n2020 middle 5 one in ten above 16 most 47\n2021 middle 6 one in ten above 19 most 76\n2022 middle 7 one in ten above 23 most 108\n2023 middle 8 one in ten above 25 most 256\n2024 middle 8 one in ten above 25 most 121\n2025 middle 9 one in ten above 26 most 119\n2026 middle 9 one in ten above 27 most 269"
+  },
+  "json-versions": {
+   "program": "wanted = {}\nflow r in json(\"crates.jsonl\", {name, rust_version = \"\"}):\n    if r.rust_version:\n        wanted[r.rust_version].add(r.name)\nfor version, who in sorted(wanted.items(), key=lambda kv: -len(kv[1]))[:5]:\n    print(version, len(who))",
+   "output": "1.85 3313\n1.88 2883\n1.95 1527\n1.89 1445\n1.97 881"
+  },
+  "logs-hours": {
+   "program": "hours = {}\nflow r in scan(\"weblog.log\", \"{ip} - {} [{time}] \\\"{} {path} {}\\\" {status:int} {bytes} {}\"):\n    h = format_time(time(r.time), \"%Y-%m-%d %H:00\")\n    hours[h].requests += 1\n    hours[h].visitors.add(r.ip)\n    hours[h].bytes += r.bytes.int_or(0)\nfor h, x in sorted(hours.items(), key=lambda kv: -kv[1].requests)[:5]:\n    print(h, x.requests, \"requests from\", len(x.visitors), \"addresses,\", x.bytes // 1000000, \"MB\")",
+   "output": "2015-05-19 19:00 136 requests from 28 addresses, 9 MB\n2015-05-19 14:00 134 requests from 46 addresses, 8 MB\n2015-05-18 15:00 133 requests from 37 addresses, 4 MB\n2015-05-18 10:00 132 requests from 52 addresses, 6 MB\n2015-05-18 17:00 132 requests from 46 addresses, 73 MB"
+  },
+  "logs-pattern": {
+   "program": "bots = {}\nflow line in lines(\"weblog.log\"):\n    m = line.captures(r\"([A-Za-z]+[Bb]ot)[/;) ]\")\n    if len(m) > 0:\n        bots[m[1]] += 1\nfor name, n in bots.top(5):\n    print(n, name)",
+   "output": "510 Googlebot\n96 msnbot\n64 YandexBot\n58 bingbot\n39 Exabot"
+  },
+  "logs-status": {
+   "program": "status = {}\nmissing = {}\nflow r in scan(\"weblog.log\", \"{ip} - {} [{time}] \\\"{method} {path} {}\\\" {status:int} {} {}\"):\n    status[r.status] += 1\n    if r.status == 404:\n        missing[r.path] += 1\nfor code, n in status.sorted():\n    print(code, n)\nfor path, n in missing.top(5):\n    print(n, path)",
+   "output": "200 9126\n206 45\n301 164\n304 445\n403 2\n404 213\n416 2\n500 3\n61 /files/logstash/logstash-1.3.2-monolithic.jar\n32 /presentations/logstash-puppetconf-2012/images/office-space-printer-beat-down-gif.gif\n6 /blog/wp-admin/\n6 /wp-admin/\n6 /wp-login.php"
+  },
+  "source-calls": {
+   "program": "n = 0\nhits = 0\nflow path in files(\"linux/**\"):\n    k = 0\n    for line in lines(path):\n        if \"EXPORT_SYMBOL_GPL(\" in line:\n            k += 1\n    if k > 0:\n        hits += 1\n    n += k\nprint(n, \"lines in\", hits, \"files\")",
+   "output": "21369 lines in 3671 files"
+  },
+  "source-licences": {
+   "program": "licences = {}\nflow path in files(\"linux/**/*.{c,h}\"):\n    for line in lines(path):\n        m = line.captures(r\"SPDX-License-Identifier: ([^*]+)\")\n        if len(m) > 0:\n            licences[m[1].strip()] += 1\n            break\nfor name, n in licences.top(5):\n    print(n, name)",
+   "output": "22604 GPL-2.0\n15009 GPL-2.0-only\n8397 GPL-2.0-or-later\n2861 GPL-2.0+\n2563 MIT"
+  },
+  "source-todo": {
+   "program": "notes = {}\nflow path in files(\"linux/**/*.{c,h}\"):\n    part = path.split(\"/\")[1]\n    for line in lines(path):\n        notes[part].lines += 1\n        if \"TODO\" in line or \"FIXME\" in line:\n            notes[part].todo += 1\nfor part, x in sorted(notes.items(), key=lambda kv: -kv[1].todo)[:5]:\n    print(part, x.todo, \"in\", x.lines, \"lines\")",
+   "output": "drivers 6822 in 27020031 lines\narch 460 in 2191892 lines\nsound 426 in 1749246 lines\nfs 313 in 1741789 lines\nnet 295 in 1330404 lines"
+  }
+ }
+}

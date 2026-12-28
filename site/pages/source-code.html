@@ -1,0 +1,35 @@
+title: Count and group matches across a large source tree
+short: Source trees
+card: Count across a source tree
+description: Count matches by folder, licence or author over tens of thousands of source files. Programs that ran on the Linux source, their output, and times beside ripgrep and git grep.
+---
+<header class="page"><h1>Ask a source tree</h1>
+<p class="lead">ripgrep finds lines, and for that you should use it. When the question is how many, where most of them are, or what goes with what, a small program over all files gives the table at once.</p></header>
+
+<section class="examples" aria-labelledby="three-questions"><div class="head"><h2 id="three-questions">Three questions about the Linux source</h2><p>{{ facts.JOBS["tree"][0].replace("The Linux source, ", "").capitalize() }}. Files are listed in name order and shared out over the cores. The output is what the programs print.</p></div>
+{{ use("source-calls", "How many lines, in how many files?", "Which files hand a symbol to other modules? <code>**</code> goes into every folder.") }}
+{{ use("source-todo", "Which part has the most notes left?", "Lines with <code>TODO</code> or <code>FIXME</code>, by the first folder, beside the number of lines there.") }}
+{{ use("source-licences", "What do the files say about themselves?", "The first licence line of each C file. <code>break</code> leaves a file early, because the inner loop is an ordinary one.") }}
+</section>
+
+<section class="racing" aria-labelledby="ripgrep-and-git-grep"><div class="head"><h2 id="ripgrep-and-git-grep">Beside ripgrep, git grep and grep</h2>
+<p>The first of those questions in every tool, with the same files left out.</p></div>
+{{ job_table("tree") }}
+<div class="under"><p class="cond">Medians, {{ day(f.bench["tree"]["when"]) }}, 4 cores of a virtual machine, files already in memory. The second column is the wait after changing the program. <a href="{{ url("benchmarks/") }}#tree">Drawn as a chart</a></p>
+<p class="loses"><b>This is no win over ripgrep.</b> Opening that many files is most of the work, and both do it about as fast. When agents asked three questions of a tree of 65,549 files, those with Python were quicker, {{ secs(3, "F", "python") }} seconds against {{ secs(3, "F", "sangam") }}.</p></div>
+</section>
+<section class="examples" aria-labelledby="the-programs"><h2 class="unseen" id="the-programs">The programs</h2>
+{{ rival("tree", "rg.sh", "In ripgrep and awk") }}
+{{ rival("tree", "gitgrep.sh", "In git grep and awk") }}
+</section>
+
+<section class="prose" aria-labelledby="good-to-know">
+<h2 id="good-to-know">Good to know</h2>
+<ul>
+<li><b>Hidden files.</b> Names that start with a dot are left out, and a note says how many. <code>files("src/**", hidden: true)</code> gives them too.</li>
+<li><b>Ignored files.</b> Sangam doesn't read <code>.gitignore</code>. ripgrep does, which is what you want in a folder full of build output.</li>
+<li><b>Several endings.</b> <code>files("src/**/*.{c,h}")</code> takes both.</li>
+<li><b>It reads text, not syntax.</b> A name in a comment counts as a match. For real code search take a tool that parses the language.</li>
+</ul>
+</section>
+{{ more("source-code") }}

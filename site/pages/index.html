@@ -1,5 +1,5 @@
-title: Sangam: a small language for asking questions about big raw files
-description: Ask questions of big JSON, CSV, logs and source trees without loading them into a database first. {{ f.race["crates"]["n"] }} questions about 936 MB of JSON took {{ sec(f.race["crates"]["tools"]["sangam"][-1]) }} in all.
+title: Sangam: query big JSON, CSV and log files without loading them
+description: Sangam is a small, free language for asking questions of big JSON, CSV, log and source files on Linux, with no database to load first. {{ f.race["crates"]["n"] }} questions about 936 MB of JSON took {{ sec(f.race["crates"]["tools"]["sangam"][-1]) }} in all.
 ---
 <section class="hero">
 <canvas data-river="confluence" aria-hidden="true"></canvas>
@@ -12,9 +12,9 @@ description: Ask questions of big JSON, CSV, logs and source trees without loadi
 </div>
 </section>
 
-<section class="program" aria-labelledby="h-program">
+<section class="program" aria-labelledby="what-it-looks-like">
 <div class="text">
-<h2 id="h-program">It reads like Python. Every core helps.</h2>
+<h2 id="what-it-looks-like">It reads like Python. Every core helps.</h2>
 <p>This asks which Rust crates have withdrawn the most versions.</p>
 <dl>
 <dt><code>json(…, {name, yanked = false})</code></dt><dd>Name the fields you want. The rest of each record is skipped.</dd>
@@ -29,8 +29,8 @@ description: Ask questions of big JSON, CSV, logs and source trees without loadi
 </div>
 </section>
 
-<section class="other" aria-labelledby="h-other">
-<h2 id="h-other">Who it is for, and who not</h2>
+<section class="other" aria-labelledby="who-it-is-for">
+<h2 id="who-it-is-for">Who it is for, and who not</h2>
 <dl>
 <div><dt>Sangam</dt><dd>For data work: a raw file of hundreds of megabytes or more, questions that come one after another, and nobody who wants to load it or keep a session open first.</dd></div>
 <div><dt>DuckDB</dt><dd>For joins, when you know which columns you need, or when a session stays open anyway.</dd></div>
@@ -40,11 +40,12 @@ description: Ask questions of big JSON, CSV, logs and source trees without loadi
 <div><dt>Everyday coding</dt><dd>Nothing to gain here. Of {{ f.bigfiles[1] }} published runs of coding agents, {{ f.bigfiles[0] }} read a file of 50 MB or more. {{ src("experiments/agent-time/RESULTS.md", "How we counted") }}</dd></div>
 </dl>
 <p class="cond">Sangam makes machine code for Linux on x86-64, and only there.</p>
+<div class="start-from"><h3>Start from what you have</h3><ul>{{ uses() }}</ul></div>
 </section>
 
-<section class="racing" id="race" aria-labelledby="h-race">
+<section class="racing" id="race" aria-labelledby="questions-in-a-row">
 <div class="head">
-<h2 id="h-race">{{ f.race["crates"]["n"] }} questions, one after another</h2>
+<h2 id="questions-in-a-row">{{ f.race["crates"]["n"] }} questions, one after another</h2>
 <p>What Sangam offers here is that you need no loading step, no session that stays open and no list of the columns you will ask about. A database is quicker per question once the file is in it. Sangam reads the raw file for the first questions and leaves the fields it met on disk, so later programs seldom go back: {{ f.race["crates"]["kept"] }} of the {{ f.race["crates"]["n"] }} answers on the JSON file came from kept fields. The {{ f.race["crates"]["n"] }} questions are of one kind: group by a field, count or add up, show the top five. The harder ones have joins, distinct counts, percentiles and order in time. There DuckDB’s engine shows.</p>
 </div>
 {{ race() }}
@@ -54,9 +55,9 @@ description: Ask questions of big JSON, CSV, logs and source trees without loadi
 </div>
 </section>
 
-<section class="program look" aria-labelledby="h-look">
+<section class="program look" aria-labelledby="look-at-an-unknown-file">
 <div class="text">
-<h2 id="h-look">Start with a file you know nothing about</h2>
+<h2 id="look-at-an-unknown-file">Start with a file you know nothing about</h2>
 <p>One command reads all of it and lists the fields, their types, how often one is missing and what is in them. It ends with the loop to copy into your program.</p>
 <p>The command is {{ src("tools/look_json.sgm", "itself written in Sangam") }}.</p>
 </div>
@@ -67,9 +68,9 @@ description: Ask questions of big JSON, CSV, logs and source trees without loadi
 </div>
 </section>
 
-<section class="ruled" aria-labelledby="h-rule">
+<section class="ruled" aria-labelledby="the-merge-rule">
 <div class="text">
-<h2 id="h-rule">One rule, and the compiler holds you to it</h2>
+<h2 id="the-merge-rule">One rule, and the compiler holds you to it</h2>
 <p>Inside a <code>flow</code> you may merge into what is outside: add, take the larger, push. You can't overwrite it, read it half done or stop early.</p>
 <p>So no iteration can see another. The work splits over any number of cores and gives the same answer, and each finished piece can be kept and used again.</p>
 <p><a href="{{ url("how-it-works/") }}">What happens when you run a program</a></p>
@@ -81,9 +82,9 @@ description: Ask questions of big JSON, CSV, logs and source trees without loadi
 </div>
 </section>
 
-<section class="jobs" aria-labelledby="h-jobs">
+<section class="jobs" aria-labelledby="four-jobs">
 <div class="head">
-<h2 id="h-jobs">Four real jobs, {{ rivals() }} other tools</h2>
+<h2 id="four-jobs">Four real jobs, {{ rivals() }} other tools</h2>
 <p>Sangam is built for the time from changing a program to seeing its answer. The second column leaves building out, which is fairer to compiled languages when a program runs often.</p>
 </div>
 {{ standing() }}
@@ -92,9 +93,9 @@ description: Ask questions of big JSON, CSV, logs and source trees without loadi
 </div>
 </section>
 
-<section class="helped" aria-labelledby="h-agents">
+<section class="helped" aria-labelledby="does-it-help-agents">
 <div class="text">
-<h2 id="h-agents">Does it help an agent finish sooner?</h2>
+<h2 id="does-it-help-agents">Does it help an agent finish sooner?</h2>
 <p>That is the test that counts, because an agent spends most of its time thinking. We gave fresh coding agents the same tasks with different tools and timed each from start to end.</p>
 <p>On big files it is level with DuckDB and ahead of Python. In the hardest round, {{ f.agents[5]["runs"] }} agents each got five questions in a row about one file they had never seen. A run took a median of {{ secs(5, "JKL", "sangam") }} seconds with Sangam, {{ secs(5, "JKL", "duckdb") }} with DuckDB and {{ secs(5, "JKL", "python") }} with Python.</p>
 <p>On small files Python was the better choice: {{ secs(2, "ABCD", "python") }} seconds against {{ secs(2, "ABCD", "sangam") }}.</p>
@@ -106,8 +107,8 @@ description: Ask questions of big JSON, CSV, logs and source trees without loadi
 </div>
 </section>
 
-<section class="beds" aria-labelledby="h-beds">
-<div class="head"><h2 id="h-beds">Rivers that ran dry</h2>
+<section class="beds" aria-labelledby="ideas-that-failed">
+<div class="head"><h2 id="ideas-that-failed">Rivers that ran dry</h2>
 <p>Each idea got a mark to pass before we measured it. These didn't pass, and what they taught us changed what Sangam is for.</p></div>
 <div class="bed"><h3>Run agents' own Python on our engine</h3><p>We read {{ f.python["scripts"] }} scripts from {{ f.python["runs"] }} published agent runs. If every one that could fit took no time at all, people would wait {{ f.python["wait"] }} less. We didn't build it.</p></div>
 <div class="bed"><h3>Remember the steps that scripts repeat</h3><p>More than half of the data scripts open with steps from an earlier one. Keeping those steps would have saved {{ f.repeated[0] }} to {{ f.repeated[1] }} of the wait. The mark was 10%.</p></div>
@@ -115,8 +116,8 @@ description: Ask questions of big JSON, CSV, logs and source trees without loadi
 <p class="more"><a href="{{ url("story/") }}">The whole story, hour by hour</a></p>
 </section>
 
-<section class="start" aria-labelledby="h-start">
-<div class="text"><h2 id="h-start">Try it</h2>
+<section class="start" aria-labelledby="try-it">
+<div class="text"><h2 id="try-it">Try it</h2>
 <p>You need Linux on x86-64, git and Rust. Sangam has no other dependencies. It is free to use, change and pass on, under the {{ src("LICENSE", "MIT licence") }}.</p>
 <p><code>skill/install.sh</code> also puts the command and a guide for agents where Claude Code and Codex look for them.</p></div>
 <div class="sheet"><pre class="code" tabindex="0" aria-label="Commands"><code>git clone {{ C["repository"] }}
@@ -132,8 +133,8 @@ for w, n in words.top(5):
 EOF</code></pre></div>
 </section>
 
-<section class="ask-us" aria-labelledby="h-faq">
-<h2 id="h-faq">Questions</h2>
+<section class="ask-us" aria-labelledby="questions">
+<h2 id="questions">Questions</h2>
 {{ answers([0, 1, 3, 4, 7]) }}
 <p class="more"><a href="{{ url("questions/") }}">All questions and answers</a></p>
 </section>

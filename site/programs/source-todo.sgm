@@ -1,0 +1,9 @@
+notes = {}
+flow path in files("linux/**/*.{c,h}"):
+    part = path.split("/")[1]
+    for line in lines(path):
+        notes[part].lines += 1
+        if "TODO" in line or "FIXME" in line:
+            notes[part].todo += 1
+for part, x in sorted(notes.items(), key=lambda kv: -kv[1].todo)[:5]:
+    print(part, x.todo, "in", x.lines, "lines")

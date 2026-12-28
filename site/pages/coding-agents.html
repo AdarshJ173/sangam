@@ -1,0 +1,48 @@
+title: Big data files in Claude Code and Codex: what helps, measured
+short: For coding agents
+card: Big files and coding agents
+description: How to give Claude Code or Codex a quick way to question JSON, CSV and log files of many megabytes, what {{ sum(a["runs"] for a in f.agents.values()) }} measured agent runs showed, and when to leave it out.
+---
+<header class="page"><h1>Big files and coding agents</h1>
+<p class="lead">An agent that meets a file of a gigabyte writes a script, waits, and writes the next one. Sangam gives it a quick way to ask. In our hardest test that made agents quicker than Python did, and about as quick as DuckDB.</p></header>
+
+<section class="start" aria-labelledby="set-it-up"><div class="text"><h2 id="set-it-up">Set it up</h2>
+<p>The script builds Sangam and puts the command and a guide where Claude Code and Codex look for skills. It says what it puts where, and <code>--remove</code> takes it away again. You need Linux on x86-64, git and Rust.</p>
+<p>The agent then reads the guide by itself when a file is big enough to matter. {{ src("skill/sangam/SKILL.md", "The guide") }} is one page, and you can read it too.</p></div>
+<div class="sheet"><pre class="code" data-lang="sh" tabindex="0" aria-label="Commands"><code>git clone {{ C["repository"] }}
+sangam/skill/install.sh</code></pre>
+<p class="note">To say when it should be used, put a line like this into <code>CLAUDE.md</code> or <code>AGENTS.md</code>:</p>
+<pre class="out" tabindex="0" aria-label="A line for the agent's instructions"><code>For JSON, CSV or log files over 100 MB, start with `sangam look FILE`,
+then ask everything in one `sangam run` program. For smaller files use Python.</code></pre></div>
+</section>
+
+<section class="helped" aria-labelledby="what-we-measured">
+<div class="text"><h2 id="what-we-measured">What we measured</h2>
+<p>{{ f.agents[5]["runs"] }} fresh agents each got five questions in a row about one file they had never seen. The questions came from an agent that knew none of the tools. Sangam and DuckDB each had a guide of the same size.</p>
+<p>A run took a median of {{ secs(5, "JKL", "sangam") }} seconds with Sangam, {{ secs(5, "JKL", "duckdb") }} with DuckDB and {{ secs(5, "JKL", "python") }} with Python. The gap to DuckDB is within chance.</p></div>
+{{ strip([("Vulnerability list, 1.7 GB of JSON", 5, "J"), ("Uber pickups, 740 MB of CSV", 5, "K"), ("Chromium’s history, 1.9 GB of text", 5, "L")], 240) }}
+{{ runs_table([("Vulnerability list, 1.7 GB of JSON", 5, "J"), ("Uber pickups, 740 MB of CSV", 5, "K"), ("Chromium’s history, 1.9 GB of text", 5, "L")]) }}
+<div class="under"><p class="cond">Seconds from first word to last answer, five runs for each tool and file, one model. {{ src("experiments/agents/round5/README.md", "Plan, transcripts and results") }}. <a href="{{ url("benchmarks/") }}#coding-agents">All rounds</a></p>
+<p class="loses"><b>The programs weren't the slow part.</b> Sangam's ran in about half the time of DuckDB's, and extra turns used up the gain. Agents tripped over things that work differently in a language they had never seen. We are removing those one by one.</p></div>
+</section>
+
+<section class="other" aria-labelledby="when-to-leave-it-out">
+<h2 id="when-to-leave-it-out">When to leave it out</h2>
+<dl>
+<div><dt>Everyday coding</dt><dd>Of {{ f.bigfiles[1] }} published runs of coding agents, {{ f.bigfiles[0] }} read a file of 50 MB or more. If yours are like that, installing anything for it is wasted.</dd></div>
+<div><dt>Small files</dt><dd>On files of up to 14 MB agents took {{ secs(2, "ABCD", "python") }} seconds with Python and {{ secs(2, "ABCD", "sangam") }} with Sangam.</dd></div>
+<div><dt>CSV and SQL</dt><dd>If the agent already has DuckDB, give it a page of notes on DuckDB. On the CSV file that was the quickest of all, {{ secs(5, "K", "duckdb") }} seconds against {{ secs(5, "K", "sangam") }}.</dd></div>
+</dl>
+</section>
+
+<section class="prose" aria-labelledby="what-it-may-touch">
+<h2 id="what-it-may-touch">What a program may touch</h2>
+<ul>
+<li><b>Network and other programs:</b> neither. The language has no way to reach them.</li>
+<li><b>Writing:</b> only to paths that the program's own text names.</li>
+<li><b>Reading:</b> any file that you can read. <code>sangam plan job.sgm</code> lists them before you run it.</li>
+<li><b>What stays on disk:</b> fields and results of files it read, in <code>~/.cache/sangam</code>, readable by you only. <code>sangam cache clear</code> empties it.</li>
+</ul>
+<p class="cond">Nobody outside the project has reviewed it for security.</p>
+</section>
+{{ more("coding-agents") }}

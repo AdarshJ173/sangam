@@ -1,0 +1,52 @@
+title: Query a big JSON file without loading it into a database
+short: Big JSON files
+card: Query a big JSON file
+description: Count, group and filter JSON lines or one large JSON array from the command line, with working programs, real output and times for Sangam, DuckDB, jq and Python.
+---
+<header class="page"><h1>Ask a big JSON file</h1>
+<p class="lead">You don't have to import a JSON file of hundreds of megabytes to count, group or filter it. A short Sangam program reads only the fields that it names, on all cores. One question about {{ mb(f.race["crates"]["bytes"]) }} took {{ took("crates", "sangam") }}, where DuckDB took {{ took("crates", "duckdb") }}, Python {{ took("crates", "python") }} and jq {{ took("crates", "jq") }}.</p></header>
+
+<section class="examples" aria-labelledby="see-the-fields"><div class="head"><h2 id="see-the-fields">First, see what is in it</h2><p>One command reads the whole file and lists the fields, their types, how often each is missing and what it holds. It ends with the loop to copy.</p></div>
+<div class="wide">{{ shell("sangam look crates.jsonl") }}{{ output(f.compiler["look"]["output"], "The fields of the file") }}<p class="note">Real output for every eighth crate of the crates.io index. {{ f.compiler["look"]["left_out"] }} lines about nested fields, and the loop, are left out here.</p></div>
+</section>
+
+<section class="examples" aria-labelledby="three-questions"><div class="head"><h2 id="three-questions">Three questions, three programs</h2><p>All run on the same file, and the output is what they print. Each is saved as a file or typed straight into <code>sangam run -</code>.</p></div>
+{{ use("json-versions", "Group by a field that is often missing", "Which Rust version do most crates ask for? Most records lack the field, so it gets a default. A set for each version counts every crate once.") }}
+{{ use("json-lists", "Look inside lists", "Which packages do the most crates depend on? <code>deps</code> is a list of records. Name the parts that you need and loop over them.") }}
+{{ use("json-percentiles", "Middle and top values for each group", "How many dependencies does a release have, year by year? Collect the numbers for each group, then sort them after the loop.") }}
+</section>
+
+<section class="racing" aria-labelledby="jq-duckdb-and-python"><div class="head"><h2 id="jq-duckdb-and-python">The same question in jq, DuckDB and Python</h2>
+<p>Which crates have withdrawn the most versions? Every tool starts from the raw file and gives the same answer.</p></div>
+{{ job_table("crates") }}
+<div class="under"><p class="cond">Medians, {{ day(f.bench["crates"]["when"]) }}, 4 cores of a virtual machine, file already in memory. The second column is the wait after changing the program, with the build that some languages need. <a href="{{ url("benchmarks/") }}#crates">Drawn as a chart</a></p>
+<p class="loses"><b>Once DuckDB has loaded the file, it is quicker per question.</b> The load took it {{ dur(next(r["load"] for r in f.bench["crates"]["rows"] if r["load"])) }} here, or under a second in memory if you name the columns beforehand.</p></div>
+</section>
+<section class="examples" aria-labelledby="in-sql-and-jq"><h2 class="unseen" id="in-sql-and-jq">The programs</h2>
+{{ rival("crates", "sangam.sgm", "In Sangam") }}
+{{ rival("crates", "duckdb.sh", "In DuckDB") }}
+{{ rival("crates", "jq.sh", "In jq") }}
+{{ rival("crates", "main.py", "In Python") }}
+</section>
+
+<section class="prose" aria-labelledby="other-shapes-of-json">
+<h2 id="other-shapes-of-json">Other shapes of JSON</h2>
+<ul>
+<li><b>One big array.</b> <code>json("data.json", {…})</code> reads an array of objects like lines, indented or not. Lines are quicker the second time, because an array is walked from start to end on every run.</li>
+<li><b>Compressed.</b> A path that ends in <code>.gz</code> is unpacked as it is read, whole, into memory.</li>
+<li><b>Many files.</b> <code>json("logs/2026-*.jsonl", {…})</code> reads all that match as one.</li>
+<li><b>From another command.</b> <code>curl … | sangam run job.sgm</code> works when the program reads <code>json("-", {…})</code>.</li>
+<li><b>Records that don't fit.</b> A missing field without a default stops the program and names the line. <code>skip: true</code> after the fields passes over such records and says how many there were.</li>
+</ul>
+</section>
+
+<section class="other" aria-labelledby="when-to-take-something-else">
+<h2 id="when-to-take-something-else">When to take something else</h2>
+<dl>
+<div><dt>DuckDB</dt><dd>For joins, for percentiles and distinct counts in a row, or if you will keep asking the same file and know the columns. After {{ f.hard["crates"]["n"] }} harder questions about this file DuckDB was ahead, {{ sec(f.hard["crates"]["tools"]["columns"][-1], 2) }} against {{ sec(f.hard["crates"]["tools"]["sangam"][-1], 2) }}.</dd></div>
+<div><dt>jq</dt><dd>To pick values out of a small document, to print it nicely, or to change its shape and keep it JSON.</dd></div>
+<div><dt>Python</dt><dd>For files of a few tens of megabytes, or when the next step needs a library.</dd></div>
+</dl>
+<p class="cond">Sangam runs on Linux on x86-64 only, and it is days old. Check an answer that matters with a second tool.</p>
+</section>
+{{ more("big-json") }}
