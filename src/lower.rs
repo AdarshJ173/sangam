@@ -333,7 +333,7 @@ pub fn kinds(t: &Types, ty: Ty) -> Vec<(Cl, Mem)> {
 
 /// Does running this body leave newly made strings, arrays or map entries reachable from outside it?
 fn escapes(h: &Hir, vars: &[Var], b: &[HS], inside: &mut Vec<VarId>) -> bool {
-    let mut e = false;
+    let e = std::cell::Cell::new(false);
     let mut lets = vec![];
     let mut bad = false;
     deep(
@@ -364,17 +364,17 @@ fn escapes(h: &Hir, vars: &[Var], b: &[HS], inside: &mut Vec<VarId>) -> bool {
     deep(
         b,
         &mut |s| match &s.k {
-            SK::Assign(p, ..) if !inside.contains(&p.root) => e |= h.types.has_heap(p.ty) || p.proj.iter().any(|x| matches!(x, Proj::Key(_))),
-            SK::Push(p, _) if !inside.contains(&p.root) => e = true,
+            SK::Assign(p, ..) if !inside.contains(&p.root) => e.set(e.get() || h.types.has_heap(p.ty) || p.proj.iter().any(|x| matches!(x, Proj::Key(_)))),
+            SK::Push(p, _) if !inside.contains(&p.root) => e.set(true),
             _ => {}
         },
         &mut |x| {
             if let HK::Call(_, v) = &x.k {
-                e |= v.iter().any(|a| matches!(a, HArg::Mut(p) if !inside.contains(&p.root) && h.types.has_heap(vars[p.root as usize].ty)))
+                e.set(e.get() || v.iter().any(|a| matches!(a, HArg::Mut(p) if !inside.contains(&p.root) && h.types.has_heap(vars[p.root as usize].ty))))
             }
         },
     );
-    e
+    e.get()
 }
 /// Might running this body allocate?
 fn allocates(b: &[HS]) -> bool {
@@ -409,6 +409,9 @@ pub fn program(h: &Hir, opt: &Options, src: &str) -> Unit {
         l.function(i, src);
         let f = l.f;
         u.funcs[i] = f;
+    }
+    for f in u.funcs.iter_mut() {
+        crate::opt::run(f);
     }
     u
 }
@@ -926,6 +929,13 @@ impl<'h> Lower<'h> {
         let rb = self.new_block();
         let rps: Vec<V> = self.f.ret.clone().into_iter().map(|c| self.f.param(rb, c)).collect();
         self.frames.last_mut().unwrap().ret = Some(rb);
+        for (w, list) in [(0, &f.reads), (1, &f.writes)] {
+            for e in list {
+                let v = self.expr(e);
+                let k = self.int(w);
+                self.rt(rf::rt_allow as usize, &[k, v[0], v[1]], None);
+            }
+        }
         self.block(&f.body, src);
         let r = self.return_words(None);
         self.end(Term::Jmp(rb, r));

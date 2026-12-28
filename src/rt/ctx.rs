@@ -1,0 +1,95 @@
+//! The per-thread context that compiled code keeps in r15.
+
+use super::arena::Arena;
+use super::Shared;
+use std::mem::offset_of;
+
+#[repr(C)]
+pub struct Ctx {
+    /// Temporary memory: moved back at the end of loops and functions whose results don't need it.
+    pub arena: Arena,
+    /// Where a flow's private results grow, until they are merged.
+    pub acc: Arena,
+    pub entry_rsp: u64,
+    pub unwind: u64,
+    pub stack_limit: u64,
+    /// Set when the program must stop; `trap_site` says where.
+    pub trapped: u64,
+    pub inner_site: i64,
+    pub trap_site: i64,
+    pub trap_a: i64,
+    pub trap_b: i64,
+    pub bailed: u64,
+    pub flag: i64,
+    pub ret: i64,
+    pub tmp: i64,
+    pub args: [i64; 64],
+    pub rets: [i64; 64],
+    // Only the runtime uses what follows.
+    pub shared: &'static Shared,
+    pub msg: Option<String>,
+    pub notes: Vec<String>,
+    pub sinks: Vec<Vec<u8>>,
+    pub out: Vec<u8>,
+    pub to_err: bool,
+    /// Exact end of the last string made, so that `s += x` can grow it in place.
+    pub tail: *mut u8,
+    pub worker: bool,
+    pub scanners: Vec<Box<super::scan::Scanner>>,
+}
+
+pub const ARENA: usize = offset_of!(Ctx, arena);
+pub const UNWIND: usize = offset_of!(Ctx, unwind);
+pub const ENTRY_RSP: usize = offset_of!(Ctx, entry_rsp);
+pub const STACK_LIMIT: usize = offset_of!(Ctx, stack_limit);
+pub const TRAPPED: usize = offset_of!(Ctx, trapped);
+pub const TRAP_SITE: usize = offset_of!(Ctx, trap_site);
+pub const TRAP_A: usize = offset_of!(Ctx, trap_a);
+pub const TRAP_B: usize = offset_of!(Ctx, trap_b);
+pub const BAILED: usize = offset_of!(Ctx, bailed);
+pub const FLAG: usize = offset_of!(Ctx, flag);
+pub const RET: usize = offset_of!(Ctx, ret);
+pub const TMP: usize = offset_of!(Ctx, tmp);
+pub const ARGS: usize = offset_of!(Ctx, args);
+pub const RETS: usize = offset_of!(Ctx, rets);
+/// Offset of "entries used" in a map header (includes removed ones).
+pub const MAP_USED: usize = 16;
+
+impl Ctx {
+    pub fn new(shared: &'static Shared, worker: bool) -> Box<Ctx> {
+        let here = &shared as *const _ as u64;
+        Box::new(Ctx {
+            arena: Arena::new(), acc: Arena::new(), entry_rsp: 0, unwind: shared.unwind, stack_limit: here.saturating_sub(shared.stack), trapped: 0, inner_site: 0, trap_site: 0, trap_a: 0, trap_b: 0,
+            bailed: 0, flag: 0, ret: 0, tmp: 0, args: [0; 64], rets: [0; 64], shared, msg: None, notes: vec![], sinks: vec![], out: vec![], to_err: false,
+            tail: std::ptr::null_mut(), worker, scanners: vec![],
+        })
+    }
+    /// Stops the program with a message; compiled code checks after the call.
+    #[cold]
+    pub fn trap(&mut self, m: impl Into<String>) {
+        if self.trapped == 0 {
+            self.trapped = 2;
+            self.msg = Some(m.into());
+        }
+    }
+    pub fn sink(&mut self) -> &mut Vec<u8> {
+        match self.sinks.last_mut() {
+            Some(s) => s,
+            None => &mut self.out,
+        }
+    }
+    pub fn flush(&mut self) {
+        use std::io::Write;
+        if !self.out.is_empty() {
+            let _ = std::io::stdout().write_all(&self.out);
+            let _ = std::io::stdout().flush();
+            self.out.clear();
+        }
+    }
+    pub fn string(&mut self, s: &[u8]) -> *const u8 {
+        let p = self.arena.copy(s);
+        self.tail = unsafe { p.add(s.len()) };
+        self.ret = s.len() as i64;
+        p
+    }
+}

@@ -1,0 +1,442 @@
+//! Record sources: JSON Lines, CSV, plain lines and `scan` patterns, read from mapped files.
+
+use super::arena::Arena;
+use super::ctx::Ctx;
+use super::file::Map;
+use super::json::{Field, Kind, Parser, Schema};
+use super::simd::*;
+use super::value::*;
+use crate::hir::*;
+
+pub enum Plan {
+    Json(Vec<Schema>),
+    /// Name, type and slot of each wanted column, whether it is required, and the defaults.
+    Csv { cols: Vec<(String, Ty, usize, bool)>, defaults: Vec<i64> },
+    Lines,
+    Scan { parts: Vec<PatPart>, fields: Vec<(String, Ty, usize)> },
+}
+
+pub fn literal(e: &HExpr) -> Option<Vec<i64>> {
+    Some(match &e.k {
+        HK::Int(i) => vec![*i],
+        HK::Float(f) => vec![f.to_bits() as i64],
+        HK::Bool(b) => vec![*b as i64],
+        HK::Str(s) => {
+            let b: &'static [u8] = Box::leak(s.clone().into_bytes().into_boxed_slice());
+            vec![b.as_ptr() as i64, b.len() as i64]
+        }
+        HK::Array(v) if v.is_empty() => vec![0],
+        HK::Map(v) if v.is_empty() => vec![0],
+        _ => return None,
+    })
+}
+
+impl Plan {
+    pub fn new(t: &Types, k: &SrcKind, rec: Ty) -> Plan {
+        match k {
+            SrcKind::Lines => Plan::Lines,
+            SrcKind::Json => {
+                let mut v = vec![];
+                schema(t, rec, &mut v);
+                Plan::Json(v)
+            }
+            SrcKind::Csv | SrcKind::Scan(_) => {
+                let T::Struct(s) = t.get(rec) else { unreachable!() };
+                let mut slot = 0;
+                let mut cols = vec![];
+                let mut defaults = vec![];
+                for f in &t.structs[s as usize].fields {
+                    cols.push((f.name.clone(), f.ty, slot, f.default.is_none()));
+                    slot += t.words(f.ty);
+                    defaults.extend(f.default.as_ref().and_then(literal).unwrap_or(vec![0; t.words(f.ty)]));
+                }
+                match k {
+                    SrcKind::Scan(p) => Plan::Scan { parts: p.clone(), fields: cols.into_iter().map(|c| (c.0, c.1, c.2)).collect() },
+                    _ => Plan::Csv { cols, defaults },
+                }
+            }
+        }
+    }
+}
+fn kind(t: &Types, ty: Ty, out: &mut Vec<Schema>) -> Kind {
+    match t.get(ty) {
+        T::Int => Kind::Int,
+        T::Float => Kind::Float,
+        T::Bool => Kind::Bool,
+        T::Str => Kind::Str,
+        T::Array(e) => {
+            let k = kind(t, e, out);
+            Kind::Arr(Box::new(k), t.words(e), e == BOOL)
+        }
+        T::Struct(_) => Kind::Obj(schema(t, ty, out)),
+        _ => unreachable!(),
+    }
+}
+fn schema(t: &Types, ty: Ty, out: &mut Vec<Schema>) -> usize {
+    let T::Struct(s) = t.get(ty) else { unreachable!() };
+    let sd = &t.structs[s as usize];
+    if let Some(i) = out.iter().position(|x| x.name == sd.name) {
+        return i;
+    }
+    let id = out.len();
+    out.push(Schema { name: sd.name.clone(), ..Default::default() });
+    let (mut fields, mut slot, mut req, mut defaults) = (vec![], 0, 0u64, vec![]);
+    for (i, f) in sd.fields.iter().enumerate() {
+        let k = kind(t, f.ty, out);
+        fields.push(Field { name: f.name.clone(), kind: k, slot });
+        if f.default.is_none() {
+            req |= 1 << i;
+        }
+        defaults.extend(f.default.as_ref().and_then(literal).unwrap_or(vec![0; t.words(f.ty)]));
+        slot += t.words(f.ty);
+    }
+    out[id] = Schema { name: sd.name.clone(), fields, words: slot, required: req, defaults };
+    id
+}
+
+#[repr(C)]
+pub struct Scanner {
+    /// Compiled code reads the record's words from here.
+    pub out: *mut i64,
+    buf: Vec<i64>,
+    pub plan: &'static Plan,
+    p: *const u8,
+    end: *const u8,
+    /// Files still to read, last first, when used by a plain `for`.
+    todo: Vec<Map>,
+    json: Parser<'static>,
+    /// CSV: for each column of the file, the wanted column it fills, or -1.
+    cols: Vec<i32>,
+    pub skipped: u64,
+    pub first_skipped: *const u8,
+    rec: Ty,
+}
+
+impl Scanner {
+    pub fn new(plan: &'static Plan, words: usize, rec: Ty) -> Scanner {
+        let mut buf = vec![0i64; words.max(2) + 8];
+        let sch: &'static [Schema] = match plan { Plan::Json(s) => s, _ => &[] };
+        Scanner { out: buf.as_mut_ptr(), buf, plan, p: std::ptr::null(), end: std::ptr::null(), todo: vec![], json: Parser::new(sch), cols: vec![], skipped: 0, first_skipped: std::ptr::null(), rec }
+    }
+    pub fn files(&mut self, mut m: Vec<Map>) {
+        m.reverse();
+        self.todo = m;
+    }
+    pub fn range(&mut self, p: *const u8, end: *const u8) {
+        self.p = p;
+        self.end = end;
+    }
+    /// Reads a CSV header and says which columns are wanted. Returns the first byte after it.
+    pub fn header(&mut self, m: &Map) -> Result<*const u8, String> {
+        let Plan::Csv { cols, .. } = self.plan else { return Ok(m.ptr) };
+        let b = m.bytes();
+        let b0 = if b.starts_with(&[0xEF, 0xBB, 0xBF]) { 3 } else { 0 };
+        let e = b.iter().position(|c| *c == b'\n').unwrap_or(b.len());
+        let line = String::from_utf8_lossy(&b[b0..e]);
+        let names: Vec<String> = split_csv(line.trim_end_matches('\r'));
+        self.cols = names.iter().map(|n| cols.iter().position(|c| c.0 == *n || c.0 == n.trim().replace([' ', '-', '.'], "_")).map(|i| i as i32).unwrap_or(-1)).collect();
+        for (i, c) in cols.iter().enumerate() {
+            if c.3 && !self.cols.contains(&(i as i32)) {
+                return Err(format!("the CSV header has no column `{}`; its columns are {}", c.0, names.join(", ")));
+            }
+        }
+        Ok(unsafe { m.ptr.add((e + 1).min(b.len())) })
+    }
+
+    /// The next record's words into `out`. `Ok(false)` at the end.
+    #[inline(always)]
+    pub unsafe fn next(&mut self, a: &mut Arena) -> Result<bool, (String, *const u8)> {
+        loop {
+            // Blank lines are skipped everywhere but in `lines`.
+            if !matches!(self.plan, Plan::Lines) {
+                while self.p < self.end && *self.p <= b' ' {
+                    self.p = self.p.add(1);
+                }
+            }
+            if self.p < self.end {
+                match self.plan {
+                    Plan::Json(_) => {
+                        let start = self.p;
+                        match self.json.object(0, self.p, self.end, self.out, a) {
+                            Ok(q) => {
+                                self.p = q;
+                                if q < self.end && *q != b'\n' {
+                                    let r = q;
+                                    let mut q = q;
+                                    while q < self.end && *q <= b' ' && *q != b'\n' {
+                                        q = q.add(1);
+                                    }
+                                    if q < self.end && *q != b'\n' {
+                                        return Err(("each line should hold one JSON object, and something follows this one".into(), r));
+                                    }
+                                }
+                                return Ok(true);
+                            }
+                            Err(b) => {
+                                let _ = start;
+                                return Err((b.what, b.at));
+                            }
+                        }
+                    }
+                    Plan::Lines => {
+                        let e = find1(self.p, self.end, b'\n');
+                        let mut n = e.offset_from(self.p) as usize;
+                        if n > 0 && *self.p.add(n - 1) == b'\r' {
+                            n -= 1;
+                        }
+                        *self.out = self.p as i64;
+                        *self.out.add(1) = n as i64;
+                        self.p = if e < self.end { e.add(1) } else { e };
+                        return Ok(true);
+                    }
+                    Plan::Csv { cols, defaults } => return self.csv(cols, defaults, a),
+                    Plan::Scan { parts, fields } => {
+                        let s = self.p;
+                        let e = find1(s, self.end, b'\n');
+                        self.p = if e < self.end { e.add(1) } else { e };
+                        let e2 = if e > s && *e.sub(1) == b'\r' { e.sub(1) } else { e };
+                        if self.pattern(parts, fields, s, e2) {
+                            return Ok(true);
+                        }
+                        if self.skipped == 0 {
+                            self.first_skipped = s;
+                        }
+                        self.skipped += 1;
+                        continue;
+                    }
+                }
+            }
+            match self.todo.pop() {
+                Some(m) => {
+                    let p = self.header(&m).map_err(|e| (e, m.ptr))?;
+                    self.p = p;
+                    self.end = m.ptr.add(m.len);
+                }
+                None => return Ok(false),
+            }
+        }
+    }
+
+    #[inline(always)]
+    unsafe fn csv(&mut self, cols: &[(String, Ty, usize, bool)], defaults: &[i64], a: &mut Arena) -> Result<bool, (String, *const u8)> {
+        std::ptr::copy_nonoverlapping(defaults.as_ptr(), self.out, defaults.len());
+        let mut q = self.p;
+        let n = self.cols.len();
+        for i in 0..n {
+            let k = *self.cols.as_ptr().add(i);
+            let start = q;
+            // Numbers are read in place; the check after them catches quotes and junk.
+            let mut done = false;
+            if k >= 0 {
+                let c = &*cols.as_ptr().add(k as usize);
+                let o = self.out.add(c.2);
+                if c.1 == INT {
+                    if let Some((v, e)) = parse_int(q) {
+                        if matches!(*e, b',' | b'\n' | b'\r') || e >= self.end {
+                            *o = v;
+                            q = e;
+                            done = true;
+                        }
+                    }
+                } else if c.1 == FLOAT {
+                    if let Some((v, e)) = parse_float(q) {
+                        if matches!(*e, b',' | b'\n' | b'\r') || e >= self.end {
+                            *o = v.to_bits() as i64;
+                            q = e;
+                            done = true;
+                        }
+                    }
+                }
+            }
+            if !done {
+                let (s, len);
+                if *q == b'"' {
+                    let s0 = q.add(1);
+                    let mut e = s0;
+                    let mut dbl = false;
+                    loop {
+                        e = find2(e, self.end, b'"', b'\n');
+                        if e >= self.end || *e == b'\n' {
+                            return Err(("this quoted field isn't closed on its line (line breaks inside fields aren't supported)".into(), start));
+                        }
+                        if *e.add(1) == b'"' {
+                            dbl = true;
+                            e = e.add(2);
+                            continue;
+                        }
+                        break;
+                    }
+                    let raw = std::slice::from_raw_parts(s0, e.offset_from(s0) as usize);
+                    q = e.add(1);
+                    if dbl && k >= 0 {
+                        let d = a.alloc(raw.len());
+                        let mut m = 0;
+                        let mut j = 0;
+                        while j < raw.len() {
+                            *d.add(m) = raw[j];
+                            m += 1;
+                            j += if raw[j] == b'"' { 2 } else { 1 };
+                        }
+                        s = d as *const u8;
+                        len = m;
+                    } else {
+                        s = s0;
+                        len = raw.len();
+                    }
+                } else {
+                    let e = find2(q, self.end, b',', b'\n');
+                    s = q;
+                    let mut l = e.offset_from(q) as usize;
+                    q = e;
+                    if l > 0 && *q == b'\n' && *s.add(l - 1) == b'\r' {
+                        l -= 1;
+                    }
+                    len = l;
+                }
+                if k >= 0 {
+                    let c = &cols[k as usize];
+                    let o = self.out.add(c.2);
+                    let t = std::slice::from_raw_parts(s, len);
+                    if c.1 == STR {
+                        *o = s as i64;
+                        *o.add(1) = len as i64;
+                    } else if len == 0 {
+                        if c.3 {
+                            return Err((format!("column `{}` is empty here, and the field has no default", c.0), start));
+                        }
+                    } else {
+                        match number(t, c.1) {
+                            Some(v) => *o = v,
+                            None => return Err((format!("column `{}` should be {}", c.0, if c.1 == INT { "a whole number" } else if c.1 == FLOAT { "a number" } else { "true or false" }), start)),
+                        }
+                    }
+                }
+            }
+            if q < self.end && *q == b'\r' {
+                q = q.add(1);
+            }
+            if i + 1 < n {
+                if q >= self.end || *q != b',' {
+                    return Err((format!("this row has {} columns and the header has {}", i + 1, n), self.p));
+                }
+                q = q.add(1);
+            }
+        }
+        if q < self.end {
+            if *q != b'\n' {
+                return Err((format!("this row has more than the header's {} columns", n), self.p));
+            }
+            q = q.add(1);
+        }
+        self.p = q;
+        Ok(true)
+    }
+
+    #[inline(always)]
+    unsafe fn pattern(&mut self, parts: &[PatPart], fields: &[(String, Ty, usize)], s: *const u8, e: *const u8) -> bool {
+        let mut q = s;
+        let mut i = 0;
+        if let Some(PatPart::Text(t)) = parts.first() {
+            if (e.offset_from(q) as usize) < t.len() || std::slice::from_raw_parts(q, t.len()) != t.as_bytes() {
+                return false;
+            }
+            q = q.add(t.len());
+            i = 1;
+        }
+        while i < parts.len() {
+            let start = q;
+            let mut after = e;
+            let mut stop = e;
+            if let Some(PatPart::Text(t)) = parts.get(i + 1) {
+                let t = t.as_bytes();
+                let mut c = q;
+                loop {
+                    c = find1(c, e, t[0]);
+                    if c >= e {
+                        return false;
+                    }
+                    if t.len() == 1 || e.offset_from(c) as usize >= t.len() && std::slice::from_raw_parts(c, t.len()) == t {
+                        break;
+                    }
+                    c = c.add(1);
+                }
+                stop = c;
+                after = c.add(t.len());
+            }
+            if let PatPart::Field(k) = parts[i] {
+                let f = &*fields.as_ptr().add(k);
+                let o = self.out.add(f.2);
+                let len = stop.offset_from(start) as usize;
+                if f.1 == STR {
+                    *o = start as i64;
+                    *o.add(1) = len as i64;
+                } else if f.1 == INT {
+                    match parse_int(start) {
+                        Some((v, x)) if x == stop => *o = v,
+                        _ => return false,
+                    }
+                } else {
+                    match parse_float(start) {
+                        Some((v, x)) if x == stop => *o = v.to_bits() as i64,
+                        _ => return false,
+                    }
+                }
+            }
+            q = after;
+            i += 2;
+        }
+        // Text at the end of the pattern must reach the end of the line.
+        !matches!(parts.last(), Some(PatPart::Text(_))) || q == e
+    }
+}
+
+pub fn number(t: &[u8], ty: Ty) -> Option<i64> {
+    let s = std::str::from_utf8(t).ok()?.trim();
+    match ty {
+        INT => s.parse::<i64>().ok(),
+        FLOAT => s.parse::<f64>().ok().map(|f| f.to_bits() as i64),
+        _ => match s {
+            "true" | "True" | "TRUE" | "1" => Some(1),
+            "false" | "False" | "FALSE" | "0" => Some(0),
+            _ => None,
+        },
+    }
+}
+fn split_csv(s: &str) -> Vec<String> {
+    let mut v = vec![];
+    let mut cur = String::new();
+    let mut q = false;
+    let mut it = s.chars().peekable();
+    while let Some(c) = it.next() {
+        match c {
+            '"' if q && it.peek() == Some(&'"') => {
+                cur.push('"');
+                it.next();
+            }
+            '"' => q = !q,
+            ',' if !q => v.push(std::mem::take(&mut cur)),
+            c => cur.push(c),
+        }
+    }
+    v.push(cur);
+    v
+}
+
+/// "file:line: what" plus the start of the offending text.
+pub fn locate(ctx: &Ctx, at: *const u8, what: &str) -> String {
+    for (path, m) in ctx.shared.files.lock().unwrap().iter() {
+        let (b, e) = (m.ptr as usize, m.ptr as usize + m.len);
+        if (at as usize) >= b && (at as usize) <= e {
+            let off = at as usize - b;
+            let d = m.bytes();
+            let line = d[..off].iter().filter(|c| **c == b'\n').count() + 1;
+            let ls = d[..off].iter().rposition(|c| *c == b'\n').map(|x| x + 1).unwrap_or(0);
+            let end = d[off..].iter().position(|c| *c == b'\n').map(|x| x + off).unwrap_or(d.len());
+            let txt = String::from_utf8_lossy(&d[off..end.min(off + 60)]).to_string();
+            return format!("{}:{}:{}: {} (at `{}`)", path, line, off - ls + 1, what, txt);
+        }
+    }
+    what.to_string()
+}
+#[allow(unused)]
+fn unused(_: *mut Arr) {}

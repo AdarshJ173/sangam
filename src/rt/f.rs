@@ -1,0 +1,620 @@
+//! Runtime functions, called with the context first.
+
+use super::ctx::Ctx;
+use super::scan::{locate, Scanner};
+use super::value::*;
+use crate::hir::*;
+pub use super::flow::{rt_flow_range, rt_flow_src};
+
+type C = *mut Ctx;
+unsafe fn ops(c: C) -> Ops<'static> {
+    Ops { t: &(*c).shared.types }
+}
+unsafe fn s<'a>(p: *const u8, n: usize) -> &'a [u8] {
+    if n == 0 { &[] } else { std::slice::from_raw_parts(p, n) }
+}
+unsafe fn text<'a>(p: *const u8, n: usize) -> std::borrow::Cow<'a, str> {
+    String::from_utf8_lossy(s(p, n))
+}
+
+pub unsafe extern "C" fn rt_alloc(c: C, n: usize) -> *mut u8 {
+    (*c).arena.alloc(n)
+}
+pub unsafe extern "C" fn rt_copy(c: C, ty: Ty, w: *mut i64, a: *mut super::arena::Arena) {
+    let o = ops(c);
+    let to = if a.is_null() { &mut (*c).arena as *mut _ } else { a };
+    o.copy(ty, w, w, to, !a.is_null() && a != &mut (*c).arena as *mut _);
+}
+
+// ---- text output ----
+
+pub unsafe extern "C" fn rt_sink_new(c: C) {
+    (*c).sinks.push(Vec::with_capacity(64));
+}
+pub unsafe extern "C" fn rt_sink_str(c: C) -> *const u8 {
+    let v = (*c).sinks.pop().unwrap();
+    (*c).string(&v)
+}
+pub unsafe extern "C" fn rt_sink_std(c: C, err: i64) {
+    (*c).to_err = err != 0;
+    if err != 0 {
+        (*c).sinks.push(vec![]);
+    }
+}
+pub unsafe extern "C" fn rt_sink_line(c: C) {
+    let c = &mut *c;
+    if c.to_err {
+        let v = c.sinks.pop().unwrap();
+        c.flush();
+        eprintln!("{}", String::from_utf8_lossy(&v));
+        c.to_err = false;
+        return;
+    }
+    c.out.push(b'\n');
+    if c.out.len() > 1 << 16 {
+        c.flush();
+    }
+}
+pub unsafe extern "C" fn rt_put_str(c: C, p: *const u8, n: usize) {
+    (*c).sink().extend_from_slice(s(p, n));
+}
+pub unsafe extern "C" fn rt_put_int(c: C, i: i64) {
+    put_int((*c).sink(), i)
+}
+pub unsafe extern "C" fn rt_put_float(c: C, b: u64, dec: i64) {
+    put_float((*c).sink(), f64::from_bits(b), dec)
+}
+pub unsafe extern "C" fn rt_put_val(c: C, ty: Ty, w: *const i64) {
+    let o = ops(c);
+    o.show(ty, w, (*c).sink())
+}
+
+// ---- strings ----
+
+pub unsafe extern "C" fn rt_concat(c: C, a: *const u8, an: usize, b: *const u8, bn: usize) -> *const u8 {
+    let c = &mut *c;
+    let n = an + bn;
+    c.ret = n as i64;
+    if an > 0 && a.add(an) == c.tail as *const u8 && c.arena.owns(a) && (c.arena.ptr as usize) < c.tail as usize + 8 {
+        // `a` is the newest string: grow it where it is.
+        let need = (a as usize + n + 7) & !7;
+        if need > c.arena.ptr as usize {
+            c.arena.alloc(need - c.arena.ptr as usize);
+        }
+        std::ptr::copy(b, c.tail, bn);
+        c.tail = c.tail.add(bn);
+        return a;
+    }
+    let p = c.arena.alloc(n);
+    std::ptr::copy_nonoverlapping(a, p, an);
+    std::ptr::copy_nonoverlapping(b, p.add(an), bn);
+    c.tail = p.add(n);
+    p
+}
+pub unsafe extern "C" fn rt_str_eq(_: C, a: *const u8, an: usize, b: *const u8, bn: usize) -> i64 {
+    str_eq(a, an, b, bn) as i64
+}
+pub unsafe extern "C" fn rt_str_cmp(_: C, a: *const u8, an: usize, b: *const u8, bn: usize) -> i64 {
+    s(a, an).cmp(s(b, bn)) as i64
+}
+pub unsafe extern "C" fn rt_str_slice(c: C, p: *const u8, n: usize, lo: i64, hi: i64) -> *const u8 {
+    let hi = if hi == i64::MAX { n as i64 } else { hi };
+    if lo < 0 || hi > n as i64 || lo > hi {
+        (*c).trap(format!("the piece {}..{} is outside the string, which has {} bytes", lo, hi, n));
+        return p;
+    }
+    let cut = |i: i64| i == n as i64 || i == 0 || (*p.add(i as usize) as i8) >= -0x40;
+    if !cut(lo) || !cut(hi) {
+        (*c).trap(format!("the piece {}..{} would cut a character in half", lo, hi));
+        return p;
+    }
+    (*c).ret = hi - lo;
+    p.add(lo as usize)
+}
+
+// ---- arrays and maps ----
+
+pub unsafe extern "C" fn rt_array(c: C, n: usize, stride: usize) -> *mut Arr {
+    new_arr(&mut (*c).arena, n, n, stride)
+}
+pub unsafe extern "C" fn rt_grow(_: C, h: *mut Arr, stride: usize) {
+    grow(h, stride, 0)
+}
+pub unsafe extern "C" fn rt_fill(c: C, ty: Ty, w: *const i64, n: i64) -> *mut Arr {
+    let o = ops(c);
+    if n < 0 || n as u64 > 1 << 36 {
+        (*c).trap(format!("an array can't have {} elements", n));
+        return std::ptr::null_mut();
+    }
+    let n = n as usize;
+    let st = o.t.stride(ty);
+    let a: *mut _ = &mut (*c).arena;
+    let h = new_arr(a, n, n, st);
+    let d = (*h).data;
+    if ty == BOOL {
+        std::ptr::write_bytes(d, *w as u8, n);
+    } else if o.t.has_container(ty) {
+        for i in 0..n {
+            o.copy(ty, w, d.add(i * st) as *mut i64, a, false);
+        }
+    } else {
+        let k = st / 8;
+        for i in 0..n {
+            for j in 0..k {
+                *(d as *mut i64).add(i * k + j) = *w.add(j);
+            }
+        }
+    }
+    h
+}
+pub unsafe extern "C" fn rt_slice(c: C, ty: Ty, h: *const Arr, lo: i64, hi: i64) -> *mut Arr {
+    let o = ops(c);
+    let T::Array(e) = o.t.get(ty) else { unreachable!() };
+    let n = (*h).len as i64;
+    let hi = if hi == i64::MAX { n } else { hi };
+    if lo < 0 || hi > n || lo > hi {
+        (*c).trap(format!("the slice {}..{} is outside the array, which has {} elements", lo, hi, n));
+        return std::ptr::null_mut();
+    }
+    slice(&o, c, e, h, lo as usize, hi as usize)
+}
+unsafe fn slice(o: &Ops, c: C, e: Ty, h: *const Arr, lo: usize, hi: usize) -> *mut Arr {
+    let st = o.t.stride(e);
+    let a: *mut _ = &mut (*c).arena;
+    let r = new_arr(a, hi - lo, hi - lo, st);
+    if o.t.has_container(e) {
+        for i in lo..hi {
+            o.copy(e, (*h).data.add(i * st) as _, (*r).data.add((i - lo) * st) as _, a, false);
+        }
+    } else {
+        std::ptr::copy_nonoverlapping((*h).data.add(lo * st), (*r).data, (hi - lo) * st);
+    }
+    r
+}
+pub unsafe extern "C" fn rt_map(c: C, _ty: Ty) -> *mut Map {
+    new_map(&mut (*c).arena)
+}
+#[inline(always)]
+unsafe fn map_shape(o: &Ops, ty: Ty) -> (Ty, Ty, usize, usize) {
+    let T::Map(k, v) = o.t.get(ty) else { unreachable!() };
+    let kw = o.t.words(k);
+    (k, v, kw, 1 + kw + o.t.words(v))
+}
+pub unsafe extern "C" fn rt_map_slot(c: C, ty: Ty, m: *mut Map, k0: i64, k1: i64) -> *mut u64 {
+    let o = ops(c);
+    let (k, v, kw, ew) = map_shape(&o, ty);
+    let copy = (*m).arena != &mut (*c).arena as *mut _;
+    let (p, new) = (*m).slot(k == STR, k0, k1, ew, copy);
+    (*c).flag = new as i64;
+    let vp = p.add(1 + kw);
+    if new && !matches!(v, INT | FLOAT | BOOL) {
+        o.fresh(&*m, v, vp as *mut i64);
+    }
+    vp
+}
+pub unsafe extern "C" fn rt_map_find(c: C, ty: Ty, m: *const Map, k0: i64, k1: i64) -> *mut u64 {
+    let o = ops(c);
+    let (k, _, kw, ew) = map_shape(&o, ty);
+    let is = k == STR;
+    match (*m).find(is, k0, k1, Map::hash(is, k0, k1), ew) {
+        Some(e) => (*m).entry(e, ew).add(1 + kw),
+        None => std::ptr::null_mut(),
+    }
+}
+pub unsafe extern "C" fn rt_map_get(c: C, ty: Ty, m: *const Map, k0: i64, k1: i64) -> *mut u64 {
+    let p = rt_map_find(c, ty, m, k0, k1);
+    if p.is_null() {
+        let T::Map(k, _) = ops(c).t.get(ty) else { unreachable!() };
+        let t = if k == STR { format!("\"{}\"", text(k0 as *const u8, k1 as usize)) } else if k == BOOL { (k0 != 0).to_string() } else { k0.to_string() };
+        (*c).trap(format!("the map has no key {}", t));
+    }
+    p
+}
+/// Entry `i` (key words, then value words), or null if it was removed.
+pub unsafe extern "C" fn rt_map_at(c: C, ty: Ty, m: *const Map, i: usize) -> *mut u64 {
+    let (_, _, _, ew) = map_shape(&ops(c), ty);
+    let p = (*m).entry(i, ew);
+    if *p == 0 { std::ptr::null_mut() } else { p.add(1) }
+}
+pub unsafe extern "C" fn rt_clear(c: C, ty: Ty, h: *mut u8) {
+    match ops(c).t.get(ty) {
+        T::Array(_) => (*(h as *mut Arr)).len = 0,
+        _ => {
+            let m = &mut *(h as *mut Map);
+            m.len = 0;
+            m.used = 0;
+            if m.cap > 0 {
+                std::ptr::write_bytes(m.index, 0, m.mask + 1);
+            }
+        }
+    }
+}
+pub unsafe extern "C" fn rt_reverse(c: C, ty: Ty, h: *mut Arr) {
+    let o = ops(c);
+    let T::Array(e) = o.t.get(ty) else { unreachable!() };
+    let st = o.t.stride(e);
+    let (d, n) = ((*h).data, (*h).len);
+    for i in 0..n / 2 {
+        std::ptr::swap_nonoverlapping(d.add(i * st), d.add((n - 1 - i) * st), st);
+    }
+}
+pub unsafe extern "C" fn rt_remove(c: C, ty: Ty, h: *mut u8, k0: i64, k1: i64) {
+    let o = ops(c);
+    match o.t.get(ty) {
+        T::Array(e) => {
+            let a = &mut *(h as *mut Arr);
+            if k0 as u64 >= a.len as u64 {
+                return (*c).trap(format!("index {} is outside the array, which has {} elements", k0, a.len));
+            }
+            let st = o.t.stride(e);
+            let i = k0 as usize;
+            std::ptr::copy(a.data.add((i + 1) * st), a.data.add(i * st), (a.len - i - 1) * st);
+            a.len -= 1;
+        }
+        _ => {
+            let (k, _, _, ew) = map_shape(&o, ty);
+            let m = &mut *(h as *mut Map);
+            let is = k == STR;
+            if let Some(e) = m.find(is, k0, k1, Map::hash(is, k0, k1), ew) {
+                *m.entry(e, ew) = 0;
+                m.len -= 1;
+            }
+        }
+    }
+}
+pub unsafe extern "C" fn rt_eq(c: C, ty: Ty, a: *const i64, b: *const i64) -> i64 {
+    ops(c).eq(ty, a, b) as i64
+}
+
+unsafe fn cmp_key(ty: Ty, a: *const i64, b: *const i64) -> std::cmp::Ordering {
+    match ty {
+        FLOAT => f64::from_bits(*a as u64).total_cmp(&f64::from_bits(*b as u64)),
+        STR => str_of(a).cmp(str_of(b)),
+        _ => (*a).cmp(&*b),
+    }
+}
+/// Stable sort. `keys` holds one row of key words per element, or is null to compare the elements.
+pub unsafe extern "C" fn rt_sort(c: C, h: *mut Arr, e: Ty, keys: *const i64, id: usize) {
+    let o = ops(c);
+    let n = (*h).len;
+    let st = o.t.stride(e);
+    if keys.is_null() {
+        match e {
+            INT => return std::slice::from_raw_parts_mut((*h).data as *mut i64, n).sort_unstable(),
+            FLOAT => return std::slice::from_raw_parts_mut((*h).data as *mut f64, n).sort_unstable_by(|a, b| a.total_cmp(b)),
+            BOOL => return std::slice::from_raw_parts_mut((*h).data, n).sort_unstable(),
+            _ => return std::slice::from_raw_parts_mut((*h).data as *mut (*const u8, usize), n).sort_by(|a, b| s(a.0, a.1).cmp(s(b.0, b.1))),
+        }
+    }
+    let sh: &'static super::Shared = (*c).shared;
+    let tys = &sh.sorts[id];
+    let kw: usize = tys.iter().map(|t| o.t.words(*t)).sum();
+    let mut ix: Vec<u32> = (0..n as u32).collect();
+    if tys.len() == 1 && tys[0] == INT {
+        ix.sort_by_key(|i| *keys.add(*i as usize));
+    } else {
+        ix.sort_by(|a, b| {
+            let (mut x, mut y) = (keys.add(*a as usize * kw), keys.add(*b as usize * kw));
+            for t in tys {
+                let r = cmp_key(*t, x, y);
+                if r.is_ne() {
+                    return r;
+                }
+                x = x.add(o.t.words(*t));
+                y = y.add(o.t.words(*t));
+            }
+            std::cmp::Ordering::Equal
+        });
+    }
+    let old = std::slice::from_raw_parts((*h).data, n * st).to_vec();
+    for (i, j) in ix.iter().enumerate() {
+        std::ptr::copy_nonoverlapping(old.as_ptr().add(*j as usize * st), (*h).data.add(i * st), st);
+    }
+}
+
+// ---- numbers ----
+
+pub extern "C" fn rt_fmod(_: C, a: u64, b: u64) -> u64 {
+    (f64::from_bits(a) % f64::from_bits(b)).to_bits()
+}
+pub fn math(b: i64, x: f64, y: f64) -> f64 {
+    match b {
+        b if b == Bi::Exp as i64 => x.exp(),
+        b if b == Bi::Ln as i64 => x.ln(),
+        b if b == Bi::Log10 as i64 => x.log10(),
+        b if b == Bi::Log2 as i64 => x.log2(),
+        b if b == Bi::Sin as i64 => x.sin(),
+        b if b == Bi::Cos as i64 => x.cos(),
+        b if b == Bi::Tan as i64 => x.tan(),
+        b if b == Bi::Pow as i64 => x.powf(y),
+        _ => x.atan2(y),
+    }
+}
+pub extern "C" fn rt_math(_: C, b: i64, x: u64, y: u64) -> u64 {
+    math(b, f64::from_bits(x), f64::from_bits(y)).to_bits()
+}
+
+// ---- checks ----
+
+pub unsafe extern "C" fn rt_assert(c: C) {
+    (*c).trap("this assertion is false");
+}
+pub unsafe extern "C" fn rt_assert_cmp(c: C, ty: Ty, a: *const i64, b: *const i64, op: i64) {
+    let o = ops(c);
+    let show = |w| {
+        let mut v = vec![];
+        o.show(ty, w, &mut v);
+        String::from_utf8_lossy(&v).to_string()
+    };
+    use crate::ast::BinOp::*;
+    let t = [Eq, Ne, Lt, Le, Gt, Ge].iter().find(|x| **x as i64 == op).map(|x| x.text()).unwrap_or("?");
+    (*c).trap(format!("this assertion is false: {} {} {}", show(a), t, show(b)));
+}
+pub unsafe extern "C" fn rt_allow(c: C, write: i64, p: *const u8, n: usize) {
+    let mut a = (*c).shared.access.lock().unwrap();
+    let t = text(p, n).to_string();
+    if write != 0 { a.writes.push(t) } else { a.reads.push(t) }
+}
+
+// ---- records ----
+
+pub unsafe extern "C" fn rt_src_open(c: C, id: usize, p: *const u8, n: usize) -> *mut Scanner {
+    let c = &mut *c;
+    let (plan, rec) = &c.shared.srcs[id];
+    match super::flow::open(c, &text(p, n)) {
+        Ok(f) => {
+            let mut sc = Box::new(Scanner::new(plan, c.shared.types.words(*rec), *rec));
+            sc.files(f.into_iter().map(|x| x.1).collect());
+            c.scanners.push(sc);
+            &mut **c.scanners.last_mut().unwrap()
+        }
+        Err(e) => {
+            c.trap(e);
+            std::ptr::null_mut()
+        }
+    }
+}
+pub unsafe extern "C" fn rt_src_next(c: C, sc: *mut Scanner) -> i64 {
+    match (*sc).next(&mut (*c).arena) {
+        Ok(b) => {
+            if !b && !(*c).worker && (*sc).skipped > 0 && !(*c).scanners.is_empty() {
+                let (n, f) = (std::mem::take(&mut (*sc).skipped), (*sc).first_skipped as usize);
+                super::flow::report_skipped(&mut *c, n, f);
+            }
+            b as i64
+        }
+        Err((m, at)) => {
+            let t = locate(&*c, at, &m);
+            (*c).trap(t);
+            0
+        }
+    }
+}
+
+// ---- everything else ----
+
+pub unsafe extern "C" fn rt_builtin(c: C, b: i64, ty: Ty, a: *const i64, o: *mut i64) {
+    let op = ops(c);
+    let bi: Bi = std::mem::transmute(b as u8);
+    let c = &mut *c;
+    let str1 = || str_of(a);
+    let str2 = || str_of(a.add(2));
+    macro_rules! out_str {
+        ($s:expr) => {{
+            let v = $s;
+            *o = c.string(v.as_ref()) as i64;
+            *o.add(1) = c.ret;
+        }};
+    }
+    let sub = |o: *mut i64, s: &[u8]| {
+        *o = s.as_ptr() as i64;
+        *o.add(1) = s.len() as i64;
+    };
+    let strs = |c: &mut Ctx, v: &[&[u8]]| {
+        let h = new_arr(&mut c.arena, v.len(), v.len(), 16);
+        for (i, s) in v.iter().enumerate() {
+            sub(((*h).data as *mut i64).add(i * 2), s);
+        }
+        h as i64
+    };
+    match bi {
+        Bi::ToInt | Bi::ToFloat => {
+            let t = if bi == Bi::ToInt { INT } else { FLOAT };
+            match super::scan::number(str1(), t) {
+                Some(v) => *o = v,
+                None => c.trap(format!("\"{}\" isn't {}", String::from_utf8_lossy(str1()), if t == INT { "a whole number; use `.int_or(0)` for a fallback" } else { "a number; use `.float_or(0.0)` for a fallback" })),
+            }
+        }
+        Bi::IntOr => *o = super::scan::number(str1(), INT).unwrap_or(*a.add(2)),
+        Bi::FloatOr => *o = super::scan::number(str1(), FLOAT).unwrap_or(*a.add(2)),
+        Bi::Hash => *o = (hash_bytes(*a as *const u8, *a.add(1) as usize) >> 1) as i64,
+        Bi::StrContains => *o = (find(str1(), str2()) >= 0) as i64,
+        Bi::StrFind => *o = find(str1(), str2()),
+        Bi::StrStarts => *o = str1().starts_with(str2()) as i64,
+        Bi::StrEnds => *o = str1().ends_with(str2()) as i64,
+        Bi::StrTrim => sub(o, str1().trim_ascii()),
+        Bi::StrLower => out_str!(String::from_utf8_lossy(str1()).to_lowercase()),
+        Bi::StrUpper => out_str!(String::from_utf8_lossy(str1()).to_uppercase()),
+        Bi::StrReplace => {
+            let (h, x, y) = (str1(), str2(), str_of(a.add(4)));
+            if x.is_empty() {
+                return sub(o, h);
+            }
+            let mut v = vec![];
+            let mut at = 0;
+            loop {
+                let k = find(&h[at..], x);
+                if k < 0 {
+                    break;
+                }
+                v.extend_from_slice(&h[at..at + k as usize]);
+                v.extend_from_slice(y);
+                at += k as usize + x.len();
+            }
+            v.extend_from_slice(&h[at..]);
+            out_str!(v)
+        }
+        Bi::StrRepeat => {
+            let n = (*a.add(2)).max(0) as usize;
+            out_str!(str1().repeat(n))
+        }
+        Bi::StrSplit => {
+            let (h, x) = (str1(), str2());
+            let mut v = vec![];
+            if x.is_empty() {
+                return c.trap("`split` needs a separator; `.words()` splits on spaces");
+            }
+            let mut at = 0;
+            loop {
+                let k = find(&h[at..], x);
+                if k < 0 {
+                    break;
+                }
+                v.push(&h[at..at + k as usize]);
+                at += k as usize + x.len();
+            }
+            v.push(&h[at..]);
+            *o = strs(c, &v);
+        }
+        Bi::StrLines => {
+            let h = str1();
+            let mut v: Vec<&[u8]> = h.split(|b| *b == b'\n').map(|l| l.strip_suffix(b"\r").unwrap_or(l)).collect();
+            if h.is_empty() || h.ends_with(b"\n") {
+                v.pop();
+            }
+            *o = strs(c, &v);
+        }
+        Bi::StrWords => {
+            let v: Vec<&[u8]> = str1().split(|b| b.is_ascii_whitespace()).filter(|w| !w.is_empty()).collect();
+            *o = strs(c, &v);
+        }
+        Bi::ArrJoin => {
+            let h = &*(*a as *const Arr);
+            let sep = str_of(a.add(1));
+            let mut v = vec![];
+            for i in 0..h.len {
+                if i > 0 {
+                    v.extend_from_slice(sep);
+                }
+                v.extend_from_slice(str_of((h.data as *const i64).add(i * 2)));
+            }
+            out_str!(v)
+        }
+        Bi::ArrFirst | Bi::ArrLast => {
+            let T::Array(e) = op.t.get(ty) else { unreachable!() };
+            let h = *a as *const Arr;
+            let n = (*a.add(1)).clamp(0, (*h).len as i64) as usize;
+            let lo = if bi == Bi::ArrFirst { 0 } else { (*h).len - n };
+            *o = slice(&op, c, e, h, lo, lo + n) as i64;
+        }
+        Bi::ArrContains | Bi::ArrIndexOf => {
+            let T::Array(e) = op.t.get(ty) else { unreachable!() };
+            let h = &*(*a as *const Arr);
+            let st = op.t.stride(e);
+            let k = (0..h.len).position(|i| if e == BOOL { *h.data.add(i) as i64 == *a.add(1) } else { op.eq(e, h.data.add(i * st) as _, a.add(1)) });
+            *o = if bi == Bi::ArrContains { k.is_some() as i64 } else { k.map(|k| k as i64).unwrap_or(-1) };
+        }
+        Bi::ArrSum | Bi::ArrMax | Bi::ArrMin => {
+            let T::Array(e) = op.t.get(ty) else { unreachable!() };
+            let h = &*(*a as *const Arr);
+            if h.len == 0 && bi != Bi::ArrSum {
+                return c.trap("an empty array has no largest or smallest value");
+            }
+            if e == FLOAT {
+                let v = std::slice::from_raw_parts(h.data as *const f64, h.len);
+                let r = match bi {
+                    Bi::ArrSum => v.iter().sum::<f64>() + 0.0,
+                    Bi::ArrMax => v.iter().copied().fold(f64::NEG_INFINITY, |a, b| if a > b { a } else { b }),
+                    _ => v.iter().copied().fold(f64::INFINITY, |a, b| if a < b { a } else { b }),
+                };
+                *o = r.to_bits() as i64;
+            } else {
+                let v = std::slice::from_raw_parts(h.data as *const i64, h.len);
+                *o = match bi {
+                    Bi::ArrSum => match v.iter().try_fold(0i64, |a, b| a.checked_add(*b)) {
+                        Some(x) => x,
+                        None => return c.trap("the sum doesn't fit in an int"),
+                    },
+                    Bi::ArrMax => *v.iter().max().unwrap(),
+                    _ => *v.iter().min().unwrap(),
+                };
+            }
+        }
+        Bi::MapKeys | Bi::MapValues => {
+            let (k, v, kw, ew) = map_shape(&op, ty);
+            let m = &*(*a as *const Map);
+            let (t, off) = if bi == Bi::MapKeys { (k, 1) } else { (v, 1 + kw) };
+            let st = op.t.stride(t);
+            let ar: *mut _ = &mut c.arena;
+            let h = new_arr(ar, m.len, m.len, st);
+            let mut n = 0;
+            for i in 0..m.used {
+                let p = m.entry(i, ew);
+                if *p == 0 {
+                    continue;
+                }
+                if t == BOOL {
+                    *(*h).data.add(n) = *p.add(off) as u8;
+                } else {
+                    op.copy(t, p.add(off) as _, (*h).data.add(n * st) as _, ar, false);
+                }
+                n += 1;
+            }
+            *o = h as i64;
+        }
+        Bi::ToJson => {
+            let mut v = vec![];
+            op.show(ty, a, &mut v);
+            out_str!(v)
+        }
+        Bi::Read => {
+            let p = String::from_utf8_lossy(str1()).to_string();
+            match super::flow::open(c, &p) {
+                Ok(f) if f.len() == 1 => {
+                    if std::str::from_utf8(f[0].1.bytes()).is_err() {
+                        return c.trap(format!("`{}` isn't UTF-8 text", p));
+                    }
+                    sub(o, f[0].1.bytes())
+                }
+                Ok(_) => c.trap("`read` takes one file; loop over `lines(\"*.txt\")` for many"),
+                Err(e) => c.trap(e),
+            }
+        }
+        Bi::Write | Bi::Append => {
+            use std::io::Write;
+            let p = String::from_utf8_lossy(str1()).to_string();
+            if let Err(e) = c.shared.access.lock().unwrap().check(&p, true) {
+                return c.trap(e);
+            }
+            let r = if bi == Bi::Write { std::fs::write(&p, str2()) } else { std::fs::OpenOptions::new().append(true).create(true).open(&p).and_then(|mut f| f.write_all(str2())) };
+            if let Err(e) = r {
+                c.trap(format!("can't write `{}`: {}", p, super::io_text(&e)));
+            }
+        }
+        Bi::Fail => c.trap(String::from_utf8_lossy(str1()).to_string()),
+        _ => c.trap(format!("internal: {:?} isn't implemented", bi)),
+    }
+}
+pub fn find(h: &[u8], n: &[u8]) -> i64 {
+    if n.is_empty() {
+        return 0;
+    }
+    if h.len() < n.len() {
+        return -1;
+    }
+    let last = h.len() - n.len();
+    let mut i = 0;
+    while i <= last {
+        match h[i..=last].iter().position(|b| *b == n[0]) {
+            None => return -1,
+            Some(k) => {
+                i += k;
+                if &h[i..i + n.len()] == n {
+                    return i as i64;
+                }
+                i += 1;
+            }
+        }
+    }
+    -1
+}

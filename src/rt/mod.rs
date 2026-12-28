@@ -1,4 +1,89 @@
+//! What compiled programs call into.
+
 pub mod arena;
+pub mod ctx;
+pub mod f;
 pub mod file;
+pub mod flow;
 pub mod json;
+pub mod scan;
 pub mod simd;
+pub mod value;
+
+use crate::hir::{Merge, Ty, Types};
+use std::sync::Mutex;
+
+pub struct FlowRt {
+    pub entry: usize,
+    pub ventry: usize,
+    pub accs: Vec<(Ty, Merge)>,
+    pub caps: Vec<Ty>,
+    pub plan: Option<scan::Plan>,
+    pub rec: Ty,
+    pub site: i64,
+    pub code: u64,
+}
+/// One per run; every thread's context points to it.
+pub struct Shared {
+    pub types: Types,
+    pub flows: Vec<FlowRt>,
+    pub srcs: Vec<(scan::Plan, Ty)>,
+    pub sorts: Vec<Vec<Ty>>,
+    pub enter: usize,
+    pub unwind: u64,
+    pub threads: usize,
+    pub stack: u64,
+    pub files: Mutex<Vec<(String, file::Map)>>,
+    pub access: Mutex<Access>,
+}
+unsafe impl Sync for Shared {}
+unsafe impl Send for Shared {}
+
+/// The files a program said it would touch.
+#[derive(Default)]
+pub struct Access {
+    pub reads: Vec<String>,
+    pub writes: Vec<String>,
+}
+impl Access {
+    pub fn check(&self, path: &str, write: bool) -> Result<(), String> {
+        let list = if write { &self.writes } else { &self.reads };
+        let norm = |s: &str| s.strip_prefix("./").unwrap_or(s).to_string();
+        // `..` could step out of a directory that a pattern allows.
+        let dots = path.split('/').any(|p| p == "..");
+        if list.iter().any(|p| norm(p) == norm(path) || !dots && glob(&norm(p), &norm(path))) {
+            return Ok(());
+        }
+        let w = if write { "writes" } else { "reads" };
+        Err(format!("`{}` isn't in the files that `main` declares: {}", path, if list.is_empty() { format!("it has no `{}`", w) } else { format!("{} {}", w, list.join(", ")) }))
+    }
+}
+/// `*` matches any run of characters.
+pub fn glob(p: &str, s: &str) -> bool {
+    let (p, s) = (p.as_bytes(), s.as_bytes());
+    let (mut i, mut j, mut star, mut m) = (0, 0, usize::MAX, 0);
+    while j < s.len() {
+        if i < p.len() && p[i] == b'*' {
+            star = i;
+            m = j;
+            i += 1;
+        } else if i < p.len() && p[i] == s[j] {
+            i += 1;
+            j += 1;
+        } else if star != usize::MAX {
+            i = star + 1;
+            m += 1;
+            j = m;
+        } else {
+            return false;
+        }
+    }
+    p[i..].iter().all(|c| *c == b'*')
+}
+pub fn io_text(e: &std::io::Error) -> String {
+    match e.kind() {
+        std::io::ErrorKind::NotFound => "no such file".into(),
+        std::io::ErrorKind::PermissionDenied => "permission denied".into(),
+        _ => e.to_string(),
+    }
+}

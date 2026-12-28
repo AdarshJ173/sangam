@@ -1,0 +1,443 @@
+//! Values as the runtime sees them: words in memory plus a type.
+//!
+//! An array is a pointer to `{data, len, cap, arena}`. A map is a pointer to
+//! `{entries, len, used, arena, cap, index, mask}`; its entries are `{hash, key words, value words}`
+//! in the order the keys were first seen, and a removed entry has hash 0.
+
+use super::arena::Arena;
+use crate::diag::json_str;
+use crate::hir::*;
+
+#[repr(C)]
+pub struct Arr {
+    pub data: *mut u8,
+    pub len: usize,
+    pub cap: usize,
+    pub arena: *mut Arena,
+}
+#[repr(C)]
+pub struct Map {
+    pub entries: *mut u64,
+    pub len: usize,
+    pub used: usize,
+    pub arena: *mut Arena,
+    pub cap: usize,
+    /// Open addressing: high 32 bits of the hash, low 32 bits entry number + 1.
+    pub index: *mut u64,
+    pub mask: usize,
+    /// In a flow's private map: how entries merge, which decides what a new one starts as.
+    pub merge: *const Merge,
+}
+
+#[inline(always)]
+pub fn mix(a: u64, b: u64) -> u64 {
+    let r = a as u128 * b as u128;
+    r as u64 ^ (r >> 64) as u64
+}
+const K0: u64 = 0xa0761d6478bd642f;
+const K1: u64 = 0xe7037ed1a0b428db;
+#[inline(always)]
+pub unsafe fn hash_bytes(p: *const u8, n: usize) -> u64 {
+    let r8 = |p: *const u8| (p as *const u64).read_unaligned();
+    let r4 = |p: *const u8| (p as *const u32).read_unaligned() as u64;
+    let (a, b);
+    let mut s = K0 ^ n as u64;
+    if n <= 16 {
+        if n >= 8 {
+            a = r8(p);
+            b = r8(p.add(n - 8));
+        } else if n >= 4 {
+            a = r4(p);
+            b = r4(p.add(n - 4));
+        } else if n > 0 {
+            a = (*p as u64) << 16 | (*p.add(n >> 1) as u64) << 8 | *p.add(n - 1) as u64;
+            b = 0;
+        } else {
+            a = 0;
+            b = 0;
+        }
+    } else {
+        let mut i = 0;
+        while i + 16 < n {
+            s = mix(r8(p.add(i)) ^ K1, r8(p.add(i + 8)) ^ s);
+            i += 16;
+        }
+        a = r8(p.add(n - 16));
+        b = r8(p.add(n - 8));
+    }
+    mix(K1 ^ n as u64, mix(a ^ K1, b ^ s))
+}
+#[inline(always)]
+pub unsafe fn str_eq(a: *const u8, an: usize, b: *const u8, bn: usize) -> bool {
+    an == bn && (a == b || std::slice::from_raw_parts(a, an) == std::slice::from_raw_parts(b, bn))
+}
+pub unsafe fn str_of<'a>(w: *const i64) -> &'a [u8] {
+    let n = *w.add(1) as usize;
+    if n == 0 {
+        return &[];
+    }
+    std::slice::from_raw_parts(*w as *const u8, n)
+}
+
+pub unsafe fn new_arr(a: *mut Arena, n: usize, cap: usize, stride: usize) -> *mut Arr {
+    let h = (*a).alloc(32) as *mut Arr;
+    let data = (*a).alloc(cap * stride);
+    *h = Arr { data, len: n, cap, arena: a };
+    h
+}
+#[inline(never)]
+pub unsafe fn grow(h: *mut Arr, stride: usize, need: usize) {
+    let h = &mut *h;
+    let a = &mut *h.arena;
+    let cap = (h.cap * 2).max(need).max(4);
+    let old = (h.cap * stride + 7) & !7;
+    let new = (cap * stride + 7) & !7;
+    if h.data as usize + old == a.ptr as usize && old > 0 {
+        // Last thing allocated: just take more.
+        a.alloc(new - old);
+        h.cap = cap;
+        return;
+    }
+    let d = a.alloc(new);
+    std::ptr::copy_nonoverlapping(h.data, d, h.len * stride);
+    h.data = d;
+    h.cap = cap;
+}
+
+pub unsafe fn new_map(a: *mut Arena) -> *mut Map {
+    let h = (*a).alloc(std::mem::size_of::<Map>()) as *mut Map;
+    *h = Map { entries: std::ptr::null_mut(), len: 0, used: 0, arena: a, cap: 0, index: std::ptr::null_mut(), mask: 0, merge: std::ptr::null() };
+    h
+}
+impl Map {
+    #[inline(always)]
+    pub unsafe fn entry(&self, i: usize, ew: usize) -> *mut u64 {
+        self.entries.add(i * ew)
+    }
+    #[inline(always)]
+    pub fn hash(is_str: bool, k0: i64, k1: i64) -> u64 {
+        let h = if is_str { unsafe { hash_bytes(k0 as *const u8, k1 as usize) } } else { mix(k0 as u64 ^ K0, K1) };
+        h | 1
+    }
+    /// Entry number of a key, or None.
+    #[inline(always)]
+    pub unsafe fn find(&self, is_str: bool, k0: i64, k1: i64, h: u64, ew: usize) -> Option<usize> {
+        if self.cap == 0 {
+            return None;
+        }
+        let mut i = (h >> 7) as usize & self.mask;
+        loop {
+            let s = *self.index.add(i);
+            if s == 0 {
+                return None;
+            }
+            if (s ^ h) >> 32 == 0 {
+                let e = (s as u32 - 1) as usize;
+                let p = self.entry(e, ew);
+                if *p != 0 && if is_str { str_eq(*p.add(1) as *const u8, *p.add(2) as usize, k0 as *const u8, k1 as usize) } else { *p.add(1) as i64 == k0 } {
+                    return Some(e);
+                }
+            }
+            i = (i + 1) & self.mask;
+        }
+    }
+    #[inline(never)]
+    unsafe fn rehash(&mut self, ew: usize) {
+        let a = &mut *self.arena;
+        // Drop removed entries, then make room.
+        let cap = (self.len * 2).max(8);
+        let e = a.alloc(cap * ew * 8) as *mut u64;
+        let mut n = 0;
+        for i in 0..self.used {
+            let p = self.entry(i, ew);
+            if *p != 0 {
+                std::ptr::copy_nonoverlapping(p, e.add(n * ew), ew);
+                n += 1;
+            }
+        }
+        self.entries = e;
+        self.used = n;
+        self.cap = cap;
+        let m = (cap * 2).next_power_of_two();
+        self.index = a.alloc(m * 8) as *mut u64;
+        std::ptr::write_bytes(self.index, 0, m);
+        self.mask = m - 1;
+        for i in 0..n {
+            let h = *self.entry(i, ew);
+            self.link(h, i);
+        }
+    }
+    #[inline(always)]
+    unsafe fn link(&mut self, h: u64, e: usize) {
+        let mut i = (h >> 7) as usize & self.mask;
+        while *self.index.add(i) != 0 {
+            i = (i + 1) & self.mask;
+        }
+        *self.index.add(i) = h >> 32 << 32 | (e as u64 + 1);
+    }
+    /// Pointer to the entry of a key, made (with zero words) if missing.
+    #[inline(always)]
+    pub unsafe fn slot(&mut self, is_str: bool, k0: i64, k1: i64, ew: usize, copy_key: bool) -> (*mut u64, bool) {
+        let h = Self::hash(is_str, k0, k1);
+        if let Some(e) = self.find(is_str, k0, k1, h, ew) {
+            return (self.entry(e, ew), false);
+        }
+        self.insert(is_str, k0, k1, h, ew, copy_key)
+    }
+    #[inline(never)]
+    unsafe fn insert(&mut self, is_str: bool, k0: i64, k1: i64, h: u64, ew: usize, copy_key: bool) -> (*mut u64, bool) {
+        if self.used == self.cap {
+            self.rehash(ew);
+        }
+        let e = self.used;
+        self.used += 1;
+        self.len += 1;
+        self.link(h, e);
+        let p = self.entry(e, ew);
+        std::ptr::write_bytes(p, 0, ew);
+        *p = h;
+        *p.add(1) = if is_str && copy_key { (*self.arena).copy(std::slice::from_raw_parts(k0 as *const u8, k1 as usize)) as u64 } else { k0 as u64 };
+        if is_str {
+            *p.add(2) = k1 as u64;
+        }
+        (p, true)
+    }
+}
+
+pub struct Ops<'a> {
+    pub t: &'a Types,
+}
+impl Ops<'_> {
+    pub fn entry_words(&self, k: Ty, v: Ty) -> usize {
+        1 + self.t.words(k) + self.t.words(v)
+    }
+    /// An array or map that hasn't been written to yet is a null pointer in zeroed memory; give it
+    /// an empty body in arena `a`.
+    pub unsafe fn init(&self, ty: Ty, w: *mut i64, a: *mut Arena) {
+        match self.t.get(ty) {
+            T::Array(e) => *w = new_arr(a, 0, 0, self.t.stride(e)) as i64,
+            T::Map(..) => *w = new_map(a) as i64,
+            T::Str => {
+                *w = 1;
+                *w.add(1) = 0;
+            }
+            T::Struct(s) => {
+                let mut o = 0;
+                for f in &self.t.structs[s as usize].fields {
+                    let n = self.t.words(f.ty);
+                    match f.default.as_ref().and_then(super::scan::literal) {
+                        Some(d) if !self.t.has_container(f.ty) => std::ptr::copy_nonoverlapping(d.as_ptr(), w.add(o), n),
+                        _ => self.init(f.ty, w.add(o), a),
+                    }
+                    o += n;
+                }
+            }
+            _ => *w = 0,
+        }
+    }
+    /// What a new map entry holds before it is first written: defaults, or in a flow's private map
+    /// the value that merging leaves unchanged.
+    pub unsafe fn fresh(&self, m: &Map, v: Ty, w: *mut i64) {
+        if m.merge.is_null() {
+            self.init(v, w, m.arena)
+        } else {
+            self.identity(&*m.merge, v, std::ptr::null(), w, m.arena)
+        }
+    }
+    /// Deep copy into arena `a`. Strings are copied only when `strs` is set.
+    pub unsafe fn copy(&self, ty: Ty, s: *const i64, d: *mut i64, a: *mut Arena, strs: bool) {
+        match self.t.get(ty) {
+            T::Str => {
+                let n = *s.add(1);
+                *d = if strs { (*a).copy(str_of(s)) as i64 } else { *s };
+                *d.add(1) = n;
+            }
+            T::Array(e) => {
+                let h = &*(*s as *const Arr);
+                let st = self.t.stride(e);
+                let n = new_arr(a, h.len, h.len, st);
+                if self.t.has_container(e) || strs && self.t.has_heap(e) {
+                    for i in 0..h.len {
+                        self.copy(e, h.data.add(i * st) as *const i64, (*n).data.add(i * st) as *mut i64, a, strs);
+                    }
+                } else {
+                    std::ptr::copy_nonoverlapping(h.data, (*n).data, h.len * st);
+                }
+                *d = n as i64;
+            }
+            T::Map(k, v) => {
+                let h = &*(*s as *const Map);
+                let n = new_map(a);
+                let (kw, ew) = (self.t.words(k), self.entry_words(k, v));
+                let is = k == STR;
+                for i in 0..h.used {
+                    let p = h.entry(i, ew);
+                    if *p != 0 {
+                        let (q, _) = (*n).slot(is, *p.add(1) as i64, if is { *p.add(2) as i64 } else { 0 }, ew, strs);
+                        self.copy(v, p.add(1 + kw) as *const i64, q.add(1 + kw) as *mut i64, a, strs);
+                    }
+                }
+                *d = n as i64;
+            }
+            T::Struct(st) => {
+                let mut o = 0;
+                for f in &self.t.structs[st as usize].fields {
+                    self.copy(f.ty, s.add(o), d.add(o), a, strs);
+                    o += self.t.words(f.ty);
+                }
+            }
+            _ => *d = *s,
+        }
+    }
+    pub unsafe fn eq(&self, ty: Ty, a: *const i64, b: *const i64) -> bool {
+        match self.t.get(ty) {
+            T::Str => str_of(a) == str_of(b),
+            T::Float => f64::from_bits(*a as u64) == f64::from_bits(*b as u64),
+            T::Struct(s) => {
+                let mut o = 0;
+                self.t.structs[s as usize].fields.iter().all(|f| {
+                    let r = self.eq(f.ty, a.add(o), b.add(o));
+                    o += self.t.words(f.ty);
+                    r
+                })
+            }
+            T::Array(e) => {
+                let (x, y) = (&*(*a as *const Arr), &*(*b as *const Arr));
+                let st = self.t.stride(e);
+                x.len == y.len && (0..x.len).all(|i| if e == BOOL { *x.data.add(i) == *y.data.add(i) } else { self.eq(e, x.data.add(i * st) as _, y.data.add(i * st) as _) })
+            }
+            T::Map(k, v) => {
+                let (x, y) = (&*(*a as *const Map), &*(*b as *const Map));
+                let (kw, ew) = (self.t.words(k), self.entry_words(k, v));
+                let is = k == STR;
+                x.len == y.len && (0..x.used).all(|i| {
+                    let p = x.entry(i, ew);
+                    *p == 0 || y.find(is, *p.add(1) as i64, if is { *p.add(2) as i64 } else { 0 }, *p, ew).is_some_and(|j| self.eq(v, p.add(1 + kw) as _, y.entry(j, ew).add(1 + kw) as _))
+                })
+            }
+            _ => *a == *b,
+        }
+    }
+    /// JSON text of a value; strings at the top level are written bare by the caller.
+    pub unsafe fn show(&self, ty: Ty, w: *const i64, o: &mut Vec<u8>) {
+        match self.t.get(ty) {
+            T::Int => put_int(o, *w),
+            T::Bool => o.extend_from_slice(if *w != 0 { b"true" } else { b"false" }),
+            T::Float => {
+                let f = f64::from_bits(*w as u64);
+                if f.is_finite() { put_float(o, f, -1) } else { o.extend_from_slice(b"null") }
+            }
+            T::Str => put_json_str(o, str_of(w)),
+            T::Array(e) => {
+                let h = &*(*w as *const Arr);
+                let st = self.t.stride(e);
+                o.push(b'[');
+                for i in 0..h.len {
+                    if i > 0 {
+                        o.push(b',');
+                    }
+                    if e == BOOL {
+                        let b = *h.data.add(i) as i64;
+                        self.show(e, &b, o)
+                    } else {
+                        self.show(e, h.data.add(i * st) as _, o)
+                    }
+                }
+                o.push(b']');
+            }
+            T::Map(k, v) => {
+                let h = &*(*w as *const Map);
+                let (kw, ew) = (self.t.words(k), self.entry_words(k, v));
+                o.push(b'{');
+                let mut first = true;
+                for i in 0..h.used {
+                    let p = h.entry(i, ew);
+                    if *p == 0 {
+                        continue;
+                    }
+                    if !std::mem::replace(&mut first, false) {
+                        o.push(b',');
+                    }
+                    if k == STR {
+                        self.show(k, p.add(1) as _, o)
+                    } else {
+                        o.push(b'"');
+                        self.show(k, p.add(1) as _, o);
+                        o.push(b'"');
+                    }
+                    o.push(b':');
+                    self.show(v, p.add(1 + kw) as _, o);
+                }
+                o.push(b'}');
+            }
+            T::Struct(s) => {
+                o.push(b'{');
+                let mut at = 0;
+                for (i, f) in self.t.structs[s as usize].fields.iter().enumerate() {
+                    if i > 0 {
+                        o.push(b',');
+                    }
+                    o.extend_from_slice(json_str(&f.name).as_bytes());
+                    o.push(b':');
+                    self.show(f.ty, w.add(at), o);
+                    at += self.t.words(f.ty);
+                }
+                o.push(b'}');
+            }
+            _ => {}
+        }
+    }
+}
+
+pub fn put_int(o: &mut Vec<u8>, i: i64) {
+    let mut b = [0u8; 20];
+    let mut n = 20;
+    let mut u = i.unsigned_abs();
+    loop {
+        n -= 1;
+        b[n] = b'0' + (u % 10) as u8;
+        u /= 10;
+        if u == 0 {
+            break;
+        }
+    }
+    if i < 0 {
+        n -= 1;
+        b[n] = b'-';
+    }
+    o.extend_from_slice(&b[n..]);
+}
+pub fn put_float(o: &mut Vec<u8>, f: f64, dec: i64) {
+    use std::io::Write;
+    let _ = if dec >= 0 {
+        write!(o, "{:.*}", dec as usize, f)
+    } else if f != 0.0 && f.is_finite() && (f.abs() >= 1e16 || f.abs() < 1e-5) {
+        write!(o, "{:e}", f)
+    } else if f.is_infinite() {
+        write!(o, "{}", if f > 0.0 { "inf" } else { "-inf" })
+    } else {
+        // Shortest text that reads back the same, always recognisable as a float.
+        write!(o, "{:?}", f)
+    };
+}
+pub fn put_json_str(o: &mut Vec<u8>, s: &[u8]) {
+    o.push(b'"');
+    let mut from = 0;
+    for (i, &c) in s.iter().enumerate() {
+        if c >= 0x20 && c != b'"' && c != b'\\' {
+            continue;
+        }
+        o.extend_from_slice(&s[from..i]);
+        from = i + 1;
+        match c {
+            b'"' => o.extend_from_slice(b"\\\""),
+            b'\\' => o.extend_from_slice(b"\\\\"),
+            b'\n' => o.extend_from_slice(b"\\n"),
+            b'\t' => o.extend_from_slice(b"\\t"),
+            b'\r' => o.extend_from_slice(b"\\r"),
+            _ => o.extend_from_slice(format!("\\u{:04x}", c).as_bytes()),
+        }
+    }
+    o.extend_from_slice(&s[from..]);
+    o.push(b'"');
+}

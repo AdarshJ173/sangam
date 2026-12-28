@@ -279,7 +279,8 @@ impl Asm {
     pub fn vex(&mut self, pp: u8, map: u8, w: bool, l: u8, op: u8, d: u8, v: u8, rm: Rm, imm: Option<u8>) {
         let high = d > 15 || v > 15 && v != 255 || matches!(rm, Rm::R(x) if x > 15);
         if l == 2 || high {
-            return self.evex(pp, map, w, l, op, d, v, rm, imm, 0, false, false, if l == 2 { 64 } else { 8 });
+            // Every EVEX instruction on doubles has W set.
+            return self.evex(pp, map, w || l == 0, l, op, d, v, rm, imm, 0, false, false, if l == 2 { 64 } else { 8 });
         }
         let vv = if v == 255 { 0 } else { v };
         let (x, b) = match rm {
