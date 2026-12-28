@@ -13,6 +13,8 @@ one() {
 }
 [ "$1" = --save ] && SAVE=1
 one json_logs data/app.jsonl
+one package_json data/package.json
+one log_dates data/access.log
 one csv_report data/orders.csv
 one access_log data/access.log
 one search_source data TODO

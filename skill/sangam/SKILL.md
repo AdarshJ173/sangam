@@ -1,12 +1,15 @@
 ---
 name: sangam
-description: Write and run small Sangam programs for one-off data work on local files - counting, grouping, filtering, joining and converting logs, JSON lines, CSV and source text. Use when the user asks for Sangam, or when a large local file needs a quick, fast answer.
+description: Answer questions about large local data files by writing a small Sangam program and running it at once - count, group, filter, join, sort or convert logs, JSON lines, JSON, CSV and text, from megabytes to many gigabytes. Use when a file is too big for Python, awk or jq to be quick, when the same file will be asked several questions, or when the user mentions Sangam or a .sgm file. Needs the `sangam` command (Linux on x86-64).
 ---
 
 # Sangam
 
 A statically typed language for programs you write once and run at once. It looks like Rust and Python,
 compiles in about a millisecond, and uses every core for a `flow` loop.
+
+Take Python instead when the file is small and the job needs regular expressions, dates, a parser for some
+language, or a library. Sangam has none of these, and on small files nobody will notice its speed.
 
 ```sh
 sangam run job.sgm app.jsonl --top 5       # arguments follow main's parameters, by order or by name
@@ -47,6 +50,67 @@ fn main(log: str) reads log {
         print("{name}: {s.n} events, {100.0 * float(s.errors) / float(s.n):.1}% errors, median {ms[ms.len() / 2]:.1} ms, worst {s.worst:.1}, {s.users.len()} users")
     }
     for c in causes.keys().sorted(by: -causes[it], it) { print("{causes[c]} {c}") }
+}
+```
+
+## A JSON document, or keys you can't name
+
+<!-- examples/package_json.sgm -->
+```rust
+// A whole JSON document: one object or an array, indented or not. `{str: str}` holds keys you can't name.
+struct Package { name: str, dependencies: {str: str} = {}, dev_dependencies: {str: str} = {} }
+
+fn main(path: str) reads path {
+    for p in json(path, Package) {                // one record here; an array gives one for each element
+        print("{p.name}: {p.dependencies.len()} dependencies")
+        for name in p.dependencies.keys().sorted() {
+            let v = p.dependencies[name]
+            if !v.starts_with("^") and !v.starts_with("~") { print("pinned {name} {v}") }
+        }
+    }
+    let r = from_json(r#"{"name": "inline", "dependencies": {"left-pad": "1.3.0"}}"#, Package)   // from text
+    print(r.name, r.dependencies["left-pad"])
+}
+```
+
+## Dates and patterns by hand
+
+<!-- examples/log_dates.sgm -->
+```rust
+// No dates and no regular expressions: turn a time into a number you can sort and subtract.
+fn seconds(t: str) -> int {                       // 01/Dec/2026:10:05:00, right for any two days of one month
+    let hms = [int(x) for x in t[12..20].split(":")]
+    return int(t[0..2]) * 86400 + hms[0] * 3600 + hms[1] * 60 + hms[2]
+}
+fn day(t: str) -> str {                           // 2026-12-01 sorts as text
+    let m = "JanFebMarAprMayJunJulAugSepOctNovDec".find(t[3..6]) / 3 + 1
+    return "{t[7..11]}-{str(100 + m).last(2)}-{t[0..2]}"
+}
+fn digits_to_n(s: str) -> str {                   // /api/items/17 -> /api/items/N
+    var out = ""
+    var last = false
+    for i in 0..s.len() {
+        let digit = s.byte(i) >= 48 and s.byte(i) <= 57
+        if digit and !last { out += "N" }
+        if !digit { out += s[i..i + 1] }
+        last = digit
+    }
+    return out
+}
+
+struct Seen { n: int, first: int = int_max, last: int = 0 }
+
+fn main(log: str) reads log {
+    var by: {str: Seen} = {}
+    var kinds: {str: int} = {}
+    flow r in scan(log, "{ip} - - [{time}] \"{} {path} {}\" {}") {
+        by["{day(r.time)} {r.ip}"].n += 1
+        by["{day(r.time)} {r.ip}"].first min= seconds(r.time)
+        by["{day(r.time)} {r.ip}"].last max= seconds(r.time)
+        kinds[digits_to_n(r.path)] += 1
+    }
+    for k in by.keys().sorted() { print("{k}: {by[k].n} requests in {by[k].last - by[k].first} s") }
+    for k in kinds.keys().sorted(by: -kinds[it], it) { print("{kinds[k]:>4}  {k}") }
 }
 ```
 
@@ -221,6 +285,7 @@ has no line numbers. When a step needs an earlier one, use `for`. Every loop abo
 - `&& || !` or `and or not`. Strings compare by bytes with `<` and `==`.
 - Strings use double quotes. `"{expr}"` inserts a value, `"{x:.2}"` gives two decimals, `"{n:>6}"` and
   `"{s:<20}"` pad, `"\{"` is a plain brace.
+  `r"C:\new"` and `r#"{"a": 1}"#` are raw: no escapes, no `{expr}`, any number of lines.
 - `if`, `else if`, `else`, also as a value: `let t = if a > b { "x" } else { "y" }`. `for`, `while`,
   `loop`, `break`, `continue`. Ranges `0..n` and `1..=n`. Comprehensions `[f(x) for x in xs if c]`.
 - str: `len contains starts_with ends_with find split lines words trim lower upper replace repeat byte
@@ -230,14 +295,16 @@ has no line numbers. When a step needs an earlier one, use `for`. Every loop abo
 - array: `len push pop first(n) last(n) contains index_of join sum max min sort sorted reverse clear
   remove(i)`, pieces `xs[1..]`. Sort by keys with `it`: `xs.sort(by: -it.n, it.name)`. `x in xs` works.
 - map: `len has get(key, default) keys values remove clear`, `for k, v in m`, `m[k] += 1`. Reading a
-  missing `m[k]` stops the program. Maps keep insertion order.
+  missing `m[k]` stops the program, `m[k].n` too: ask `m.has(k)` first. Maps keep insertion order.
 - Files: `lines(path)`, `json(path, Struct)`, `csv(path, Struct)`, `scan(path, "pattern")`, `read(path)`,
   `files(pattern)`, `write(path, text)`, `append(path, text)`. Loop over the first four;
   `[r.x for r in json(path, R)]` makes an array. A path may hold `*` and `**`, and `-` is standard input.
-- `json` takes one object per line. A field may be a struct or an array, not a map. For JSON spread over
-  lines, or with keys you can't name, go through `lines(path)` and cut at the quotes: `line.split("\"")`.
-- `csv`: an empty cell needs a default, as in `age: float = -1.0`. A column name's spaces and signs become
-  `_` in the field: `order id` is `order_id`.
+- `json` reads objects one after another, or an array of them, indented or not. A field may be a struct, an
+  array or a map, and a key that may be absent needs a default. `from_json(text, T)` reads a string.
+- A field has the key's or column's exact name, capitals too, with `_` for spaces and signs:
+  `dev-dependencies` is `dev_dependencies`, `userId` is `userId`, `order id` is `order_id`.
+- `csv`: an empty cell needs a default, as in `age: float = -1.0`. The separator may be `,`, `;` or a tab.
+- `json(path, R, skip: true)` and `csv(path, R, skip: true)` pass over records that don't fit.
 - `main` names what it touches: `reads log`, `reads dir`, `reads "a.txt", "b.txt"`, `writes out`. Only
   `main` does. Its parameters are `int`, `float`, `bool` or `str`.
 - Functions: `print eprint len abs min max sqrt floor ceil round exp ln log2 log10 sin cos tan atan2 pow
