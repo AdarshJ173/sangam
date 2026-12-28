@@ -40,6 +40,8 @@ pub struct FlowDesc {
     pub span: Span,
     /// Hash of everything that decides what the body computes, captured values aside.
     pub code: u64,
+    /// The body opens files that no key covers.
+    pub opens: bool,
     /// Float sums keep one partial per lane so that scalar and vector code agree.
     pub lanes: bool,
 }
@@ -1337,6 +1339,7 @@ impl<'h> Lower<'h> {
         self.u.flows.push(FlowDesc {
             func: 0, vfunc: None, accs: f.accs.iter().map(|(v, m)| (vars[*v as usize].ty, m.clone())).collect(), caps: cap_tys, src: srcd, span: sp,
             code: crate::cache::code_hash(self.h, f, vars, sp, self.src), lanes: false,
+            opens: f.opens || f.calls.iter().any(|g| self.h.reads[*g as usize]),
         });
 
         // The body, as a function of (env, lo, hi, acc) or (env, scanner, -, acc).

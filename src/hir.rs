@@ -155,7 +155,7 @@ pub enum Bi {
     ArrFirst, ArrLast, ArrContains, ArrIndexOf, ArrJoin, ArrSum, ArrMax, ArrMin,
     MapGetOr, MapHas, MapKeys, MapValues,
     StrContains, StrStarts, StrEnds, StrFind, StrSplit, StrTrim, StrLower, StrUpper, StrReplace, StrByte, StrLines, StrWords, StrRepeat, StrFirst, StrLast,
-    ToJson, Read, Print, Eprint, Write, Append, Fail,
+    ToJson, Read, Files, Print, Eprint, Write, Append, Fail,
 }
 
 #[derive(Clone, Debug)]
@@ -270,6 +270,9 @@ pub struct Flow {
     pub accs: Vec<(VarId, Merge)>,
     /// Outside variables the body reads.
     pub caps: Vec<VarId>,
+    /// The body opens files itself, or calls these functions, which might.
+    pub opens: bool,
+    pub calls: Vec<FnId>,
 }
 
 #[derive(Clone, Debug)]
@@ -321,4 +324,6 @@ pub struct Hir {
     pub main: Option<FnId>,
     /// Where the structs and constants are.
     pub decls: Vec<Span>,
+    /// Which functions read files, directly or through others.
+    pub reads: Vec<bool>,
 }

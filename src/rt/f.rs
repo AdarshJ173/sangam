@@ -624,6 +624,15 @@ pub unsafe extern "C" fn rt_builtin(c: C, b: i64, ty: Ty, a: *const i64, o: *mut
                 Err(e) => c.trap(e),
             }
         }
+        Bi::Files => {
+            let p = String::from_utf8_lossy(str1()).to_string();
+            if let Err(e) = c.shared.access.lock().unwrap().check(&p, false) {
+                return c.trap(e);
+            }
+            let v = super::flow::expand(&p).unwrap_or_default();
+            let v: Vec<&[u8]> = v.iter().filter(|p| std::path::Path::new(p).exists()).map(|p| std::slice::from_raw_parts(c.arena.copy(p.as_bytes()), p.len())).collect();
+            *o = strs(c, &v);
+        }
         Bi::Write | Bi::Append => {
             use std::io::Write;
             let p = String::from_utf8_lossy(str1()).to_string();

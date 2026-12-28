@@ -1,0 +1,13 @@
+//! E010 6
+//! E012 7
+//! E011 8
+fn pair(x: int) -> int { return x }
+fn main() {
+    let (a, b) = pair(1)
+    var seen: {str} = {}
+    let m = match 3 {
+        1 => "a",
+        _ => "b",
+    }
+    seen["a"] = true
+}

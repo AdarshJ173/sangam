@@ -1,6 +1,0 @@
-// Expected: an error that says there are no tuples and to use two names or a struct.
-// Got: error[E010]: expected a name for a variable, found `(`
-fn main() {
-    let (a, b) = (1, 2)
-    print(a + b)
-}

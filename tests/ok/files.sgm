@@ -1,0 +1,33 @@
+// Needs the directory tree which `tests/suite.rs` makes at /tmp/sangam-tree.
+fn matches(f: str, s: str) -> int {
+    var n = 0
+    for l in lines(f) {
+        if l.contains(s) { n += 1 }
+    }
+    return n
+}
+test "file names" {
+    let all = files("/tmp/sangam-tree/**/*.txt")
+    assert all.len() == 3
+    assert all == all.sorted()
+    assert files("/tmp/sangam-tree/*.nothing").len() == 0
+    assert files("/tmp/sangam-tree/nothing.txt").len() == 0
+}
+test "a flow over files opens them" {
+    var hits: [str] = []
+    flow f in files("/tmp/sangam-tree/**/*.txt") {
+        for i, l in lines(f) {
+            if l != "" { hits.push("{f}:{i + 1}") }
+        }
+    }
+    var one = 0
+    for f in files("/tmp/sangam-tree/**/*.txt") { one += matches(f, "") }
+    var par = 0
+    flow f in files("/tmp/sangam-tree/**/*.txt") { par += matches(f, "") }
+    assert one == par
+    assert hits.len() == one
+    assert hits == hits.sorted()
+    var size = 0
+    flow f in files("/tmp/sangam-tree/**/*.txt") { size += read(f).len() }
+    assert size > 0
+}

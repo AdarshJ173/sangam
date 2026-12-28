@@ -1,6 +1,0 @@
-// Expected: match, or an error that says to use `if` ... `else if`.
-// Got: error[E010]: expected the end of the statement, found `3`
-fn main() {
-    let m = match 3 { 1 => "a", _ => "b" }
-    print(m)
-}

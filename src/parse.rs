@@ -252,6 +252,14 @@ impl<'a> Parser<'a> {
         }
         if self.eat("{") {
             let k = self.ty()?;
+            if self.at("}") {
+                self.bump();
+                let sp = s.to(self.prev());
+                let new = format!("{{{}: bool}}", &self.src[k.span.lo as usize..k.span.hi as usize]);
+                self.errs.push(Diag::new("E012", sp, "there is no set type; a map to `bool` does the same job").fix("use a map", sp, new).note(None, "add with `seen[x] = true`, ask with `seen.has(x)`"));
+                let b = TyX { k: TyKind::Named("bool".into()), span: sp };
+                return Ok(TyX { k: TyKind::Map(Box::new(k), Box::new(b)), span: sp });
+            }
             self.expect(":", "between a map's key and value types")?;
             let v = self.ty()?;
             self.expect("}", "after a map's value type")?;
@@ -347,6 +355,9 @@ impl<'a> Parser<'a> {
                 self.errs.push(Diag::new("E011", s.to(m), "write `var` for a variable that changes").fix("use `var`", s.to(m), "var"));
                 self.bump();
                 mutable = true;
+            }
+            if self.at("(") || self.at("[") || self.at("{") {
+                return Err(Diag::new("E010", self.span(), "a `let` names one variable; values can't be taken apart here").note(None, "there are no tuples: write one `let` for each value, or return a struct and use its fields"));
             }
             let name = self.name("a variable")?;
             let ty = if self.eat(":") { Some(self.ty()?) } else { None };
@@ -711,6 +722,21 @@ impl<'a> Parser<'a> {
             }
             Tok::P("|") => Err(Diag::new("E011", s, "there are no closures; use a comprehension `[f(x) for x in xs]`, or `xs.sort(by: it.field)`")),
             Tok::Ident(i) => {
+                if (i == "match" || i == "switch") && matches!(self.t[self.p + 1].tok, Tok::Ident(_) | Tok::Int(_) | Tok::Str(_)) {
+                    // Skip all of it, so that one mistake is one error.
+                    while !self.at("{") && !matches!(self.cur(), Tok::Newline | Tok::Eof) {
+                        self.bump();
+                    }
+                    let mut deep = 0;
+                    while !matches!(self.cur(), Tok::Eof) {
+                        deep += self.at("{") as i32 - self.at("}") as i32;
+                        self.bump();
+                        if deep <= 0 {
+                            break;
+                        }
+                    }
+                    return Err(Diag::new("E011", s, format!("there is no `{}`", i)).note(None, "write `if x == 1 { a } else if x == 2 { b } else { c }`, which can also be used as a value"));
+                }
                 match i.as_str() {
                     "true" | "false" => {
                         self.bump();

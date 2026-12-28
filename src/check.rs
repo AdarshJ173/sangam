@@ -19,6 +19,9 @@ struct FlowCtx {
     reads: Vec<(VarId, Span)>,
     /// The loop's own index over a range, for `out[i] = e`.
     index: Option<VarId>,
+    /// See `Flow`.
+    opens: bool,
+    calls: Vec<FnId>,
 }
 
 pub struct Checker<'a> {
@@ -219,9 +222,10 @@ impl<'a> Checker<'a> {
             let body = self.block(&t.body);
             h.fns.push(HFn { name: format!("test {}", t.name), vars: std::mem::take(&mut self.vars), params: vec![], ret: VOID, body, reads: vec![], writes: vec![], span: t.span, whole: t.span, test: Some(t.name.clone()), defaults: vec![] });
         }
-        self.check_effects(&p);
+        let reads = self.check_effects(&p);
         h.types = std::mem::take(&mut self.types);
         h.decls = p.decls.clone();
+        h.reads = reads;
         h
     }
     fn contains(&self, s: u32, target: u32, d: usize) -> bool {
@@ -237,8 +241,8 @@ impl<'a> Checker<'a> {
         self.loops = 0;
     }
 
-    /// Files and printing: `main` must declare what it touches, and a `flow` can't do either.
-    fn check_effects(&mut self, p: &Program) {
+    /// Files and printing: `main` must declare what it touches, and a `flow` can only read.
+    fn check_effects(&mut self, p: &Program) -> Vec<bool> {
         let n = p.fns.len() + p.tests.len();
         let mut has = vec![[None::<Span>; 3]; n];
         let ix = |c: char| match c { 'r' => 0, 'w' => 1, _ => 2 };
@@ -259,16 +263,17 @@ impl<'a> Checker<'a> {
                 break;
             }
         }
+        let reads = has.iter().map(|h| h[0].is_some()).collect();
         let mut out = vec![];
         for (_, c, s, _, inflow) in &self.effects {
-            if *inflow {
-                out.push(Diag::new("E033", *s, format!("a `flow` can't {}: its iterations run in parallel and may be skipped when their result is already known", match c { 'p' => "print", 'r' => "open other files", _ => "write files" }))
+            if *inflow && *c != 'r' {
+                out.push(Diag::new("E033", *s, format!("a `flow` can't {}: its iterations run in parallel and may be skipped when their result is already known", if *c == 'p' { "print" } else { "write files" }))
                     .note(None, "collect with `push` or `+=` inside the loop, and do this after it"));
             }
         }
         for (_, g, s, inflow) in &self.calls {
-            if *inflow && has[*g as usize].iter().any(|x| x.is_some()) {
-                out.push(Diag::new("E033", *s, format!("`{}` prints or uses files, so it can't be called in a `flow`", self.sigs[*g as usize].name)));
+            if *inflow && has[*g as usize][1..].iter().any(|x| x.is_some()) {
+                out.push(Diag::new("E033", *s, format!("`{}` prints or writes files, so it can't be called in a `flow`", self.sigs[*g as usize].name)));
             }
         }
         if let Some((i, m)) = p.fns.iter().enumerate().find(|(_, f)| f.name.s == "main") {
@@ -295,6 +300,7 @@ impl<'a> Checker<'a> {
             }
         }
         self.errs.extend(out);
+        reads
     }
 
     fn ty(&mut self, t: &TyX) -> R<Ty> {
@@ -772,7 +778,7 @@ impl<'a> Checker<'a> {
             return Err(Diag::new("E032", it.span, "`flow` goes over ranges, arrays and files, not maps").fix("use `for`", Span { lo: sp.lo, hi: sp.lo + 4 }, "for"));
         }
         if flow {
-            self.flows.push(FlowCtx { accs: vec![], reads: vec![], index: None });
+            self.flows.push(FlowCtx { accs: vec![], reads: vec![], index: None, opens: false, calls: vec![] });
         }
         let old_loops = self.loops;
         self.loops = if flow { 0 } else { old_loops + 1 };
@@ -809,7 +815,7 @@ impl<'a> Checker<'a> {
                 let i = if two { Some(self.declare(&names[0], INT, false)) } else { None };
                 if flow && two {
                     let sp = names[0].span;
-                    self.errs.push(Diag::new("E032", sp, "a `flow` over a file has no index, because chunks don't know how many records came before them").fix("remove the index", Span { lo: sp.lo, hi: names[1].span.lo }, ""));
+                    self.errs.push(Diag::new("E032", sp, "a `flow` over a file has no index, because chunks don't know how many records came before them").note(None, "to number the records, use `for` in place of `flow`; without the index this can stay a `flow`"));
                 }
                 let v = self.declare(&names[two as usize], s.rec, false);
                 It::Src(i, v, s)
@@ -846,7 +852,7 @@ impl<'a> Checker<'a> {
         caps.dedup();
         // Loop variables of this flow have depth len+1, so only true outside variables remain.
         let accs = f.accs.into_iter().map(|a| (a.0, a.1)).collect();
-        Ok(SK::Flow(Box::new(Flow { it: hit, body: b, accs, caps })))
+        Ok(SK::Flow(Box::new(Flow { it: hit, body: b, accs, caps, opens: f.opens, calls: f.calls })))
     }
 
     fn source(&mut self, e: &Expr) -> R<Option<Source>> {
@@ -871,6 +877,7 @@ impl<'a> Checker<'a> {
         let path = Box::new(self.expr_as(&a[0].e, STR)?);
         let inflow = !self.flows.is_empty();
         self.effects.push((self.cur, 'r', e.span, Some(self.text(a[0].e.span).to_string()), inflow));
+        self.flows.iter_mut().for_each(|f| f.opens = true);
         match k {
             "lines" => Ok(Some(Source { kind: SrcKind::Lines, path, rec: STR })),
             "scan" => {
@@ -1438,6 +1445,7 @@ impl<'a> Checker<'a> {
     fn call(&mut self, id: u32, a: &[Arg], sp: Span, fs: Span) -> R<HExpr> {
         let inflow = !self.flows.is_empty();
         self.calls.push((self.cur, id, sp, inflow));
+        self.flows.iter_mut().for_each(|f| f.calls.push(id));
         let sig = &self.sigs[id as usize];
         let (name, ps, ret, ssp) = (sig.name.clone(), sig.params.clone(), sig.ret, sig.span);
         if name == "main" {
@@ -1613,7 +1621,15 @@ impl<'a> Checker<'a> {
             "read" => {
                 let v = self.args(n, a, &[STR], sp)?;
                 self.effects.push((self.cur, 'r', sp, Some(self.text(a[0].e.span).to_string()), inflow));
+                self.flows.iter_mut().for_each(|f| f.opens = true);
                 mk(Bi::Read, v, STR)
+            }
+            "files" => {
+                let v = self.args(n, a, &[STR], sp)?;
+                self.effects.push((self.cur, 'r', sp, Some(self.text(a[0].e.span).to_string()), inflow));
+                self.flows.iter_mut().for_each(|f| f.opens = true);
+                let t = self.types.intern(T::Array(STR));
+                mk(Bi::Files, v, t)
             }
             "write" | "append" => {
                 let v = self.args(n, a, &[STR, STR], sp)?;
@@ -1765,7 +1781,7 @@ impl<'a> Checker<'a> {
 
 const METHODS: &[&str] = &["len", "contains", "starts_with", "ends_with", "find", "split", "lines", "words", "trim", "lower", "upper", "replace", "repeat", "byte", "int_or", "float_or", "int", "float", "first", "last", "sum", "max", "min", "keys", "values", "pop", "sorted"];
 const ARR_METHODS: &[&str] = &["len", "push", "pop", "first", "last", "contains", "index_of", "join", "sum", "max", "min", "sort", "sorted", "reverse", "clear", "remove"];
-const BUILTINS: &[&str] = &["print", "eprint", "len", "int", "float", "str", "abs", "min", "max", "sqrt", "floor", "ceil", "round", "exp", "ln", "log10", "log2", "sin", "cos", "tan", "atan2", "pow", "hash", "to_json", "read", "write", "append", "fail"];
+const BUILTINS: &[&str] = &["print", "eprint", "len", "int", "float", "str", "abs", "min", "max", "sqrt", "floor", "ceil", "round", "exp", "ln", "log10", "log2", "sin", "cos", "tan", "atan2", "pow", "hash", "to_json", "read", "files", "write", "append", "fail"];
 
 fn join(a: &Merge, b: &Merge) -> Option<Merge> {
     use Merge::*;
