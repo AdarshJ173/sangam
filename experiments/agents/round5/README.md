@@ -49,3 +49,64 @@ be said. Measured as before: right answers line for line, time, turns, tokens, p
 DuckDB and Python. A person at a keyboard may fare differently.
 
 ---
+# Results: level with DuckDB, ahead of Python
+
+**Verdict on all files: passed, by a margin that means little.** Sangam's median and mean are the lowest, but its lead in the mean
+(82 s against 85) exists only because one DuckDB agent lost about 120 s to a stray `cat` that waited for input. Without those 120 s DuckDB's mean is
+77 s, and Sangam would have failed. We count the run as it is, as the plan says, and don't claim a win over DuckDB from it.
+
+**Verdict on the two structured files (J and K): failed.** DuckDB's median is 52 s and Sangam's is 69 s.
+
+| all 45 runs | Sangam | DuckDB | Python |
+|---|---:|---:|---:|
+| right answers | 75 of 75 | 74 of 75 | 75 of 75 |
+| median time of a run | 70 s | 83 s | 109 s |
+| mean time of a run | 82 s | 85 s | 101 s |
+| mean without the 120 s of the stray `cat` | 82 s | 77 s | 101 s |
+
+| median (mean) by file, 5 runs each | Sangam | DuckDB | Python |
+|---|---:|---:|---:|
+| J, vulnerabilities, 1.7 GB of JSON | **70 s** (73) | 83 s (102; 78 without the `cat`) | 132 s (121) |
+| K, Uber pickups, 740 MB of CSV | 61 s (63) | **41 s** (43) | 83 s (81) |
+| L, Chromium's log, 1.9 GB of text | 127 s (110) | 107 s (111) | 109 s (**101**) |
+
+| median per run | Sangam | DuckDB | Python |
+|---|---:|---:|---:|
+| seconds in programs | 7 | 13 | 49 |
+| everything else: reading, thinking, writing | 61 | 54 | 51 |
+| turns | 11 | 9 | 8 |
+| tokens | 177k | 170k | 160k |
+| failed program runs, all together | 22 of 159 | 18 of 115 | 0 of 98 |
+
+**How sure is this?** Shuffling the labels within each file (20,000 times): the difference between Sangam and DuckDB over all files
+could easily be chance (p = 0.14 for medians, 0.87 for means). DuckDB's lead on the CSV is real (p = 0.05 and 0.01), and so is Sangam's lead over Python on
+the two structured files (0.01 and 0.01). Over all three files it is borderline (0.04 and 0.05), and on the log Python is no slower.
+
+**What this says about round 4.** Its 66 s against 130 s didn't hold up. DuckDB's agents had no guide then, and all of their 12 failed runs
+were attempts to load a log. With a guide, and on other files, DuckDB is about as quick.
+
+**What decides the time now.** The agents, not the programs. Sangam's programs need half of DuckDB's time and a seventh of Python's, and the
+agents give it back in turns: more failed runs, more looking around, longer programs. Faster programs won't change much here;
+fewer surprises in the language will.
+
+**What cost the Sangam agents time**
+- `(a) // (b)` was silently read as a comment. It hit 5 of 15 runs: four printed wrong numbers first, one got a confusing error. All five
+  noticed, so all answers came out right. That is luck as much as merit. (Issue 1; whole division has one meaning in newer versions.)
+- `sangam look` took 45 to 53 s on the log in three of the five runs. Without it, all five would have taken 70 to 90 s.
+- The column `Date/Time` could not be read by its name in any of the five runs on K, and the zone table, with its bare carriage returns, not at all.
+  Agents fell back to `scan`, `lines` and `split`.
+- `time()` doesn't know git's own date format (all five runs on L), and `{h: h, a: a}` with text only became a map (two runs).
+- Each is a small program in `tests/found/`, or was until it was fixed.
+
+**The one wrong answer.** J-duckdb-3 listed two vulnerabilities too many in question 5.
+
+**Slips, all kept in**
+- In seven runs a command printed the next question although the program for the current one had just failed: J-duckdb-3 and -4, K-duckdb-2 and -3,
+  L-duckdb-2 and -4, L-sangam-5. All say so themselves, and the answers don't use it.
+- J-duckdb-2 is the run with the stray `cat`, 218 s in all.
+- Agents of all three used `cut`, `sed` or `grep` to shorten what a program had printed or to edit a program. L-sangam-4 once used `sort` and `uniq` to
+  see which lines its program had skipped. No answer was computed with another tool.
+- The last Python run (K-python-5) had the machine to itself, since 45 is odd.
+- `program_seconds_alone` is empty, as in round 4.
+
+In the transcripts, people's names and addresses from the data are masked by `mask.py`.
