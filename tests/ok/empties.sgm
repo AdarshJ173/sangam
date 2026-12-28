@@ -1,0 +1,25 @@
+# Variables that start empty: what they are passed to says what they hold, and one that stays empty is fine.
+struct S { a: int, who: {str: bool} }
+fn flush(mut by: {str: S}, rs: [str]) { for r in rs { by[r].a += 1; by[r].who.add("x") } }
+fn total(xs: [float]) -> float { return sum(xs) }
+test "said by a function" {
+    by = {}
+    none = []
+    flush(mut by, ["p", "q", "p"])
+    assert by["p"].a == 2 and by.len() == 2 and total(none) == 0.0
+}
+test "never filled" {
+    var a = {}
+    b = []
+    unused = {}
+    assert a.len() == 0 and not b and str(b) == "[]" and "x" not in a
+    for x in b { assert false }
+}
+test "a record whose names are partly variables" {
+    var a = "x"
+    var rows = [{a: "", n: 0}]
+    rows.clear()
+    rows.append({a: a, n: 3})
+    rows.append({a: "y", n: 4})
+    assert rows[0].a == "x" and rows[1].n == 4
+}

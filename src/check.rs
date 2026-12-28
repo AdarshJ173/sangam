@@ -241,6 +241,8 @@ fn field_name(e: &Expr) -> Option<Name> {
 pub fn check(src: &str, p: Program) -> (Hir, Vec<Diag>) {
     let mut shapes: Vec<(u32, String, Shape)> = vec![];
     let mut scans: Vec<Struct> = vec![];
+    // What is said about a variable that nothing goes into, unless the program is fine with any type for it.
+    let mut empty: Option<(Hir, Vec<Diag>)> = None;
     loop {
         let mut q = p.clone();
         q.structs.extend(scans.iter().cloned());
@@ -263,6 +265,16 @@ pub fn check(src: &str, p: Program) -> (Hir, Vec<Diag>) {
             for (at, name, s) in c.shapes.iter().filter(|s| sure && !s.2.known()) {
                 let (what, how) = if matches!(s, Shape::List(_)) { ("array", format!("var {}: [int] = []", name)) } else { ("map", format!("var {}: {{str: int}} = {{}}", name)) };
                 errs.push(Diag::new("E022", Span { lo: *at, hi: *at + 2 }, format!("the type of this empty {} isn't known", what)).note(None, format!("nothing below puts something into it that shows the type; write it: `{}`", how)));
+            }
+            if let Some(e) = empty {
+                return if errs.is_empty() { (h, errs) } else { e };
+            }
+            if sure && !errs.is_empty() {
+                shapes = c.shapes;
+                scans = c.scans;
+                shapes.iter_mut().for_each(|s| s.2.settle());
+                empty = Some((h, errs));
+                continue;
             }
             return (h, errs);
         }
@@ -802,6 +814,15 @@ impl<'a> Checker<'a> {
         mk(HK::Block(vec![HS { k: SK::Let(out, mk(HK::Array(vec![]), ks)), span: sp }, HS { k: SK::For(It::Arr(None, x, all), vec![push]), span: sp }], Box::new(mk(HK::Var(out), ks))), ks)
     }
 
+    /// A variable whose type isn't known stands where a `t` is wanted.
+    fn told(&mut self, v: VarId, t: Ty) {
+        if !matches!(self.types.get(t), T::Map(..) | T::Array(_)) {
+            return;
+        }
+        if let (Some(i), Some(s)) = (self.loose.get(&v).copied(), self.shape(t)) {
+            self.new |= self.shapes[i].2.learn(&[], s, None);
+        }
+    }
     /// Something goes into `l`: if its variable has no written type, what does that say about it?
     fn learn(&mut self, l: &Expr, with: &Expr, start: Option<&'static str>, push: bool) {
         let mut path = vec![];
@@ -2355,6 +2376,10 @@ impl<'a> Checker<'a> {
                     self.read_var(v, sp);
                     let t = self.vars[v as usize].ty;
                     if t == ERR {
+                        // `total(xs)` says what `xs` holds, if nothing else does.
+                        if let Some(t) = want {
+                            self.told(v, t);
+                        }
                         return Err(Diag::new("", sp, ""));
                     }
                     return mk(HK::Var(v), t);
@@ -2564,9 +2589,10 @@ impl<'a> Checker<'a> {
                 let f = v.iter().map(|(k, x)| (field_name(k).unwrap(), x.clone())).collect();
                 self.expr(&Expr { k: ExprKind::Struct(s, f), span: sp }, want)
             }
-            // `{name: k, n: 3}` with names that aren't variables is a record, and so is `{name: name, n: n}`:
+            // `{name: k, n: 3}` with a name that isn't a variable is a record, and so is `{name: name, n: n}`:
             // a map from each value to itself would have no use.
-            ExprKind::Map(v) if want.is_none() && !v.is_empty() && v.iter().all(|x| matches!(&x.0.k, ExprKind::Name(n) if same_expr(&x.0, &x.1) || self.lookup(n).is_none() && !self.consts.contains_key(n))) => {
+            ExprKind::Map(v) if want.is_none_or(|t| t == ERR) && !v.is_empty() && v.iter().all(|x| matches!(x.0.k, ExprKind::Name(_)))
+                && (v.iter().any(|x| matches!(&x.0.k, ExprKind::Name(n) if self.lookup(n).is_none() && !self.consts.contains_key(n))) || v.iter().all(|x| same_expr(&x.0, &x.1))) => {
                 let v: Vec<_> = v.iter().map(|x| (x.0.clone(), &x.1)).collect();
                 self.record(&v, sp)
             }
@@ -2886,6 +2912,11 @@ impl<'a> Checker<'a> {
                     let Some(_) = x.mutable else {
                         return Err(Diag::new("E026", x.e.span, format!("`{}` changes this argument, so the call says `mut`", name)).fix("add `mut`", Span { lo: x.e.span.lo, hi: x.e.span.lo }, "mut "));
                     };
+                    if let ExprKind::Name(n) = &x.e.k {
+                        if let Some(v) = self.lookup(n).filter(|v| self.vars[*v as usize].ty == ERR) {
+                            self.told(v, *pt);
+                        }
+                    }
                     let p = self.mut_place(&x.e)?;
                     self.changed.entry(p.root).or_default().push(x.e.span);
                     if p.ty != *pt {

@@ -32,6 +32,19 @@ impl Shape {
             Shape::Rec(f) => f.iter().all(|f| f.1.known()),
         }
     }
+    /// Nothing goes in, so it can be a map from text to int, or a list of ints.
+    pub fn settle(&mut self) {
+        match self {
+            Shape::Unknown => *self = Shape::Is(TyKind::Named("int".into())),
+            Shape::Is(_) => {}
+            Shape::Map(k, v) => {
+                k.get_or_insert(TyKind::Named("str".into()));
+                v.settle();
+            }
+            Shape::List(e) => e.settle(),
+            Shape::Rec(f) => f.iter_mut().for_each(|f| f.1.settle()),
+        }
+    }
     /// Learns that `leaf` goes where `steps` lead. False when that says nothing new.
     pub fn learn(&mut self, steps: &[Step], leaf: Shape, start: Option<&'static str>) -> bool {
         let Some(s) = steps.first() else {
