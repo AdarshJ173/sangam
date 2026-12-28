@@ -44,7 +44,7 @@ read twice.
 
 Safe because the name covers everything the values depend on, each file has a checksum and appears in one step,
 and a piece with any error is read plainly so that the error is reported as always. `tests/share.rs` compares
-twelve questions with their answers alone: in order, all at once, after the file grew or changed, and with every
+eighteen questions with their answers alone: in order, all at once, after the file grew or changed, and with every
 kept file damaged. Records with lists or maps in them don't share, and neither does `lines`.
 
 Measured 2026-12-28 on 4 cores, on a **generated** JSON log of 200 MB in the page cache, each program asking
@@ -58,3 +58,17 @@ something different (wall time until the last one ends, best of 3, kept files de
 
 One more question on fields that are already kept: about 10 ms instead of 40. So a few programs at once gain
 nothing, and the gain grows with their number. The kept fields took 46 MB for four questions. They are deleted, oldest first, above 2 GB.
+(This table is from before the next section's changes.)
+
+### Fields nobody has asked for yet
+
+A field is kept without regard to its default: records that lack it are marked, and each program fills in its own
+default, or reports the error if it has none. The second question also keeps fields that nobody has named, chosen
+from records all over the file: the smallest ones, up to about a third of the file's size. A field already kept
+isn't read again. Numbers like `37.75` are kept as whole numbers with a scale when that gives back the same bits.
+
+CSV and logs are read so fast (98 MB in about 8 ms) that keeping their fields only pays for files above 256 MB;
+below that nothing is kept. We first kept them always, and 35 questions on that CSV took 2.1 s instead of 0.5.
+
+`experiments/followups` asks 35 different questions, one after another, about two real files and compares every
+answer with DuckDB's.
