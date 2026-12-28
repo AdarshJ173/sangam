@@ -123,6 +123,7 @@ impl Share {
         let T::Struct(sid) = t.get(rec) else { return None };
         let sd = &t.structs[sid as usize];
         let (mut own, mut wants) = (vec![], vec![]);
+        // Another build may read the same bytes in another way.
         let base = Hash(0, 9).word(cache::build_id());
         let (alone, set) = match plan {
             Plan::Json(s, skip) => {
@@ -136,7 +137,8 @@ impl Share {
                 let all = cols.iter().map(|c| format!("{}:{}:{}", c.0, c.1, c.3)).collect::<Vec<_>>().join(",");
                 (*skip, if *skip { base.bytes(b"csv").bytes(all.as_bytes()).0 } else { base.bytes(b"csv").0 })
             }
-            Plan::Scan(p) => (true, base.bytes(b"scan").bytes(p.source.as_bytes()).0),
+            // Lines whose fields don't have the right type are left out, so the types say which lines are kept.
+            Plan::Scan(p) => (true, sd.fields.iter().fold(base.bytes(b"scan").bytes(p.source.as_bytes()), |h, f| h.word(f.ty as u64)).0),
             _ => return None,
         };
         let mut slot = 0;
