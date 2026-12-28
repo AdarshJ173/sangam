@@ -124,12 +124,8 @@ Seconds until the last answer, and in brackets the processor seconds of all proc
 | Polars | 0.23 (0.3) | 0.45 (1.6) | 1.79 (7.1) | 7.59 (30.1) |
 | DuckDB | 0.20 (0.5) | 0.56 (2.1) | 1.97 (7.9) | 8.40 (33.4) |
 | Python | 2.13 (2.1) | 3.42 (12.4) | 13.39 (53.4) | 49.48 (197.6) |
-| Blood | 1.86 (3.0) | 3.62 (13.9) | 17.20 (68.4) |  |
 | Blood, dev build | 1.09 (1.8) | 1.93 (7.3) | 9.03 (35.6) |  |
-
-## Many agents at once
-
-Compiler at commit `484e065`, on the real data. `swarm.py` has the questions and programs.
+| Blood | 1.86 (3.0) | 3.62 (13.9) | 17.20 (68.4) |  |
 
 ### Each process counts a different word in the Linux kernel source, all 4 cores
 
