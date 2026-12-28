@@ -1,0 +1,6 @@
+// From round 6: files without a header line (OpenFlights' routes.dat) can't be read with `csv` by position. Three of three
+// agents with the short guide tried `header: false`, then split the lines themselves or wrote a copy with a header.
+// First: printf '2B,410,AER\n2B,411,"A, B"\n' > /tmp/sangam-nohead.csv. Expected: AER, then A, B.
+fn main() reads "/tmp/sangam-nohead.csv" {
+    for r in csv("/tmp/sangam-nohead.csv", {airline, id: int, source}, header: false) { print(r.source) }
+}
