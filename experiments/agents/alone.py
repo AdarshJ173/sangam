@@ -1,13 +1,15 @@
-"""alone.py N: runs the programs that gave each agent's answers again, one at a time on an idle machine.
+"""alone.py N [GLOB]: runs the programs that gave each agent's answers again, one at a time on an idle machine.
 
 Takes, for every answer file, the last logged call that printed it (or, where a program wrote the file
 itself, the last call that names it or whose source does), three times each, and keeps the middle time.
+Sangam runs without its store of earlier results, which would otherwise answer the second and third time.
 Writes run,seconds,calls,answers_found."""
 import glob, os, re, shlex, statistics, subprocess, sys, time
-REAL = {"sangam": "/tmp/agents-bin/sangam", "python3": "/usr/bin/python3", "duckdb": "/usr/local/bin/duckdb"}
+REAL = {"sangam": os.environ.get("SANGAM", "/tmp/agents-bin/sangam"), "python3": "/usr/bin/python3", "duckdb": "/usr/local/bin/duckdb"}
+os.environ["SANGAM_NO_CACHE"] = "1"
 rd = lambda p: open(p, encoding="utf-8", errors="replace").read() if os.path.exists(p) else ""
 print("run,seconds,calls,answers_found")
-for d in sorted(glob.glob(f"/tmp/agents/r{sys.argv[1]}-*")):
+for d in sorted(glob.glob(f"/tmp/agents/r{sys.argv[1]}-{sys.argv[2] if len(sys.argv) > 2 else ''}*")):
     log = sorted(glob.glob(f"/tmp/agents-log/{os.path.basename(d)}/*.call"))
     use, found, files = [], 0, sorted(glob.glob(d + "/out/*.txt") + glob.glob(d + "/out/*.csv"))
     files = [f for f in files if re.fullmatch(r"\d[ab]?\.(txt|csv)", os.path.basename(f))]
