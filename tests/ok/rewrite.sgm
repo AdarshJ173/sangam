@@ -1,0 +1,15 @@
+test "editing a file in place" {
+    let p = "/tmp/sangam-w1.txt"
+    write(p, "one\n".repeat(5000))
+    let old = read(p)
+    write(p, old.replace("one", "1"))
+    assert old.lines().len() == 5000 and old.starts_with("one")
+    assert read(p) == "1\n".repeat(5000)
+    append(p, "end\n")
+    assert read(p).ends_with("1\nend\n")
+    var n = 0
+    for l in lines(p) { n += 1 }
+    assert n == 5001
+    write(p, "x")
+    assert read(p) == "x" and old.ends_with("one\n")
+}

@@ -493,6 +493,30 @@ pub fn expand(path: &str) -> std::io::Result<Vec<String>> {
     }
     Ok(v)
 }
+/// `path` is about to hold something else, so the next read has to look again.
+pub fn forget(sh: &Shared, path: &str) {
+    let real = std::fs::canonicalize(path).ok();
+    sh.files.lock().unwrap().retain(|f| f.0 != path && (real.is_none() || std::fs::canonicalize(&f.0).ok() != real));
+}
+/// Replaces a file's contents. Text that was read from it earlier in this run still points into the
+/// old file, so that one is left whole and a new one takes its name.
+pub fn write(sh: &Shared, path: &str, b: &[u8]) -> std::io::Result<()> {
+    let read = !sh.files.lock().unwrap().is_empty() || sh.replaced.load(Ordering::Relaxed);
+    match std::fs::canonicalize(path) {
+        Ok(real) if read && real.is_file() => {
+            sh.replaced.store(true, Ordering::Relaxed);
+            let mut tmp = real.clone().into_os_string();
+            tmp.push(format!(".{}.tmp", std::process::id()));
+            let perm = std::fs::metadata(&real)?.permissions();
+            let done = std::fs::write(&tmp, b).and_then(|_| std::fs::set_permissions(&tmp, perm)).and_then(|_| std::fs::rename(&tmp, &real));
+            if done.is_err() {
+                let _ = std::fs::remove_file(&tmp);
+            }
+            done
+        }
+        _ => std::fs::write(path, b),
+    }
+}
 pub fn open(ctx: &mut Ctx, path: &str) -> Result<Vec<(String, FMap)>, String> {
     let sh = ctx.shared;
     sh.access.lock().unwrap().check(path, false)?;
@@ -564,6 +588,11 @@ fn part_hashes(ctx: &mut Ctx, files: &[(String, FMap)], parts: &[Part]) -> Vec<H
 }
 
 pub unsafe extern "C" fn rt_flow_src(ctx: *mut Ctx, id: usize, p: *const u8, len: usize, env: i64, acc: *mut i64) {
+    flow_src(ctx, id, p, len, env, acc, None)
+}
+/// `careful` is set on a second try at a CSV file whose quoted fields hold line breaks: the first cut
+/// it inside one. It holds the key that the first try would have stored its result under.
+unsafe fn flow_src(ctx: *mut Ctx, id: usize, p: *const u8, len: usize, env: i64, acc: *mut i64, careful: Option<Option<Hash>>) {
     let ctx = &mut *ctx;
     let path = String::from_utf8_lossy(std::slice::from_raw_parts(p, len)).to_string();
     let files = match open(ctx, &path) {
@@ -586,7 +615,7 @@ pub unsafe extern "C" fn rt_flow_src(ctx: *mut Ctx, id: usize, p: *const u8, len
             Err(e) => return ctx.trap(locate(ctx, m.ptr, &e)),
         };
         heads.push(cache::digest(&m.bytes()[..at - base]));
-        if let Plan::Json(_) = plan {
+        if let Plan::Json(..) = plan {
             let l = match super::json::layout(m.bytes(), Some(&|at| grid(at))) {
                 Ok(l) => l,
                 Err(b) => return ctx.trap(locate(ctx, b.at, &b.what)),
@@ -602,7 +631,11 @@ pub unsafe extern "C" fn rt_flow_src(ctx: *mut Ctx, id: usize, p: *const u8, len
         }
         while at < end {
             let grid = base + grid(at - base);
-            let e = if grid >= end { end } else { (find1((grid - 1) as *const u8, end as *const u8, b'\n') as usize + 1).min(end) };
+            let e = if grid >= end {
+                end
+            } else if careful.is_some() {
+                super::scan::row_end(at as _, grid as _, end as _) as usize
+            } else { (find1((grid - 1) as *const u8, end as *const u8, b'\n') as usize + 1).min(end) };
             parts.push(Part { file: fi, doc: false, lo: at, hi: e });
             at = e;
         }
@@ -656,10 +689,21 @@ pub unsafe extern "C" fn rt_flow_src(ctx: *mut Ctx, id: usize, p: *const u8, len
         s.header(&maps[p.file]).map_err(|e| locate(c, maps[p.file].ptr, &e))?;
         populate(p.lo as *const u8, p.hi - p.lo);
         s.doc = p.doc;
+        s.more = p.hi < maps[p.file].ptr as usize + maps[p.file].len;
         s.range(p.lo as *const u8, p.hi as *const u8);
         Ok((&mut **s as *mut Scanner as i64, 0))
     });
-    let Some(r) = r else { return };
+    let Some(r) = r else {
+        if ctx.msg.as_deref() == Some(super::scan::RECUT) {
+            ctx.msg = None;
+            ctx.trapped = 0;
+            ctx.inner_site = 0;
+            ctx.acc.ptr = mark;
+            let k = on.then(|| keys(ctx)[n]);
+            flow_src(ctx, id, p, len, env, acc, Some(k));
+        }
+        return;
+    };
     let worth = on && from < n && (t0.elapsed() > cache::WORTH || from > 0);
     let k = if worth { Some(ks.unwrap_or_else(|| keys(ctx))) } else { None };
     let last = r.skipped.len();
@@ -678,6 +722,10 @@ pub unsafe extern "C" fn rt_flow_src(ctx: *mut Ctx, id: usize, p: *const u8, len
         cache::save(fl.code, k[n], &extra(skipped, first, &parts), w);
         cache::prune();
     }
+    if let (Some(Some(k)), Some(w), 0) = (careful, &r.packed[1], skipped) {
+        // The next run looks here first. (Where a skipped row is counts from other cuts, so not then.)
+        cache::save(fl.code, k, &extra(skipped, first, &parts), w);
+    }
     merge_all(ctx, fl, acc, r.tot);
     ctx.acc.ptr = mark;
     report_skipped(ctx, skipped, first);
@@ -688,7 +736,7 @@ fn extra(skipped: u64, first: usize, parts: &[Part]) -> [u64; 3] {
 }
 pub fn report_skipped(ctx: &mut Ctx, n: u64, first: usize) {
     if n > 0 && ctx.trapped == 0 {
-        let w = locate(ctx, first as *const u8, "doesn't match the pattern");
-        eprintln!("note: `scan` skipped {} line{} that didn't match; the first: {}", n, if n == 1 { "" } else { "s" }, w);
+        let w = locate(ctx, first as *const u8, "this one doesn't fit");
+        eprintln!("note: skipped {} line{} that didn't fit; the first: {}", n, if n == 1 { "" } else { "s" }, w);
     }
 }

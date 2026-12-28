@@ -30,6 +30,8 @@ pub struct FlowRt {
 pub struct Shared {
     pub types: Types,
     pub flows: Vec<FlowRt>,
+    /// A file was read and then written: keep old contents apart from new ones.
+    pub replaced: std::sync::atomic::AtomicBool,
     pub srcs: Vec<(scan::Plan, Ty)>,
     pub sorts: Vec<Vec<Ty>>,
     pub enter: usize,

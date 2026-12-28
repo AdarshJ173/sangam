@@ -235,6 +235,8 @@ pub struct Source {
     pub path: Box<HExpr>,
     /// The record's type (`str` for lines).
     pub rec: Ty,
+    /// Step over records that don't fit, and say how many.
+    pub skip: bool,
 }
 
 /// How a loop's private copy of an outside variable is merged back.

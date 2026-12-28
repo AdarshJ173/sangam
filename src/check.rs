@@ -890,9 +890,15 @@ impl<'a> Checker<'a> {
         let usage = match k {
             "lines" => "lines(path)",
             "scan" => "scan(path, \"{ip} {} [{time}] {status:int}\")",
-            "csv" => "csv(path, Record)",
-            _ => "json(path, Record)",
+            "csv" => "csv(path, Record)` or `csv(path, Record, skip: true)",
+            _ => "json(path, Record)` or `json(path, Record, skip: true)",
         };
+        let (mut a, mut skip) = (&a[..], false);
+        if let [rest @ .., Arg { name: Some(n), e: Expr { k: ExprKind::Bool(b), .. }, .. }] = a {
+            if n.s == "skip" && matches!(k, "json" | "csv") {
+                (a, skip) = (rest, *b);
+            }
+        }
         if a.len() != if k == "lines" { 1 } else { 2 } {
             return Err(Diag::new("E023", e.span, format!("usage: `{}`", usage)));
         }
@@ -901,7 +907,7 @@ impl<'a> Checker<'a> {
         self.effects.push((self.cur, 'r', e.span, Some(self.text(a[0].e.span).to_string()), inflow));
         self.flows.iter_mut().for_each(|f| f.opens = true);
         match k {
-            "lines" => Ok(Some(Source { kind: SrcKind::Lines, path, rec: STR })),
+            "lines" => Ok(Some(Source { kind: SrcKind::Lines, path, rec: STR, skip: false })),
             "scan" => {
                 let ExprKind::Str(_, raw) = &a[1].e.k else {
                     return Err(Diag::new("E023", a[1].e.span, "the pattern must be written out as a string").note(None, format!("usage: `{}`", usage)));
@@ -910,7 +916,7 @@ impl<'a> Checker<'a> {
                 let id = self.types.structs.len() as u32;
                 self.types.structs.push(StructDef { name: format!("scan#{}", id), fields, span: a[1].e.span });
                 let rec = self.types.intern(T::Struct(id));
-                Ok(Some(Source { kind: SrcKind::Scan(parts), path, rec }))
+                Ok(Some(Source { kind: SrcKind::Scan(parts), path, rec, skip: true }))
             }
             _ => {
                 let Some(t) = type_arg(&a[1].e) else {
@@ -928,7 +934,7 @@ impl<'a> Checker<'a> {
                 } else if let Some(m) = self.no_json(t) {
                     return Err(Diag::new("E022", a[1].e.span, m));
                 }
-                Ok(Some(Source { kind: if k == "csv" { SrcKind::Csv } else { SrcKind::Json }, path, rec: t }))
+                Ok(Some(Source { kind: if k == "csv" { SrcKind::Csv } else { SrcKind::Json }, path, rec: t, skip }))
             }
         }
     }

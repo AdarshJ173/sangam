@@ -1,0 +1,45 @@
+struct Row { id: int, note: str, x: float = 0.0 }
+
+fn both(path: str) -> int {
+    var one = 0
+    for r in csv(path, Row) { one += r.id + r.note.len() * 7 }
+    var all = 0
+    flow r in csv(path, Row) { all += r.id + r.note.len() * 7 }
+    assert one == all
+    return one
+}
+test "quotes, commas and line breaks inside fields" {
+    write("/tmp/sangam-c1.csv", r#"id,note,x
+1,"a, ""b""",2.5
+2,"two
+lines",
+3,,1
+"#)
+    var rows: [Row] = []
+    for r in csv("/tmp/sangam-c1.csv", Row) { rows.push(r) }
+    assert rows.len() == 3 and rows[0].note == "a, \"b\"" and rows[1].note == "two\nlines" and rows[2].note == ""
+    both("/tmp/sangam-c1.csv")
+}
+test "other separators and line ends" {
+    write("/tmp/sangam-c2.csv", "note;id\r\na,b;1\r\n\"c;d\";2\r\n")
+    assert both("/tmp/sangam-c2.csv") == 45
+    write("/tmp/sangam-c2.csv", "x\tnote\tid\n1\ta b\t5\n")
+    assert both("/tmp/sangam-c2.csv") == 26
+    write("/tmp/sangam-c2.csv", "\u{feff}id,note\n1,x")
+    assert both("/tmp/sangam-c2.csv") == 8
+}
+test "a file cut inside a field with line breaks" {
+    var s = "id,note,x\n"
+    for i in 0..150_000 { s += "{i},\"one\n{i},two\n\"\"{i},three\",1\n" }
+    write("/tmp/sangam-c3.csv", s)
+    var want = 0
+    for i in 0..150_000 { want += i + ("one\n{i},two\n\"{i},three").len() * 7 }
+    assert both("/tmp/sangam-c3.csv") == want
+    assert both("/tmp/sangam-c3.csv") == want
+}
+test "skipping rows that don't fit" {
+    write("/tmp/sangam-c4.csv", "id,note\n1,a\nx,b\n3\n4,d,e\n5,f\n")
+    var got: [int] = []
+    for r in csv("/tmp/sangam-c4.csv", Row, skip: true) { got.push(r.id) }
+    assert got == [1, 5]
+}

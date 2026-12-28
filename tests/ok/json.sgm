@@ -59,3 +59,16 @@ test "text to values" {
     assert n == 499_500
     assert from_json(" 2.5 ", float) == 2.5
 }
+test "numbers in quotes" {
+    assert from_json("\{\"a\": \"533\"\}", R).a == 533
+    assert from_json("[\"2.5\", 1]", [float]) == [2.5, 1.0]
+}
+test "skipping what doesn't fit" {
+    write("/tmp/sangam-j5.json", "\{\"a\":1\}\n\{\"a\":\nWARN not json\n\{\"a\":\"x\"\}\n\{\"a\":2\} extra\n\{\"b\":2\}\n\{\"a\":4\}\n\{\"a\":")
+    var got: [int] = []
+    for r in json("/tmp/sangam-j5.json", R, skip: true) { got.push(r.a) }
+    assert got == [1, 4]
+    var n = 0
+    flow r in json("/tmp/sangam-j5.json", R, skip: true) { n += r.a }
+    assert n == 5
+}

@@ -93,13 +93,13 @@ pub fn load(h: &Hir, opt: &Options, src: &str, threads: usize, cache: bool) -> P
     let img = build(&mut u, simd::has_avx512());
     let flows = std::mem::take(&mut u.flows).into_iter().map(|f| FlowRt {
         entry: img.entry[f.func], ventry: f.vfunc.map(|v| img.entry[v]).unwrap_or(0), caps: f.caps, rec: f.src.as_ref().map(|s| s.rec).unwrap_or(VOID),
-        plan: f.src.map(|s| scan::Plan::new(&h.types, &s.kind, s.rec, &s.need)), site: 0, code: f.code,
+        plan: f.src.map(|s| scan::Plan::new(&h.types, &s.kind, s.rec, &s.need, s.skip)), site: 0, code: f.code,
         cached: !f.opens && f.accs.iter().all(|a| crate::cache::storable(&a.1)), seen: cache && crate::cache::flow_dir(f.code).is_some_and(|d| d.exists()),
         accs: f.accs,
     }).collect();
     let shared = Box::leak(Box::new(Shared {
-        types: h.types.clone(), flows, srcs: u.srcs.iter().map(|s| (scan::Plan::new(&h.types, &s.kind, s.rec, &s.need), s.rec)).collect(), sorts: std::mem::take(&mut u.sorts),
-        enter: img.enter, unwind: img.unwind as u64, threads, stack: 200 << 20, files: Mutex::new(vec![]), cache, reused: Default::default(), ran: Default::default(), access: Mutex::new(Access::default()),
+        types: h.types.clone(), flows, srcs: u.srcs.iter().map(|s| (scan::Plan::new(&h.types, &s.kind, s.rec, &s.need, s.skip), s.rec)).collect(), sorts: std::mem::take(&mut u.sorts),
+        enter: img.enter, unwind: img.unwind as u64, threads, stack: 200 << 20, files: Mutex::new(vec![]), cache, replaced: Default::default(), reused: Default::default(), ran: Default::default(), access: Mutex::new(Access::default()),
     }));
     Prog { unit: u, image: img, shared, main: h.main.map(|m| m as usize) }
 }

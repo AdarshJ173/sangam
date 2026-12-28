@@ -434,7 +434,7 @@ pub unsafe extern "C" fn rt_src_next(c: C, sc: *mut Scanner) -> i64 {
             b as i64
         }
         Err((m, at)) => {
-            let t = locate(&*c, at, &m);
+            let t = if m == super::scan::RECUT { m } else { locate(&*c, at, &m) };
             (*c).trap(t);
             0
         }
@@ -671,7 +671,8 @@ pub unsafe extern "C" fn rt_builtin(c: C, b: i64, ty: Ty, a: *const i64, o: *mut
             if let Err(e) = c.shared.access.lock().unwrap().check(&p, true) {
                 return c.trap(e);
             }
-            let r = if bi == Bi::Write { std::fs::write(&p, str2()) } else { std::fs::OpenOptions::new().append(true).create(true).open(&p).and_then(|mut f| f.write_all(str2())) };
+            let r = if bi == Bi::Write { super::flow::write(c.shared, &p, str2()) } else { std::fs::OpenOptions::new().append(true).create(true).open(&p).and_then(|mut f| f.write_all(str2())) };
+            super::flow::forget(c.shared, &p);
             if let Err(e) = r {
                 c.trap(format!("can't write `{}`: {}", p, super::io_text(&e)));
             }

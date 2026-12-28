@@ -8,7 +8,7 @@
 use super::arena::Arena;
 use super::simd::*;
 use super::value::{new_map, Ops};
-use crate::hir::{HExpr, Ty, Types};
+use crate::hir::{HExpr, Ty, Types, FLOAT, INT};
 
 #[derive(Debug, Clone)]
 pub enum Kind {
@@ -96,6 +96,16 @@ unsafe fn string_end(p: *const u8, end: *const u8) -> R<(*const u8, bool)> {
     bad(p, "this string has no closing quote")
 }
 
+/// Many files hold numbers as `"42"`.
+#[cold]
+unsafe fn quoted(p: *const u8, end: *const u8, ty: Ty, out: *mut i64) -> Option<*const u8> {
+    if *p != b'"' {
+        return None;
+    }
+    let (q, _) = string_end(p.add(1), end).ok()?;
+    *out = super::scan::number(std::slice::from_raw_parts(p.add(1), q.offset_from(p) as usize - 1), ty)?;
+    Some(q.add(1))
+}
 #[inline(always)]
 unsafe fn skip_value(p: *const u8, end: *const u8) -> R<*const u8> {
     match *p {
@@ -289,7 +299,7 @@ impl<'a> Parser<'a> {
                             return Ok(q);
                         }
                     }
-                    bad(p, "expected a whole number")
+                    quoted(p, end, INT, out).ok_or_else(|| Bad { at: p, what: "expected a whole number".into() })
                 }
             },
             Kind::Float => match parse_float(p) {
@@ -297,7 +307,7 @@ impl<'a> Parser<'a> {
                     *out = v.to_bits() as i64;
                     Ok(q)
                 }
-                None => bad(p, "expected a number"),
+                None => quoted(p, end, FLOAT, out).ok_or_else(|| Bad { at: p, what: "expected a number".into() }),
             },
             Kind::Bool => {
                 if same(p, TRUE.as_ptr(), 4) {

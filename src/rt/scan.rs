@@ -9,9 +9,10 @@ use super::value::*;
 use crate::hir::*;
 
 pub enum Plan {
-    Json(Vec<Schema>),
+    /// With whether to step over records that don't fit.
+    Json(Vec<Schema>, bool),
     /// Name, type and slot of each wanted column, whether it is required, and the defaults.
-    Csv { cols: Vec<(String, Ty, usize, bool)>, defaults: Vec<i64> },
+    Csv { cols: Vec<(String, Ty, usize, bool)>, defaults: Vec<i64>, skip: bool },
     /// Only lines holding this text, unless it is empty.
     Lines(Needle),
     Scan { parts: Vec<PatPart>, fields: Vec<(String, Ty, usize)> },
@@ -38,13 +39,13 @@ pub fn literal(e: &HExpr) -> Option<Vec<i64>> {
 }
 
 impl Plan {
-    pub fn new(t: &Types, k: &SrcKind, rec: Ty, need: &[u8]) -> Plan {
+    pub fn new(t: &Types, k: &SrcKind, rec: Ty, need: &[u8], skip: bool) -> Plan {
         match k {
             SrcKind::Lines => Plan::Lines(Needle::new(need)),
             SrcKind::Json => {
                 let mut v = vec![];
                 schema(t, rec, &mut v);
-                Plan::Json(v)
+                Plan::Json(v, skip)
             }
             SrcKind::Csv | SrcKind::Scan(_) => {
                 let T::Struct(s) = t.get(rec) else { unreachable!() };
@@ -58,7 +59,7 @@ impl Plan {
                 }
                 match k {
                     SrcKind::Scan(p) => Plan::Scan { parts: p.clone(), fields: cols.into_iter().map(|c| (c.0, c.1, c.2)).collect() },
-                    _ => Plan::Csv { cols, defaults },
+                    _ => Plan::Csv { cols, defaults, skip },
                 }
             }
         }
@@ -121,6 +122,9 @@ pub struct Scanner {
     end: *const u8,
     /// The values are separated by commas or take several lines.
     pub doc: bool,
+    /// CSV: what separates columns, and whether the file goes on after `end`.
+    sep: u8,
+    pub more: bool,
     /// Files still to read, last first, when used by a plain `for`.
     todo: Vec<Map>,
     json: Parser<'static>,
@@ -131,11 +135,31 @@ pub struct Scanner {
     rec: Ty,
 }
 
+/// A chunk ended inside a quoted CSV field, so what follows was read from the wrong place.
+pub const RECUT: &str = "\0recut";
+
+/// The end of the first row that ends at or after `to`, for a CSV file read from the row at `p`.
+pub unsafe fn row_end(mut p: *const u8, to: *const u8, end: *const u8) -> *const u8 {
+    let mut quoted = false;
+    loop {
+        p = if quoted { find1(p, end, b'"') } else { find2(p, end, b'"', b'\n') };
+        if p >= end {
+            return end;
+        }
+        if *p == b'"' {
+            quoted = !quoted;
+        } else if p.add(1) >= to {
+            return p.add(1);
+        }
+        p = p.add(1);
+    }
+}
+
 impl Scanner {
     pub fn new(plan: &'static Plan, words: usize, rec: Ty) -> Scanner {
         let mut buf = vec![0i64; words.max(2) + 8];
-        let sch: &'static [Schema] = match plan { Plan::Json(s) => s, _ => &[] };
-        Scanner { out: buf.as_mut_ptr(), at: -1, buf, plan, p: std::ptr::null(), end: std::ptr::null(), todo: vec![], doc: false, json: Parser::new(sch), cols: vec![], skipped: 0, first_skipped: std::ptr::null(), rec }
+        let sch: &'static [Schema] = match plan { Plan::Json(s, _) => s, _ => &[] };
+        Scanner { out: buf.as_mut_ptr(), at: -1, buf, plan, p: std::ptr::null(), end: std::ptr::null(), todo: vec![], doc: false, sep: b',', more: false, json: Parser::new(sch), cols: vec![], skipped: 0, first_skipped: std::ptr::null(), rec }
     }
     pub fn files(&mut self, mut m: Vec<Map>) {
         m.reverse();
@@ -152,7 +176,10 @@ impl Scanner {
         let Plan::Csv { cols, .. } = self.plan else { return Ok(unsafe { m.ptr.add(b0) }) };
         let e = b.iter().position(|c| *c == b'\n').unwrap_or(b.len());
         let line = String::from_utf8_lossy(&b[b0..e]);
-        let names: Vec<String> = split_csv(line.trim_end_matches('\r'));
+        let line = line.trim_end_matches('\r');
+        // Commas, unless the header has none and another separator is there.
+        self.sep = [',', '\t', ';', '|'].into_iter().find(|s| split_csv(line, *s).len() > 1).unwrap_or(',') as u8;
+        let names: Vec<String> = split_csv(line, self.sep as char);
         self.cols = names.iter().map(|n| cols.iter().position(|c| c.0 == *n || c.0 == n.trim().replace([' ', '-', '.'], "_")).map(|i| i as i32).unwrap_or(-1)).collect();
         for (i, c) in cols.iter().enumerate() {
             if c.3 && !self.cols.contains(&(i as i32)) {
@@ -174,7 +201,7 @@ impl Scanner {
             }
             if self.p < self.end {
                 match self.plan {
-                    Plan::Json(_) => {
+                    Plan::Json(_, skip) => {
                         let start = self.p;
                         match self.json.object(0, self.p, self.end, self.out, a) {
                             Ok(q) => {
@@ -186,13 +213,20 @@ impl Scanner {
                                         q = q.add(1);
                                     }
                                     if q < self.end && *q != b'\n' {
+                                        if *skip {
+                                            self.step_over(start);
+                                            continue;
+                                        }
                                         return Err(("each line should hold one JSON object, and something follows this one".into(), r));
                                     }
                                 }
                                 return Ok(true);
                             }
                             Err(b) => {
-                                let _ = start;
+                                if *skip && !self.doc {
+                                    self.step_over(start);
+                                    continue;
+                                }
                                 return Err((b.what, b.at));
                             }
                         }
@@ -217,7 +251,16 @@ impl Scanner {
                         self.p = if e < self.end { e.add(1) } else { e };
                         return Ok(true);
                     }
-                    Plan::Csv { cols, defaults } => return self.csv(cols, defaults, a),
+                    Plan::Csv { cols, defaults, skip } => {
+                        let start = self.p;
+                        match self.csv(cols, defaults, a) {
+                            Err(e) if *skip && e.0 != RECUT => {
+                                self.step_over(start);
+                                continue;
+                            }
+                            r => return r,
+                        }
+                    }
                     Plan::Scan { parts, fields } => {
                         let s = self.p;
                         let e = find1(s, self.end, b'\n');
@@ -226,10 +269,7 @@ impl Scanner {
                         if self.pattern(parts, fields, s, e2) {
                             return Ok(true);
                         }
-                        if self.skipped == 0 {
-                            self.first_skipped = s;
-                        }
-                        self.skipped += 1;
+                        self.step_over(s);
                         continue;
                     }
                 }
@@ -238,7 +278,7 @@ impl Scanner {
                 Some(m) => {
                     self.p = self.header(&m).map_err(|e| (e, m.ptr))?;
                     self.end = m.ptr.add(m.len);
-                    if let Plan::Json(_) = self.plan {
+                    if let Plan::Json(..) = self.plan {
                         let l = layout(m.bytes(), None).map_err(|b| (b.what, b.at))?;
                         self.p = m.ptr.add(l.lo);
                         self.end = m.ptr.add(l.hi);
@@ -251,10 +291,23 @@ impl Scanner {
         }
     }
 
+    /// Counts the record that starts at `s` as skipped and goes on after its line.
+    #[cold]
+    #[inline(never)]
+    unsafe fn step_over(&mut self, s: *const u8) {
+        if self.skipped == 0 {
+            self.first_skipped = s;
+        }
+        self.skipped += 1;
+        let e = find1(s, self.end, b'\n');
+        self.p = if e < self.end { e.add(1) } else { e };
+    }
+
     #[inline(always)]
     unsafe fn csv(&mut self, cols: &[(String, Ty, usize, bool)], defaults: &[i64], a: &mut Arena) -> Result<bool, (String, *const u8)> {
         std::ptr::copy_nonoverlapping(defaults.as_ptr(), self.out, defaults.len());
         let mut q = self.p;
+        let sep = self.sep;
         let n = self.cols.len();
         for i in 0..n {
             let k = *self.cols.as_ptr().add(i);
@@ -266,7 +319,7 @@ impl Scanner {
                 let o = self.out.add(c.2);
                 if c.1 == INT {
                     if let Some((v, e)) = parse_int(q) {
-                        if matches!(*e, b',' | b'\n' | b'\r') || e >= self.end {
+                        if (*e == sep || matches!(*e, b'\n' | b'\r')) || e >= self.end {
                             *o = v;
                             q = e;
                             done = true;
@@ -274,7 +327,7 @@ impl Scanner {
                     }
                 } else if c.1 == FLOAT {
                     if let Some((v, e)) = parse_float(q) {
-                        if matches!(*e, b',' | b'\n' | b'\r') || e >= self.end {
+                        if (*e == sep || matches!(*e, b'\n' | b'\r')) || e >= self.end {
                             *o = v.to_bits() as i64;
                             q = e;
                             done = true;
@@ -289,9 +342,10 @@ impl Scanner {
                     let mut e = s0;
                     let mut dbl = false;
                     loop {
-                        e = find2(e, self.end, b'"', b'\n');
-                        if e >= self.end || *e == b'\n' {
-                            return Err(("this quoted field isn't closed on its line (line breaks inside fields aren't supported)".into(), start));
+                        e = find1(e, self.end, b'"');
+                        if e >= self.end {
+                            // The file was cut inside a field: the cuts have to be chosen with care.
+                            return Err((if self.more { RECUT } else { "this quoted field is never closed" }.into(), start));
                         }
                         if *e.add(1) == b'"' {
                             dbl = true;
@@ -318,7 +372,7 @@ impl Scanner {
                         len = raw.len();
                     }
                 } else {
-                    let e = find2(q, self.end, b',', b'\n');
+                    let e = find2(q, self.end, sep, b'\n');
                     s = q;
                     let mut l = e.offset_from(q) as usize;
                     q = e;
@@ -341,7 +395,7 @@ impl Scanner {
                     } else {
                         match number(t, c.1) {
                             Some(v) => *o = v,
-                            None => return Err((format!("column `{}` should be {}", c.0, if c.1 == INT { "a whole number" } else if c.1 == FLOAT { "a number" } else { "true or false" }), start)),
+                            None => return Err((format!("column `{}` should be {}; read it as `str` and use `int_or` if some rows hold other text", c.0, if c.1 == INT { "a whole number" } else if c.1 == FLOAT { "a number" } else { "true or false" }), start)),
                         }
                     }
                 }
@@ -350,7 +404,7 @@ impl Scanner {
                 q = q.add(1);
             }
             if i + 1 < n {
-                if q >= self.end || *q != b',' {
+                if q >= self.end || *q != sep {
                     return Err((format!("this row has {} columns and the header has {}", i + 1, n), self.p));
                 }
                 q = q.add(1);
@@ -436,7 +490,7 @@ pub fn number(t: &[u8], ty: Ty) -> Option<i64> {
         },
     }
 }
-fn split_csv(s: &str) -> Vec<String> {
+fn split_csv(s: &str, sep: char) -> Vec<String> {
     let mut v = vec![];
     let mut cur = String::new();
     let mut q = false;
@@ -448,7 +502,7 @@ fn split_csv(s: &str) -> Vec<String> {
                 it.next();
             }
             '"' => q = !q,
-            ',' if !q => v.push(std::mem::take(&mut cur)),
+            c if c == sep && !q => v.push(std::mem::take(&mut cur)),
             c => cur.push(c),
         }
     }

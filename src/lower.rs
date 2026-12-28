@@ -31,6 +31,7 @@ pub struct SrcDesc {
     pub rec: Ty,
     /// Lines without this text do nothing in the loop's body, so the reader may leave them out.
     pub need: Vec<u8>,
+    pub skip: bool,
 }
 pub struct FlowDesc {
     /// Index of the scalar version in `Unit::funcs`, and of the vector one.
@@ -1271,7 +1272,7 @@ impl<'h> Lower<'h> {
             }
             It::Src(ix, v, sd) => {
                 let p = self.expr(&sd.path);
-                self.u.srcs.push(SrcDesc { kind: sd.kind.clone(), rec: sd.rec, need: needed(sd, *ix, *v, body) });
+                self.u.srcs.push(SrcDesc { kind: sd.kind.clone(), rec: sd.rec, need: needed(sd, *ix, *v, body), skip: sd.skip });
                 let id = self.int(self.u.srcs.len() as i64 - 1);
                 let sc = self.rt(rf::rt_src_open as usize, &[id, p[0], p[1]], Some(sd.path.span));
                 let mark = self.loop_mark(body);
@@ -1356,7 +1357,7 @@ impl<'h> Lower<'h> {
 
         let id = self.u.flows.len();
         let srcd = match &f.it {
-            It::Src(ix, v, s) => Some(SrcDesc { kind: s.kind.clone(), rec: s.rec, need: needed(s, *ix, *v, &f.body) }),
+            It::Src(ix, v, s) => Some(SrcDesc { kind: s.kind.clone(), rec: s.rec, need: needed(s, *ix, *v, &f.body), skip: s.skip }),
             _ => None,
         };
         let is_src = srcd.is_some();
