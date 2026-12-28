@@ -14,6 +14,8 @@ case "$1" in
             [ -f "$d/.installed-by-sangam" ] && rm -r "$d" && echo "removed $d"
         done
         [ -f "$bin/sangam" ] && rm "$bin/sangam" && echo "removed $bin/sangam"
+        store=${SANGAM_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/sangam}
+        [ -d "$store" ] && echo "what Sangam kept from files it read is still in $store ($(du -sh "$store" | cut -f1)); delete it if you like"
         exit 0;;
     "") ;;
     *) sed -n '2,6s/^# //p' "$0"; exit 2;;
