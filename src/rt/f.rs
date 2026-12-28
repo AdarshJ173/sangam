@@ -58,16 +58,18 @@ pub unsafe extern "C" fn rt_sink_std(c: C, err: i64) {
         (*c).sinks.push(vec![]);
     }
 }
-pub unsafe extern "C" fn rt_sink_line(c: C) {
+pub unsafe extern "C" fn rt_sink_line(c: C, line: i64) {
     let c = &mut *c;
     if c.to_err {
         let v = c.sinks.pop().unwrap();
         c.flush();
-        eprintln!("{}", String::from_utf8_lossy(&v));
+        eprint!("{}{}", String::from_utf8_lossy(&v), if line != 0 { "\n" } else { "" });
         c.to_err = false;
         return;
     }
-    c.out.push(b'\n');
+    if line != 0 {
+        c.out.push(b'\n');
+    }
     if c.out.len() > 1 << 16 {
         c.flush();
     }
@@ -814,6 +816,44 @@ pub unsafe extern "C" fn rt_builtin(c: C, b: i64, ty: Ty, a: *const i64, o: *mut
             let (h, x) = (str1(), str2());
             *o = if x.len() > h.len() { -1 } else { (0..=h.len() - x.len()).rev().find(|i| h[*i..].starts_with(x)).map_or(-1, |i| i as i64) };
         }
+        // `capitalize`, or the characters from the last to the first.
+        Bi::StrTurn => {
+            let first = *a.add(2) == 0;
+            out_str!(whole(str1(), |s| {
+                if !first {
+                    return s.chars().rev().collect();
+                }
+                let mut c = s.chars();
+                c.next().map_or(String::new(), |x| x.to_uppercase().collect::<String>() + &c.as_str().to_lowercase())
+            }))
+        }
+        // As wide as this, with another character on the left (1), the right (2) or both sides (3), or with
+        // zeros after the sign (0).
+        Bi::StrPad => {
+            let (s, w, fill, how) = (str1(), *a.add(2), str_of(a.add(3)), *a.add(5));
+            let n = String::from_utf8_lossy(s).chars().count() as i64;
+            let k = (w - n).clamp(0, 1 << 30) as usize;
+            let left = match how { 0 | 1 => k, 2 => 0, _ => k / 2 + (k & w as usize & 1) };
+            let sign = (how == 0 && matches!(s.first(), Some(b'-' | b'+'))) as usize;
+            let mut v = Vec::with_capacity(s.len() + k * fill.len());
+            v.extend(&s[..sign]);
+            (0..left).for_each(|_| v.extend(fill));
+            v.extend(&s[sign..]);
+            (0..k - left).for_each(|_| v.extend(fill));
+            out_str!(v)
+        }
+        Bi::Ord => {
+            let s = String::from_utf8_lossy(str1());
+            let mut i = s.chars();
+            match (i.next(), i.next()) {
+                (Some(ch), None) => *o = ch as i64,
+                _ => c.trap(format!("`ord` takes one character, not \"{}\"", s.chars().take(40).collect::<String>())),
+            }
+        }
+        Bi::Chr => match u32::try_from(*a).ok().and_then(char::from_u32) {
+            Some(ch) => out_str!(ch.to_string()),
+            None => c.trap(format!("no character has the number {}", *a)),
+        },
         Bi::StrTitle => out_str!(whole(str1(), |s| {
             let mut up = true;
             let mut r = String::with_capacity(s.len());
@@ -1080,6 +1120,16 @@ pub unsafe extern "C" fn rt_builtin(c: C, b: i64, ty: Ty, a: *const i64, o: *mut
                 at = to + 1;
             });
             *o = r as i64;
+        }
+        Bi::StrChars => {
+            let s = str1();
+            let mut v: Vec<&[u8]> = Vec::with_capacity(s.len());
+            for part in s.utf8_chunks() {
+                let t = part.valid();
+                v.extend(t.char_indices().map(|(i, c)| &t.as_bytes()[i..i + c.len_utf8()]));
+                v.extend(part.invalid().chunks(1));
+            }
+            *o = strs(c, &v);
         }
         Bi::ArrJoin => {
             let h = &*(*a as *const Arr);

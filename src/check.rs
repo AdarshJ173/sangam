@@ -167,6 +167,8 @@ fn same_expr(a: &Expr, b: &Expr) -> bool {
 fn same_method(n: &str, args: usize) -> Option<&'static str> {
     Some(match (n, args) {
         ("strip", 0) => "trim",
+        ("splitlines", 0) => "lines",
+        ("index", 1) => "index",
         ("split", 0) => "words",
         ("trim_start", _) => "lstrip",
         ("trim_end", _) => "rstrip",
@@ -929,8 +931,12 @@ impl<'a> Checker<'a> {
                 match self.types.get(p.ty) {
                     T::Array(t) => {
                         if from_the_end(i) {
-                            let o = self.text(a.span);
-                            return Err(Diag::new("E026", i.span, "a place that changes can't be counted from the end").fix("write it out", i.span, format!("{}.len() {}", o, self.text(i.span))));
+                            let h = self.expr(a, None)?;
+                            let i = self.from_end(&h, i)?.unwrap();
+                            p.proj.push(Proj::Index(i));
+                            p.ty = t;
+                            p.span = e.span;
+                            return Ok(p);
                         }
                         p.proj.push(Proj::Index(self.index(i, INT)?));
                         p.ty = t;
@@ -938,6 +944,11 @@ impl<'a> Checker<'a> {
                     T::Map(k, v) => {
                         p.proj.push(Proj::Key(self.key(i, k)?));
                         p.ty = v;
+                    }
+                    T::Struct(_) if self.is_tuple(p.ty).is_none() && matches!(i.k, ExprKind::Str(..)) && field_name(i).is_some() => {
+                        let (f, t) = self.field(p.ty, &field_name(i).unwrap())?;
+                        p.proj.push(Proj::Field(f));
+                        p.ty = t;
                     }
                     T::Err => return Err(Diag::new("", e.span, "")),
                     T::Str => return Err(Diag::new("E026", e.span, "strings can't be changed in place; build a new one")),
@@ -966,7 +977,7 @@ impl<'a> Checker<'a> {
                     .note(Some(v.span), "declared here").note(None, "to change only a local copy: `var copy = ...`")
                     .fix("make it `mut` (callers then pass `mut x`)", Span { lo: v.span.lo, hi: v.span.lo }, "mut ")
             } else {
-                Diag::new("E026", e.span, format!("`{}` is a loop variable and can't change", v.name)).note(Some(v.span), "declared here")
+                Diag::new("E026", e.span, format!("`{}` is a loop variable and can't change", v.name)).note(Some(v.span), "declared here").note(None, "to change what an array holds: `for i in range(len(xs)): xs[i].n += 1`")
             });
         }
         if let Some((_, s)) = self.looping.iter().find(|(r, _)| *r == p.root) {
@@ -1321,6 +1332,11 @@ impl<'a> Checker<'a> {
                     AssignOp::Or => (matches!(t, BOOL | INT), Merge::Or),
                     AssignOp::And => (matches!(t, BOOL | INT), Merge::And),
                 };
+                if matches!(self.types.get(t), T::Array(_)) && *op == AssignOp::Add {
+                    let s = self.extend(p, r, sp)?;
+                    put!(s);
+                    return Ok(());
+                }
                 if !ok {
                     let d = Diag::new("E022", sp, format!("this operator doesn't work on {}", tn));
                     return Err(if matches!(self.types.get(t), T::Array(_)) && *op == AssignOp::Add {
@@ -1482,7 +1498,11 @@ impl<'a> Checker<'a> {
                         T::Map(k, v) => H::Map(h, k, v),
                         T::Err => return Err(Diag::new("", it.span, "")),
                         T::Int => return Err(Diag::new("E022", it.span, "an int isn't something to loop over").fix("loop over a range", it.span, format!("0..{}", self.text(it.span)))),
-                        T::Str => return Err(Diag::new("E022", it.span, "loop over a string's lines or words").fix("use its lines", it.span, format!("{}.lines()", self.text(it.span)))),
+                        T::Str => {
+                            // Its characters.
+                            let ks = self.types.array(STR);
+                            H::Arr(HExpr { k: HK::B(Bi::StrChars, vec![h]), ty: ks, span: it.span }, STR)
+                        }
                         _ => return Err(Diag::new("E022", it.span, format!("{} isn't something to loop over", self.types.name(h.ty)))),
                     }
                 }
@@ -1807,10 +1827,11 @@ impl<'a> Checker<'a> {
                     T::Map(..) if a.len() == 2 => {
                         return Err(Diag::new("E024", n.span, format!("maps have no `{}`", n.s)).fix("assign to the key", sp, format!("{}[{}] = {}", self.text(o.span), self.text(a[0].e.span), self.text(a[1].e.span))))
                     }
+                    T::Array(_) => "insert",
                     _ => return Ok(None),
                 }
             }
-            "push" | "sort" | "reverse" | "clear" | "remove" => n.s.as_str(),
+            "insert" | "extend" | "push" | "sort" | "reverse" | "clear" | "remove" | "remove at" => n.s.as_str(),
             _ => return Ok(None),
         };
         if !is_place(o) {
@@ -1854,12 +1875,33 @@ impl<'a> Checker<'a> {
                 count(self, 0)?;
                 SK::Clear(p)
             }
-            ("remove", T::Map(k, _)) => {
+            ("remove" | "remove at", T::Map(k, _)) => {
                 count(self, 1)?;
                 let k = self.key(&a[0].e, k)?;
                 SK::Remove(p, k)
             }
-            ("remove", T::Array(_)) => {
+            ("remove", T::Array(e)) => {
+                // As in Python: the first one that equals it. `del xs[i]` goes by place.
+                count(self, 1)?;
+                let x = self.expr_as(&a[0].e, e)?;
+                self.scalar_eq(e, sp)?;
+                let whole = self.expr(o, None)?;
+                SK::Remove(p, HExpr { k: HK::B(Bi::ArrIndexOf, vec![whole, x]), ty: INT, span: sp })
+            }
+            ("insert", T::Array(e)) => {
+                count(self, 2)?;
+                let i = self.index(&a[0].e, INT)?;
+                let x = self.expr_as(&a[1].e, e)?;
+                {
+                    let whole = self.expr(o, None)?;
+                    self.insert(p, whole, i, x, sp)
+                }
+            }
+            ("extend", T::Array(_)) => {
+                count(self, 1)?;
+                return self.extend(p, &a[0].e, sp).map(Some);
+            }
+            ("remove at", T::Array(_)) => {
                 count(self, 1)?;
                 let k = self.expr_as(&a[0].e, INT)?;
                 SK::Remove(p, k)
@@ -1867,6 +1909,73 @@ impl<'a> Checker<'a> {
             (_, T::Err) => return Err(Diag::new("", sp, "")),
             _ => return Err(Diag::new("E024", n.span, format!("{} has no `{}`", self.types.name(p.ty), name))),
         }))
+    }
+    /// All of `e` goes to the end of `p`.
+    fn extend(&mut self, p: Place, e: &Expr, sp: Span) -> R<SK> {
+        let T::Array(t) = self.types.get(p.ty) else { unreachable!() };
+        let list = |e: &Expr| Expr { k: ExprKind::Call(Box::new(Expr { k: ExprKind::Name("list".into()), span: e.span }), vec![Arg { name: None, mutable: None, e: e.clone() }]), span: e.span };
+        let h = match &e.k {
+            ExprKind::Array(_) => self.expr_as(e, p.ty)?,
+            _ => {
+                let h = self.expr(e, Some(p.ty))?;
+                if matches!(self.types.get(h.ty), T::Map(..)) { self.expr(&list(e), None)? } else { h }
+            }
+        };
+        let h = self.want(h, p.ty)?;
+        self.merge(&p, Merge::Push, sp)?;
+        let (all, x) = (self.temp(p.ty, sp), self.temp(t, sp));
+        let mk = |k, ty| HExpr { k, ty, span: sp };
+        let push = HS { k: SK::Push(p.clone(), mk(HK::Var(x), t)), span: sp };
+        let each = HS { k: SK::For(It::Arr(None, x, mk(HK::Var(all), p.ty)), vec![push]), span: sp };
+        let yes = mk(HK::Bool(true), BOOL);
+        Ok(SK::If(yes, vec![HS { k: SK::Let(all, h), span: sp }, each], vec![]))
+    }
+    /// `xs.insert(i, x)`: put at the end, then moved down one by one.
+    fn insert(&mut self, p: Place, load: HExpr, i: HExpr, x: HExpr, sp: Span) -> SK {
+        let raw = self.temp(INT, sp);
+        let given = SK::Let(raw, i);
+        let i = HExpr { k: HK::Var(raw), ty: INT, span: sp };
+        let (at, new, to) = (self.temp(INT, sp), self.temp(INT, sp), self.temp(x.ty, sp));
+        let mk = |k, ty| HExpr { k, ty, span: sp };
+        let s = |k| HS { k, span: sp };
+        let var = |v, ty| mk(HK::Var(v), ty);
+        let bin = |op, a, b, ty| mk(HK::Bin(op, Box::new(a), Box::new(b)), ty);
+        let elem = |i: HExpr| Place { proj: p.proj.iter().cloned().chain([Proj::Index(i)]).collect(), ty: x.ty, ..p.clone() };
+        let int = |v| var(v, INT);
+        let one = || mk(HK::Int(1), INT);
+        let len = mk(HK::B(Bi::Len, vec![load.clone()]), INT);
+        let clamp = |a, b, how| mk(HK::B(how, vec![a, b]), INT);
+        let down = vec![
+            s(SK::Assign(elem(int(new)), AssignOp::Set, mk(HK::Index(Box::new(load.clone()), Box::new(bin(BinOp::Sub, int(new), one(), INT))), x.ty))),
+            s(SK::Assign(Place { root: new, proj: vec![], ty: INT, span: sp }, AssignOp::Sub, one())),
+        ];
+        // From the end, and no further than either end, as in Python.
+        let from = mk(HK::If(Box::new(bin(BinOp::Lt, i.clone(), mk(HK::Int(0), INT), BOOL)), Box::new(bin(BinOp::Add, i.clone(), len.clone(), INT)), Box::new(i)), INT);
+        let ty = x.ty;
+        let put = elem(int(at));
+        SK::If(mk(HK::Bool(true), BOOL), vec![
+            s(given),
+            s(SK::Let(to, x)),
+            s(SK::Let(at, clamp(clamp(from, len.clone(), Bi::Min), mk(HK::Int(0), INT), Bi::Max))),
+            s(SK::Let(new, len)),
+            s(SK::Push(p.clone(), var(to, ty))),
+            s(SK::While(bin(BinOp::Gt, int(new), int(at), BOOL), down)),
+            s(SK::Assign(put, AssignOp::Set, var(to, ty))),
+        ], vec![])
+    }
+    /// `{name: k, n: 3}`
+    fn record(&mut self, v: &[(Expr, &Expr)], sp: Span) -> R<HExpr> {
+        let names: Vec<Name> = v.iter().map(|x| field_name(&x.0).unwrap()).collect();
+        let mut out = vec![];
+        for (_, x) in v {
+            out.push(self.expr(x, None)?);
+        }
+        let ts: Vec<Ty> = out.iter().map(|x| x.ty).collect();
+        if ts.contains(&VOID) || ts.contains(&ERR) {
+            return Err(Diag::new("", sp, ""));
+        }
+        let t = self.anon(Some(&names), &ts, sp);
+        Ok(HExpr { k: HK::Struct(out), ty: t, span: sp })
     }
     fn sort_keys(&mut self, a: &[Arg], e: Ty, sp: Span) -> R<(VarId, Vec<HExpr>, bool)> {
         self.scopes.push(vec![]);
@@ -2127,6 +2236,11 @@ impl<'a> Checker<'a> {
                         let i = self.key(i, k)?;
                         mk(HK::MapGet(Box::new(h), Box::new(i)), v)
                     }
+                    // `r["name"]` is `r.name`.
+                    T::Struct(_) if self.is_tuple(h.ty).is_none() && field_name(i).is_some_and(|_| matches!(i.k, ExprKind::Str(..))) => {
+                        let (f, t) = self.field(h.ty, &field_name(i).unwrap())?;
+                        mk(HK::Field(Box::new(h), f), t)
+                    }
                     T::Str => {
                         let i = self.index(i, INT)?;
                         mk(HK::B(Bi::StrChar, vec![h, i]), STR)
@@ -2259,17 +2373,17 @@ impl<'a> Checker<'a> {
             }
             // `{name: k, n: 3}` with names that aren't variables is a record.
             ExprKind::Map(v) if want.is_none() && !v.is_empty() && v.iter().all(|x| matches!(&x.0.k, ExprKind::Name(n) if self.lookup(n).is_none() && !self.consts.contains_key(n))) => {
-                let names: Vec<Name> = v.iter().map(|x| field_name(&x.0).unwrap()).collect();
-                let mut out = vec![];
-                for (_, x) in v {
-                    out.push(self.expr(x, None)?);
-                }
-                let ts: Vec<Ty> = out.iter().map(|x| x.ty).collect();
-                if ts.contains(&VOID) || ts.contains(&ERR) {
-                    return Err(Diag::new("", sp, ""));
-                }
-                let t = self.anon(Some(&names), &ts, sp);
-                mk(HK::Struct(out), t)
+                let v: Vec<_> = v.iter().map(|x| (x.0.clone(), &x.1)).collect();
+                self.record(&v, sp)
+            }
+            // `{"name": "a", "n": 3}` is a record too, if one type doesn't do for all its values.
+            ExprKind::Map(v) if want.is_none() && v.len() > 1 && v.iter().all(|x| matches!(x.0.k, ExprKind::Str(..)) && field_name(&x.0).is_some()) && {
+                let mut ts = v.iter().map(|x| self.expr(&x.1, None).map_or(ERR, |h| h.ty)).collect::<Vec<_>>();
+                ts.dedup();
+                ts.len() > 1 && !ts.contains(&ERR) && ts.iter().any(|t| !matches!(*t, INT | FLOAT))
+            } => {
+                let named = v.iter().map(|(k, x)| (Expr { k: ExprKind::Name(format!("{}", field_name(k).unwrap().s)), span: k.span }, x)).collect::<Vec<_>>();
+                self.record(&named, sp)
             }
             ExprKind::Map(v) => {
                 let kv = match want.map(|t| self.types.get(t)) {
@@ -2429,6 +2543,15 @@ impl<'a> Checker<'a> {
             if let ExprKind::Range(lo, hi, _) = &b.k {
                 return Err(Diag::new("E022", sp, "`in` looks in arrays, maps and strings").fix("compare with both ends", sp, format!("({0} >= {1} && {0} < {2})", self.text(a.span), self.text(lo.span), self.text(hi.span))));
             }
+            let list;
+            let b = match &b.k {
+                // `x in ("a", "b")`
+                ExprKind::Tuple(v) => {
+                    list = Expr { k: ExprKind::Array(v.clone()), span: b.span };
+                    &list
+                }
+                _ => b,
+            };
             let y = self.expr(b, None)?;
             return match self.types.get(y.ty) {
                 T::Array(e) => {
@@ -2494,6 +2617,13 @@ impl<'a> Checker<'a> {
         if t != y.ty {
             if t == ERR || y.ty == ERR {
                 return Err(Diag::new("", sp, ""));
+            }
+            if let (Mul, INT, ExprKind::Array(v)) = (op, y.ty, &a.k) {
+                if let [x] = &v[..] {
+                    // `[0] * n`
+                    let e = Expr { k: ExprKind::Fill(Box::new(x.clone()), Box::new(b.clone())), span: sp };
+                    return self.expr(&e, want);
+                }
             }
             if (op, t, y.ty) == (Mul, STR, INT) {
                 return mk(HK::B(Bi::StrRepeat, vec![x, y]), STR);
@@ -2631,7 +2761,11 @@ impl<'a> Checker<'a> {
         match n {
             "print" | "eprint" => {
                 let mut v = vec![];
-                for x in a {
+                // `print(a, b, sep=", ", end="")`
+                let named = |s: &str| a.iter().find(|x| x.name.as_ref().is_some_and(|n| n.s == s));
+                let (sep, end) = (named("sep"), named("end"));
+                let a: Vec<Arg> = a.iter().filter(|x| !x.name.as_ref().is_some_and(|n| matches!(n.s.as_str(), "sep" | "end" | "file" | "flush"))).cloned().collect();
+                for x in &a {
                     let h = self.expr(&x.e, None)?;
                     if h.ty == VOID {
                         return Err(Diag::new("E022", x.e.span, "this has no value"));
@@ -2640,6 +2774,22 @@ impl<'a> Checker<'a> {
                     v.push(h);
                 }
                 self.effects.push((self.cur, 'p', sp, None, inflow));
+                if sep.is_some() || end.is_some() {
+                    let mut part = |x: Option<&Arg>, d: &str| match x {
+                        Some(x) => self.expr_as(&x.e, STR),
+                        None => Ok(HExpr { k: HK::Str(d.into()), ty: STR, span: sp }),
+                    };
+                    let (sep, end) = (part(sep, " ")?, part(end, "\n")?);
+                    let mut all = vec![];
+                    for (i, h) in v.into_iter().enumerate() {
+                        if i > 0 {
+                            all.push(sep.clone());
+                        }
+                        all.push(h);
+                    }
+                    all.push(end);
+                    return mk(if n == "print" { Bi::Put } else { Bi::Eput }, all, VOID);
+                }
                 mk(if n == "print" { Bi::Print } else { Bi::Eprint }, v, VOID)
             }
             "len" => {
@@ -2718,10 +2868,28 @@ impl<'a> Checker<'a> {
                 let k = ExprKind::Comp(Box::new(x()), vec![Name { s: "x".into(), span: sp }], Box::new(a[0].e.clone()), None);
                 self.expr(&e(k), want)
             }
+            "bool" if a.len() == 1 => self.cond(&a[0].e),
+            "ord" if a.len() == 1 => {
+                let v = self.args(n, a, &[STR], sp)?;
+                mk(Bi::Ord, v, INT)
+            }
+            "chr" if a.len() == 1 => {
+                let v = self.args(n, a, &[INT], sp)?;
+                mk(Bi::Chr, v, STR)
+            }
+            "divmod" if a.len() == 2 => {
+                let e = |k| Expr { k, span: sp };
+                let (x, y) = (a[0].e.clone(), a[1].e.clone());
+                let div = e(ExprKind::Call(Box::new(Expr { k: ExprKind::Name("floor_div".into()), span: ns }), a.to_vec()));
+                self.expr(&e(ExprKind::Tuple(vec![div, e(ExprKind::Bin(BinOp::Rem, Box::new(x), Box::new(y)))])), None)
+            }
             "reversed" if a.len() == 1 => {
                 let h = self.expr(&a[0].e, None)?;
                 let h = if matches!(self.types.get(h.ty), T::Array(_)) { h } else {
-                    if matches!(h.ty, INT | FLOAT | STR | BOOL) {
+                    if h.ty == STR {
+                        return mk(Bi::StrTurn, vec![h, HExpr { k: HK::Int(1), ty: INT, span: sp }], STR);
+                    }
+                    if matches!(h.ty, INT | FLOAT | BOOL) {
                         return Err(Diag::new("E022", a[0].e.span, format!("`reversed` turns an array round, not {}", self.types.name(h.ty))));
                     }
                     let list = Expr { k: ExprKind::Call(Box::new(Expr { k: ExprKind::Name("list".into()), span: ns }), a.to_vec()), span: sp };
@@ -2733,6 +2901,9 @@ impl<'a> Checker<'a> {
                 Ok(block(vec![HS { k: SK::Let(tmp, h), span: sp }, HS { k: SK::Reverse(p), span: sp }], HExpr { k: HK::Var(tmp), ty: t, span: sp }))
             }
             "enumerate" if matches!(a.len(), 1 | 2) => {
+                let t = self.expr(&a[0].e, None).map_or(ERR, |h| h.ty);
+                let list = matches!(self.types.get(t), T::Map(..)).then(|| Expr { span: sp, k: ExprKind::Call(Box::new(Expr { k: ExprKind::Name("list".into()), span: ns }), vec![Arg { name: None, mutable: None, e: a[0].e.clone() }]) });
+                let over = list.unwrap_or_else(|| a[0].e.clone());
                 let e = |k| Expr { k, span: sp };
                 let name = |s: &str| e(ExprKind::Name(s.into()));
                 let i = match a.get(1) {
@@ -2740,7 +2911,7 @@ impl<'a> Checker<'a> {
                     None => name("at"),
                 };
                 let names = ["at", "x"].map(|s| Name { s: s.into(), span: sp }).to_vec();
-                self.expr(&e(ExprKind::Comp(Box::new(e(ExprKind::Tuple(vec![i, name("x")]))), names, Box::new(a[0].e.clone()), None)), want)
+                self.expr(&e(ExprKind::Comp(Box::new(e(ExprKind::Tuple(vec![i, name("x")]))), names, Box::new(e(ExprKind::Call(Box::new(name("enumerate")), vec![Arg { name: None, mutable: None, e: over }]))), None)), want)
             }
             "set" if a.len() == 1 => {
                 let e = |k| Expr { k, span: sp };
@@ -2956,10 +3127,25 @@ impl<'a> Checker<'a> {
                 let lo = if a.len() == 1 { e(ExprKind::Int(0)) } else { a[0].e.clone() };
                 let hi = a[(a.len() > 1) as usize].e.clone();
                 let step = match a.get(2).map(|s| &s.e.k) {
-                    None => 1,
-                    Some(ExprKind::Int(k)) if *k != 0 => *k,
-                    Some(ExprKind::Neg(k)) if matches!(k.k, ExprKind::Int(1..)) => if let ExprKind::Int(k) = k.k { -k } else { 1 },
-                    _ => return Err(Diag::new("E023", a[2].e.span, "write the step out as a number, such as 2 or -1").note(None, "for another step, use `while`")),
+                    None => Some(1),
+                    Some(ExprKind::Int(k)) if *k != 0 => Some(*k),
+                    Some(ExprKind::Neg(k)) => if let ExprKind::Int(k @ 1..) = k.k { Some(-k) } else { None },
+                    Some(ExprKind::Int(_)) => return Err(Diag::new("E023", a[2].e.span, "a step of 0 goes nowhere")),
+                    _ => None,
+                };
+                let Some(step) = step else {
+                    // Known only when it runs.
+                    let up = |s: Expr| self_range(&lo, &hi, s, sp);
+                    let s = &a[2].e;
+                    let neg = e(ExprKind::Neg(Box::new(s.clone())));
+                    let down = {
+                        // From `lo` down to `hi`: the same steps up from `-lo` to `-hi`.
+                        let m = |x: &Expr| e(ExprKind::Neg(Box::new(x.clone())));
+                        self_range(&m(&lo), &m(&hi), neg, sp)
+                    };
+                    let minus = e(ExprKind::Comp(Box::new(e(ExprKind::Neg(Box::new(x())))), vec![Name { s: "range at".into(), span: sp }], Box::new(down), None));
+                    let is_up = e(ExprKind::Bin(BinOp::Gt, Box::new(s.clone()), Box::new(e(ExprKind::Int(0)))));
+                    return self.expr(&e(ExprKind::If(Box::new(is_up), Box::new(up(s.clone())), Box::new(minus))), want);
                 };
                 let (up, down) = if step > 0 { (hi, lo.clone()) } else { (lo.clone(), hi) };
                 let far = bin(BinOp::Add, bin(BinOp::Sub, up, down), e(ExprKind::Int(step.abs() - 1)));
@@ -3027,8 +3213,25 @@ impl<'a> Checker<'a> {
                 if self.vars[p.root as usize].depth < self.flows.len() {
                     return Err(Diag::new("E030", sp, "a `flow` can't `pop` an outside variable"));
                 }
+                if let [i] = a {
+                    // `xs.pop(0)`
+                    let n = Name { s: "remove at".into(), span: n.span };
+                    let at = Expr { k: ExprKind::Index(Box::new(o.clone()), Box::new(i.e.clone())), span: sp };
+                    let h = self.expr(&at, Some(e))?;
+                    let x = self.temp(e, sp);
+                    let out = self.method_stmt(o, &n, a, sp)?.unwrap();
+                    return Ok(block(vec![HS { k: SK::Let(x, h), span: sp }, HS { k: out, span: sp }], HExpr { k: HK::Var(x), ty: e, span: sp }));
+                }
                 self.args("pop", a, &[], sp)?;
                 return Ok(HExpr { k: HK::Pop(Box::new(p)), ty: e, span: sp });
+            }
+            if let (T::Map(_, v), 1 | 2) = (self.types.get(p.ty), a.len()) {
+                let k = Expr { k: ExprKind::Method(Box::new(o.clone()), Name { s: "get".into(), span: n.span }, a.to_vec()), span: sp };
+                let at = Expr { k: ExprKind::Index(Box::new(o.clone()), Box::new(a[0].e.clone())), span: sp };
+                let h = self.expr(if a.len() == 1 { &at } else { &k }, Some(v))?;
+                let x = self.temp(v, sp);
+                let out = self.method_stmt(o, &Name { s: "remove".into(), span: n.span }, &a[..1], sp)?.unwrap();
+                return Ok(block(vec![HS { k: SK::Let(x, h), span: sp }, HS { k: out, span: sp }], HExpr { k: HK::Var(x), ty: v, span: sp }));
             }
         }
         let h = self.expr(o, None)?;
@@ -3081,7 +3284,7 @@ impl<'a> Checker<'a> {
                     "contains" => with(self, Bi::StrContains, &[STR], BOOL),
                     "starts_with" => with(self, Bi::StrStarts, &[STR], BOOL),
                     "ends_with" => with(self, Bi::StrEnds, &[STR], BOOL),
-                    "find" => with(self, Bi::StrFind, &[STR], INT),
+                    "find" | "index" => with(self, Bi::StrFind, &[STR], INT),
                     "split" | "rsplit" if a.len() == 2 => {
                         let x = self.expr_as(&a[0].e, STR)?;
                         let ExprKind::Int(n @ 1..) = a[1].e.k else { return Err(Diag::new("E023", a[1].e.span, "write the number of cuts out, as in `s.split(\" \", 1)`")) };
@@ -3092,6 +3295,19 @@ impl<'a> Checker<'a> {
                     "count" => with(self, Bi::StrCount, &[STR], INT),
                     "rfind" => with(self, Bi::StrRFind, &[STR], INT),
                     "title" => with(self, Bi::StrTitle, &[], STR),
+                    "capitalize" => {
+                        self.args(m, a, &[], sp)?;
+                        mk(Bi::StrTurn, vec![h, HExpr { k: HK::Int(0), ty: INT, span: sp }], STR)
+                    }
+                    "zfill" | "rjust" | "ljust" | "center" if a.len() == 1 || a.len() == 2 && m != "zfill" => {
+                        let w = self.expr_as(&a[0].e, INT)?;
+                        let fill = match a.get(1) {
+                            Some(x) => self.expr_as(&x.e, STR)?,
+                            None => HExpr { k: HK::Str(if m == "zfill" { "0" } else { " " }.into()), ty: STR, span: sp },
+                        };
+                        let how = match m { "zfill" => 0, "rjust" => 1, "ljust" => 2, _ => 3 };
+                        mk(Bi::StrPad, vec![h, w, fill, HExpr { k: HK::Int(how), ty: INT, span: sp }], STR)
+                    }
                     "strip" | "lstrip" | "rstrip" => {
                         let set = if a.is_empty() { HExpr { k: HK::Str(String::new()), ty: STR, span: sp } } else { self.args(m, a, &[STR], sp)?.remove(0) };
                         let ends = HExpr { k: HK::Int(match m { "strip" => 3, "lstrip" => 1, _ => 2 }), ty: INT, span: sp };
@@ -3138,7 +3354,7 @@ impl<'a> Checker<'a> {
                     "first" => with(self, Bi::ArrFirst, &[INT], t),
                     "last" => with(self, Bi::ArrLast, &[INT], t),
                     "contains" => with(self, Bi::ArrContains, &[e], BOOL),
-                    "index_of" => with(self, Bi::ArrIndexOf, &[e], INT),
+                    "index_of" | "index" => with(self, Bi::ArrIndexOf, &[e], INT),
                     "join" if e == STR => with(self, Bi::ArrJoin, &[STR], STR),
                     "sum" if num => with(self, Bi::ArrSum, &[], e),
                     "max" if num || e == STR => with(self, Bi::ArrMax, &[], e),
@@ -3264,4 +3480,14 @@ fn has_break(b: &Block) -> bool {
         StmtKind::If(_, a, b) => has_break(a) || b.as_ref().is_some_and(has_break),
         _ => false,
     })
+}
+
+/// The numbers from `lo` to `hi` in steps of `step`, which is more than 0.
+fn self_range(lo: &Expr, hi: &Expr, step: Expr, span: Span) -> Expr {
+    let e = |k| Expr { k, span };
+    let bin = |op, a: Expr, b: Expr| e(ExprKind::Bin(op, Box::new(a), Box::new(b)));
+    let far = bin(BinOp::Sub, bin(BinOp::Add, bin(BinOp::Sub, hi.clone(), lo.clone()), step.clone()), e(ExprKind::Int(1)));
+    let n = e(ExprKind::Call(Box::new(e(ExprKind::Name("int".into()))), vec![Arg { name: None, mutable: None, e: bin(BinOp::Div, far, step.clone()) }]));
+    let v = bin(BinOp::Add, lo.clone(), bin(BinOp::Mul, e(ExprKind::Name("range step".into())), step));
+    e(ExprKind::Comp(Box::new(v), vec![Name { s: "range step".into(), span }], Box::new(e(ExprKind::Range(Box::new(e(ExprKind::Int(0))), Box::new(n), false))), None))
 }

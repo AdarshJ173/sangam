@@ -2281,12 +2281,12 @@ impl<'h> Lower<'h> {
                 let one = self.int(1);
                 vec![self.bin(Op::Shr, x, one)]
             }
-            Bi::Print | Bi::Eprint => {
+            Bi::Print | Bi::Eprint | Bi::Put | Bi::Eput => {
                 let vals: Vec<Vec<Vec<V>>> = v.iter().map(|x| match &x.k { HK::Interp(p) => self.pieces(p), _ => vec![self.expr(x)] }).collect();
-                let err = self.int((b == Bi::Eprint) as i64);
+                let err = self.int(matches!(b, Bi::Eprint | Bi::Eput) as i64);
                 self.rt(rf::rt_sink_std as usize, &[err], None);
                 for (i, (x, w)) in v.iter().zip(&vals).enumerate() {
-                    if i > 0 {
+                    if i > 0 && matches!(b, Bi::Print | Bi::Eprint) {
                         let sp: &'static [u8] = b" ";
                         let (a, n) = (self.int(sp.as_ptr() as i64), self.int(1));
                         self.rt(rf::rt_put_str as usize, &[a, n], None);
@@ -2296,7 +2296,8 @@ impl<'h> Lower<'h> {
                         _ => self.put(x.ty, &w[0], None),
                     }
                 }
-                self.rt(rf::rt_sink_line as usize, &[], None);
+                let line = self.int(matches!(b, Bi::Print | Bi::Eprint) as i64);
+                self.rt(rf::rt_sink_line as usize, &[line], None);
                 vec![]
             }
             Bi::ToStr => {

@@ -59,7 +59,7 @@ flow p in files("src/**/*.{c,h}"): ..               # and inside it `for i, line
 - Times: `time(s)` turns ISO, web log, mail and syslog times into seconds; `time(s, "%d.%m.%Y")` others; `format_time(t, "%Y-%m-%d %H:%M")`.
 - Reading a missing `m[k]` stops the program; `m.get(k, 0)`, `k in m`. `m.top(10)` is `most_common(10)` with ties by key; `m.sorted()` goes by key.
 - Sets are maps to `true`: `sorted(a & b)`, `a | b`, `a - b`, `len(a)`. Arrays and maps print as JSON.
-- `x // 60` works with a plain number on the right; otherwise write `int(a / b)`, since `//` also starts a comment, as `#` does.
+- `#` starts a comment; `//` after a value divides, as in Python. `None` and `try` don't exist: give fields and variables a start value.
 - Text is counted in bytes: `len(s)`, `s[2:5]`. `s[0]` and `s[-1]` are one character.
 - Parameters need types: `def f(a: int, b: [str], c: {str: float}) -> (int, str):`. `def main(path: str, top: int = 10) reads path:` takes
   arguments: `sangam run job.sgm app.jsonl --top 5`.
