@@ -32,10 +32,69 @@ fn ok() {
             let (c, o, e) = sangam(&["test", "--threads", t, &f]);
             assert!(c == 0, "{} on {} threads\n{}{}", f, t, o, e);
         }
-        // The same without the wide vector instructions.
-        let o = Command::new(env!("CARGO_BIN_EXE_sangam")).args(["test", &f]).env("SANGAM_NO_AVX512", "1").output().unwrap();
-        assert!(o.status.success(), "{} without AVX-512\n{}{}", f, String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
+        // The same without the wide vector instructions, and with nothing but what every x86-64 has.
+        for off in [&["SANGAM_NO_AVX512"][..], &["SANGAM_NO_AVX512", "SANGAM_NO_AVX2"]] {
+            let o = Command::new(env!("CARGO_BIN_EXE_sangam")).args(["test", &f]).envs(off.iter().map(|k| (k, "1"))).output().unwrap();
+            assert!(o.status.success(), "{} with {:?}\n{}{}", f, off, String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
+        }
     }
+}
+
+/// A processor that really lacks AVX, BMI and SSE 4 finds instructions that nobody asked about. Needs `qemu-user-static`.
+#[test]
+fn oldest_processor() {
+    let qemu = |cpu: &str, a: &[&str]| Command::new("qemu-x86_64-static").args(["-cpu", cpu, env!("CARGO_BIN_EXE_sangam")]).args(a).output();
+    if qemu("kvm64", &["help"]).is_err() {
+        return eprintln!("no qemu-x86_64-static here, so this test did nothing");
+    }
+    let d = format!("{}/sangam-old-cpu-{}", std::env::temp_dir().display(), std::process::id());
+    std::fs::create_dir_all(&d).unwrap();
+    std::fs::write(format!("{}/a.log", d), "10.0.0.7 GET /a/b?c=1 200 0.25 \"some words\"\n".repeat(120_000)).unwrap();
+    std::fs::write(format!("{}/a.csv", d), format!("a,b,c\n{}", "1,x,2.5\n22,\"y, z\",-3e2\n".repeat(9_000))).unwrap();
+    std::fs::write(format!("{}/a.jsonl", d), "{\"a\":1,\"x\":{\"b\":[1,2,{\"c\":\"}\"}]},\"s\":\"q\\\"\"}\n".repeat(9_000)).unwrap();
+    let p = format!("{}/a.sgm", d);
+    std::fs::write(&p, r#"struct R { a: int, b: str, c: float }
+struct J { a: int, s: str }
+fn main(d: str) reads d {
+    var h = 1
+    var f = 0.5
+    for i in 0..9000 {
+        let k = i % 61
+        h = h ^ (h << k) ^ (i >> (k % 7))
+        f = sqrt(abs(f - float(i))) + min(f, 3.5) / 2.25 - max(-f, 1.5) * floor(f) * 0.01 + ceil(f / 3.0) - round(f)
+    }
+    print(h, f, -f, int(f), f < 2.0, f == f)
+    var by: {str: int} = {}
+    var n = 0
+    flow l in lines(d + "/a.log") {
+        n += len(l)
+        if l.contains("no such text in any of these lines") { n += 1 }
+        for w in l.split(" ") { by[w] += 1 } }
+    flow l in scan(d + "/a.log", "{ip} GET {p} {s:int} {t:float} ") {
+        by[l.ip] += l.s
+        if l.p.matches(r"^/\w+/[a-c]") { n += 1 } }
+    var s = 0.0
+    for r in csv(d + "/a.csv", R) {
+        s += r.c
+        by[r.b] += r.a
+    }
+    flow r in json(d + "/a.jsonl", J) { by[r.s] += r.a }
+    var v = [i * 7919 % 100003 for i in 0..50000]
+    v.sort()
+    print(n, s, by, v[25000])
+}
+"#).unwrap();
+    // Once to read, once more from what the first run has kept.
+    let run = |a: &[&str]| Command::new(env!("CARGO_BIN_EXE_sangam")).args(a).env("SANGAM_CACHE", format!("{}/c1", d)).output().unwrap();
+    let want = run(&["run", &p, &d]);
+    assert!(want.status.success(), "{}", String::from_utf8_lossy(&want.stderr));
+    for cpu in ["kvm64", "Nehalem", "SandyBridge", "Haswell"] {
+        for _ in 0..2 {
+            let got = Command::new("qemu-x86_64-static").args(["-cpu", cpu, env!("CARGO_BIN_EXE_sangam"), "run", &p, &d]).env("SANGAM_CACHE", format!("{}/{}", d, cpu)).output().unwrap();
+            assert!(got.status.success() && got.stdout == want.stdout, "{}: {:?}\n{}{}", cpu, got.status, String::from_utf8_lossy(&got.stdout), String::from_utf8_lossy(&got.stderr));
+        }
+    }
+    std::fs::remove_dir_all(d).unwrap();
 }
 
 #[test]

@@ -30,6 +30,8 @@ pub struct Asm {
     pub pool: Vec<u64>,
     /// Calls to other compiled functions.
     pub calls: Vec<(usize, u32)>,
+    /// For processors without AVX2 and BMI2: only instructions that every x86-64 has.
+    pub old: bool,
 }
 
 pub const RAX: u8 = 0;
@@ -242,6 +244,18 @@ impl Asm {
     }
     /// shl 1, shr 3, sar 2 by a register (BMI2 shlx, shrx, sarx): `d = s >> c`.
     pub fn shx(&mut self, pp: u8, d: u8, s: Rm, c: u8) {
+        if self.old {
+            // In rax, which is scratch, with the count in cl for a moment.
+            self.mov(RAX, s);
+            if c != RCX {
+                self.op(&[0x87], c, Rm::R(RCX));
+            }
+            self.op(&[0xD3], match pp { 1 => 4, 3 => 5, _ => 7 }, Rm::R(RAX));
+            if c != RCX {
+                self.op(&[0x87], c, Rm::R(RCX));
+            }
+            return self.mov(d, Rm::R(RAX));
+        }
         let (x, b) = match s {
             Rm::R(r) => (0, r >> 3 & 1),
             Rm::M(a) => (a.idx.map(|i| i.0 >> 3 & 1).unwrap_or(0), a.base >> 3 & 1),
@@ -301,6 +315,9 @@ impl Asm {
     /// `n`: bytes of the memory operand, for EVEX's compressed displacement.
     #[allow(clippy::too_many_arguments)]
     pub fn vex(&mut self, pp: u8, map: u8, w: bool, l: u8, op: u8, d: u8, v: u8, rm: Rm, imm: Option<u8>) {
+        if self.old {
+            return self.sse(pp, map, w, op, d, v, rm, imm);
+        }
         let high = d > 15 || v > 15 && v != 255 || matches!(rm, Rm::R(x) if x > 15);
         if l == 2 || high {
             // Every EVEX instruction on doubles has W set.
@@ -319,6 +336,36 @@ impl Asm {
             self.u8(0xC4);
             self.u8((!(d >> 3) & 1) << 7 | (1 - x) << 6 | (1 - b) << 5 | map);
             self.u8((w as u8) << 7 | (!vv & 15) << 3 | pp);
+        }
+        self.u8(op);
+        self.modrm(d, rm, imm.is_some() as u32);
+        if let Some(i) = imm {
+            self.u8(i)
+        }
+    }
+    /// The same for a scalar in the encoding from before AVX, where the result replaces the first operand.
+    #[allow(clippy::too_many_arguments)]
+    fn sse(&mut self, pp: u8, map: u8, w: bool, op: u8, d: u8, v: u8, mut rm: Rm, imm: Option<u8>) {
+        // These have one operand; a converted number goes into whatever the register held.
+        let one = v == 255 || matches!(op, 0x51 | 0x2A);
+        if !one && d != v {
+            if matches!(rm, Rm::R(r) if r == d) {
+                // xmm14 and xmm15 are scratch, and at most one of them is an operand here.
+                let t = if v == 15 { 14 } else { 15 };
+                self.movapd(t, d);
+                rm = Rm::R(t);
+            }
+            self.movapd(d, v);
+        }
+        if pp > 0 {
+            self.u8([0, 0x66, 0xF3, 0xF2][pp as usize]);
+        }
+        self.rex(w, d, rm, false);
+        self.u8(0x0F);
+        match map {
+            2 => self.u8(0x38),
+            3 => self.u8(0x3A),
+            _ => {}
         }
         self.u8(op);
         self.modrm(d, rm, imm.is_some() as u32);
@@ -373,6 +420,9 @@ impl Asm {
         }
     }
     pub fn vzeroupper(&mut self) {
+        if self.old {
+            return;
+        }
         self.b.extend_from_slice(&[0xC5, 0xF8, 0x77]);
     }
     // Scalar double shorthands.

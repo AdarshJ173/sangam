@@ -133,7 +133,7 @@ impl Prog {
     /// Runs function `f` with ready-made argument words.
     pub fn call(&self, c: &mut Ctx, f: usize, args: &[(i64, bool)]) -> Result<(), Failure> {
         // Arguments of `main` go through a small stub: put them where the convention wants them.
-        let mut a = Asm::default();
+        let mut a = Asm { old: simd::level() == 0, ..Asm::default() };
         let (mut ni, mut nf) = (0usize, 0usize);
         for (v, fl) in args {
             if *fl {

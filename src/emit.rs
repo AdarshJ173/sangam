@@ -50,7 +50,7 @@ enum Src {
 }
 
 pub fn emit_all(funcs: &mut [Func], wide: bool) -> Code {
-    let mut asm = Asm::default();
+    let mut asm = Asm { old: crate::rt::simd::level() == 0, ..Asm::default() };
     let mut entry = vec![];
     let unwind = asm.label();
     for f in funcs.iter_mut() {

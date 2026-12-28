@@ -75,7 +75,7 @@ Small enough to learn from one page, because no model has been trained on it.
 
 - The compiler goes from source to x86-64 machine code in memory, with its own SSA form, register
   allocator and encoder. No LLVM: for a program that runs once, LLVM's time is part of the run.
-- Vector code needs AVX-512. Without it the same loops run in scalar code and give the same bits.
+- Any x86-64 processor will do; AVX2 and AVX-512 are used where they are. Vector code needs AVX-512. Without it the same loops run in scalar code and give the same bits.
 - When vector code meets something unusual (an overflow, a bad index) it abandons the chunk and the
   scalar version reruns it, which reports the exact error. That's safe because a chunk commits its
   merges only at the end.

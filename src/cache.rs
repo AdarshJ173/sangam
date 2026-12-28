@@ -86,7 +86,50 @@ pub fn digest(b: &[u8]) -> Hash {
         let _ = c;
         h.word(1)
     }
-    unsafe { go(b) }
+    if crate::rt::simd::level() > 0 {
+        return unsafe { go(b) };
+    }
+    plain(b)
+}
+/// The same as `digest`, for processors without AVX2.
+fn plain(b: &[u8]) -> Hash {
+    const K: [u64; 4] = [0x8e2443f7744608b8, 0x2172ffcc7dd05a82, 0x78e5c0cc4ee679cb, 0x1f67b3b7a4a44072];
+    const K2: [u64; 4] = [0x4ef90da297486471, 0xa32e531b8b65d088, 0xcb00c391bb52283c, 0x4c263a81e69035e0];
+    let step = |s: &mut [u64; 4], d: &[u8], k: [u64; 4]| {
+        let d: [u64; 4] = std::array::from_fn(|i| u64::from_le_bytes(d[i * 8..i * 8 + 8].try_into().unwrap()));
+        for i in 0..4 {
+            let t = d[i] ^ k[i];
+            let r = s[i].rotate_left(5).wrapping_add((t & 0xffff_ffff) * (t >> 32)).wrapping_add(d[i ^ 1]);
+            s[i] = r ^ r >> 47;
+        }
+    };
+    let (mut x, mut y) = (K2, K);
+    for (round, part) in b.chunks(4096).enumerate() {
+        let r = mix(round as u64, 0x9e3779b97f4a7c15);
+        let (ka, kb) = (K.map(|k| k ^ r), K2.map(|k| k.wrapping_add(r)));
+        for c in part.chunks_exact(64) {
+            step(&mut x, &c[..32], ka);
+            step(&mut y, &c[32..], kb);
+        }
+    }
+    let mut h = Hash(b.len() as u64, !(b.len() as u64));
+    for v in x.into_iter().chain(y) {
+        h = h.word(v);
+    }
+    for t in b[b.len() / 64 * 64..].chunks(8) {
+        let mut c = [0u8; 8];
+        c[..t.len()].copy_from_slice(t);
+        h = h.word(u64::from_le_bytes(c));
+    }
+    h.word(1)
+}
+#[test]
+fn digests_agree() {
+    let b: Vec<u8> = (0..20_000u64).map(|i| (mix(i, 0x9e3779b97f4a7c15) >> 9) as u8).collect();
+    for n in (0..300).chain(4000..4200).chain([8191, 8192, 8193, 20_000]) {
+        let (a, p) = (digest(&b[..n]), plain(&b[..n]));
+        assert_eq!((a.0, a.1), (p.0, p.1), "{} bytes", n);
+    }
 }
 
 /// The code a flow's result depends on: its own text and that of every function it can reach, all

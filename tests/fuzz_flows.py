@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Random numeric flows: the vector and the scalar version must agree on every bit and every error.
+"""Random numeric flows: the vector version, the scalar one and the one for processors without AVX2 must agree
+on every bit and every error.
 
     python3 tests/fuzz_flows.py [programs] [seed]
 """
@@ -195,7 +196,7 @@ def one(seed):
     f = f"{TMP}/{seed}.sgm"
     open(f, "w").write(src)
     res, wide = [], (0, 0)
-    for env in ({}, {"SANGAM_NO_AVX512": "1"}):
+    for env in ({}, {"SANGAM_NO_AVX512": "1"}, {"SANGAM_NO_AVX512": "1", "SANGAM_NO_AVX2": "1"}):
         try:
             r = subprocess.run([SGM, "run", "--time", "--no-cache", "--threads", "1" if seed % 3 == 0 else "4", f], capture_output=True, env={**os.environ, **env}, timeout=20)
             # The last line but the errors says how many chunks the vector version finished.
@@ -206,7 +207,7 @@ def one(seed):
             res.append((r.returncode, r.stdout, "\n".join(err)))
         except subprocess.TimeoutExpired:
             res.append(("timeout", b"", ""))
-    bad = res[0] != res[1] or res[0][0] not in (0, 101, 1)
+    bad = res[0] != res[1] or res[1] != res[2] or res[0][0] not in (0, 101, 1)
     if not bad:
         os.unlink(f)
     return seed, bad, res, wide

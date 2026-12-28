@@ -21,6 +21,16 @@ unsafe fn text<'a>(p: *const u8, n: usize) -> std::borrow::Cow<'a, str> {
 pub unsafe extern "C" fn rt_alloc(c: C, n: usize) -> *mut u8 {
     (*c).arena.alloc(n)
 }
+/// For processors that can't round by themselves. `x` and the result are the bits of floats.
+pub extern "C" fn rt_round(_: C, how: i64, x: i64) -> i64 {
+    let x = f64::from_bits(x as u64);
+    match how {
+        0 => x.round_ties_even(),
+        1 => x.floor(),
+        2 => x.ceil(),
+        _ => x.trunc(),
+    }.to_bits() as i64
+}
 pub unsafe extern "C" fn rt_copy(c: C, ty: Ty, w: *mut i64, a: *mut super::arena::Arena) {
     let o = ops(c);
     let to = if a.is_null() { &mut (*c).arena as *mut _ } else { a };
@@ -1593,7 +1603,7 @@ pub fn find(h: &[u8], n: &[u8]) -> i64 {
         }
         -1
     }
-    if hl >= nl + 31 {
+    if hl >= nl + 31 && super::simd::level() > 0 {
         let r = unsafe { wide(h, n, &mut i) };
         if r >= 0 {
             return r;

@@ -2268,6 +2268,12 @@ impl<'h> Lower<'h> {
     fn builtin(&mut self, b: Bi, v: &[HExpr], e: &HExpr) -> Vec<V> {
         let f1 = |s: &mut Self, op: Op| {
             let x = s.expr(&v[0])[0];
+            if let (Op::FRound(how), 0) = (op, crate::rt::simd::level()) {
+                let x = s.emit(Op::BitsI, Cl::I, x, NONE, NONE, 0);
+                let how = s.int(how as i64);
+                let r = s.rt(rf::rt_round as usize, &[how, x], None);
+                return vec![s.emit(Op::BitsF, Cl::F, r, NONE, NONE, 0)];
+            }
             vec![s.emit(op, Cl::F, x, NONE, NONE, 0)]
         };
         match b {

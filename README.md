@@ -76,7 +76,7 @@ with Sangam had its guide, and it saved time but no tokens.
   question about [large ones](experiments/agents/round3/README.md) the two were level.
 - Blood, once compiled, ran the small web log faster, and ripgrep searches a source tree as fast with one short command.
   [All tools, all times](bench/RESULTS.md).
-- Only Linux on x86-64. No libraries, no network, no charts, no windows. For those, use Python.
+- Only Linux on x86-64 (any such processor; newer ones are faster). No libraries, no network, no charts, no windows. For those, use Python.
 
 ## Try it
 
