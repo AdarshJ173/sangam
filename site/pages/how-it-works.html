@@ -1,0 +1,53 @@
+title: How Sangam works: one merge rule, all cores, nothing read twice
+nav: How it works
+description: What happens when a Sangam program runs: it compiles in about a millisecond, splits the file over all cores, merges the pieces in order and keeps the fields it read for the next question.
+---
+<header class="page"><h1>How it works</h1>
+<p class="lead">A program is compiled, the file is cut into pieces, the cores share them out, and the pieces merge into one answer. Most of what makes Sangam quick happens the second time.</p></header>
+
+<section class="walk" aria-labelledby="h-walk">
+<h2 id="h-walk">The same file, five times</h2>
+<div class="stage" data-walk aria-hidden="true"></div>
+<ol class="steps">
+<li data-step="first"><h3>The first run</h3><p>The program becomes machine code in memory, in about a millisecond. The {{ mb(f.race["crates"]["bytes"]) }} file is cut into pieces that end at line ends. Each core takes the next free piece and fills its own small result. The results merge in the order of the file.</p><p class="figure"><b>{{ dur(f.bench["crates"]["me"]["run"]) }}</b> from start to answer</p></li>
+<li data-step="report"><h3>You change how the answer is printed</h3><p>The loop hasn't changed and neither has the file, so its result is still good. It is loaded, and only the code after the loop runs.</p><p class="figure"><b>{{ dur(f.bench["crates"]["me"]["report"]) }}</b> from the edit to the answer</p></li>
+<li data-step="question"><h3>You ask something else about the file</h3><p>From the second question on, the fields that a program reads are kept on disk, each in a small file of its own, along with other small fields that nobody has asked for yet. This costs about as much as the first run did.</p><p class="figure"><b>{{ dur(f.race["crates"]["each"][1]) }}</b> for the second of the {{ f.race["crates"]["n"] }} questions</p></li>
+<li data-step="kept"><h3>You, or another agent, ask again</h3><p>Now the fields come from disk, and the file itself stays closed. It doesn't matter who asked before: programs find each other's fields by name, with no server between them.</p><p class="figure"><b>{{ dur(facts.statistics.median(f.race["crates"]["each"][3:])) }}</b> median of the questions from the fourth on</p></li>
+<li data-step="grown"><h3>The file grows</h3><p>Pieces sit on a fixed grid, so new lines at the end leave the old pieces as they were. Only the new part is read. We test that the answers match, but have not timed it on this file.</p><p class="figure">not timed</p></li>
+</ol>
+<p class="cond">The drawing shows the idea, not the measurement. Times are from the {{ mb(f.race["crates"]["bytes"]) }} JSON file on 4 cores, {{ day(f.bench["crates"]["when"]) }}: {{ src("bench/RESULTS.md") }} and {{ src("experiments/followups/README.md") }}.</p>
+</section>
+
+<section class="prose" aria-labelledby="h-why">
+<h2 id="h-why">What the rule gives</h2>
+<p>A <code>flow</code> may touch the world outside it only by merging: <code>+=</code>, <code>max=</code>, <code>min=</code>, <code>push</code>, or the same through a map entry. Reading a variable that the loop merges into is a compile error. From that alone the compiler knows five things.</p>
+<dl class="gives">
+<div><dt>It can run on all cores</dt><dd>No iteration can see another, so pieces go to whichever core is free.</dd></div>
+<div><dt>The answer doesn't depend on the cores</dt><dd>Pieces have fixed sizes and merge in order. Sums of decimals and the order of map keys come out the same on 1 thread or 64.</dd></div>
+<div><dt>Number work runs many steps at once</dt><dd>On processors with AVX-512, loops over numbers run up to 32 iterations side by side. Anything odd, like an overflow, sends the piece back to the plain version.</dd></div>
+<div><dt>Results can be kept safely</dt><dd>A piece depends on the loop's code, the values it uses and the bytes it reads. If none of those changed, neither did the result.</dd></div>
+<div><dt>Memory looks after itself</dt><dd>Nothing an iteration makes can escape except through a merge, so its memory is freed in one step. There is no collector.</dd></div>
+</dl>
+</section>
+
+<section class="ruled" aria-labelledby="h-say">
+<div class="text"><h2 id="h-say">What the compiler says</h2><p>Each answer names the place, the reason and what to write instead. With a fix it is sure of, <code>sangam fix</code> applies it.</p></div>
+<div class="tryline"><pre class="code"><code>{{ color('flow r in json("data/app.jsonl", {service, ms: float}) {') }}</code></pre>{{ rule() }}<pre class="code"><code>}</code></pre></div>
+</section>
+
+<section class="prose" aria-labelledby="h-old">
+<h2 id="h-old">What is new here, and what isn't</h2>
+<p>None of the parts is new. Sawzall had loops that could only send to aggregators in 2005. Dex had state that you can only add to in 2021. IncPy kept the results of Python functions on disk in 2011, and databases have shared scans between queries for twenty years.</p>
+<p>What we haven't found elsewhere is one language where a single checked rule gives all of it, in a compiler quick enough to run a program once. If you know one, please open an issue and we will correct this page. {{ src("docs/PRIOR_ART.md", "What came before") }}, {{ src("docs/RESEARCH.md", "the papers we lean on") }}, {{ src("docs/CACHE.md", "what is kept on disk") }}.</p>
+</section>
+
+<section class="prose" aria-labelledby="h-lim">
+<h2 id="h-lim">Limits</h2>
+<ul>
+<li>Linux on x86-64 only.</li>
+<li>No libraries, no network, no windows, no charts. A program can't start other programs, and writes only to paths that it names.</li>
+<li>Kept fields take room: {{ round(f.race["crates"]["sangam_disk"]) }} MB for the {{ mb(f.race["crates"]["bytes"]) }} JSON file, about what DuckDB's table took ({{ round(f.race["crates"]["duckdb_disk"]) }} MB). The oldest go first above 2 GB.</li>
+<li>CSV and logs under 256 MB are read again each time, because reading them is quicker than keeping them.</li>
+<li>Records that hold lists or maps aren't shared between programs yet.</li>
+</ul>
+</section>

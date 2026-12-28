@@ -1,0 +1,24 @@
+title: The story of Sangam: what worked, what failed and what changed
+nav: Story
+description: How Sangam started, which ideas failed their tests, what two experiments changed about its purpose, and where it stands, with a commit for every step.
+---
+<header class="page"><h1>The story so far</h1>
+<p class="lead">Sangam began on {{ day(f.started) }}, and it is {{ f.ncommits }} commits old. It set out to be a language for any small program an agent writes. Two measurements ended that within hours, and this is how it went.</p></header>
+<section class="river">
+<canvas data-story aria-hidden="true"></canvas>
+<ol class="course">
+{{ story() }}
+</ol>
+<p class="cond">Times are UTC, from the commits. Ideas that joined the language come in from the side. Those that failed run dry.</p>
+</section>
+<section class="prose" aria-labelledby="h-now">
+<h2 id="h-now">Where it stands</h2>
+<p>Sangam passes its own test with agents on big files, and is behind on others that we publish beside it. It is young, it changes every day, and it has been used by us and by our test agents, as far as we know by nobody else.</p>
+<h3>Open questions</h3>
+<ul>
+<li>A harder round with agents, on new questions and with the shorter language.</li>
+<li>All tools timed again, with the changes made since.</li>
+<li>Whether agents really write programs as short as we do. Eight tasks took us {{ f"{f.lengths['now']:,}" }} characters in today's Sangam. Agents had needed {{ f"{f.lengths['before']:,}" }} in an earlier one and {{ f"{f.lengths['python']:,}" }} in Python.</li>
+<li>Many processes at once, and small containers.</li>
+</ul>
+</section>

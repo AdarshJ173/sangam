@@ -1,0 +1,24 @@
+title: The Sangam language: a short guide with working examples
+nav: Language
+description: The Sangam language on one page: JSON lines, CSV, logs, source trees, patterns, dates, joins and tests, with programs that run and what they print.
+---
+<header class="page"><h1>The language</h1>
+<p class="lead">It reads like Python with braces. Types are found from use, statements stand at the top level, and a script needs no setup. Each program below is run by the project's own checks, on small files in the repository.</p></header>
+<section class="examples">
+{{ example("json_logs", "JSON lines") }}
+{{ example("csv_report", "CSV, and arguments") }}
+{{ example("access_log", "Lines with a fixed shape") }}
+{{ example("log_dates", "Patterns and times") }}
+{{ example("last_state", "The last or best record for each key") }}
+{{ example("search_source", "A source tree") }}
+{{ example("join_files", "Two files") }}
+{{ example("package_json", "A whole JSON document") }}
+{{ example("parse_text", "Text by hand") }}
+{{ example("convert", "Writing a file") }}
+{{ example("tests", "Functions and tests") }}
+</section>
+<section class="prose guide" aria-labelledby="h-flow"><h2 id="h-flow">Flow or for</h2>
+{{ guide("`flow` or `for`", "Everything built in") }}</section>
+<section class="prose guide" aria-labelledby="h-all"><h2 id="h-all">Everything built in</h2>
+{{ guide("Everything built in", None) }}
+<p class="cond">From {{ src("skill/sangam/SKILL.md", "the guide that agents get") }}, which is also the shortest full description of the language.</p></section>

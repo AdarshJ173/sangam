@@ -1,0 +1,20 @@
+# Sangam
+
+> {{ C["description"] }} Sangam (संगम) means the place where rivers merge.
+
+- A `flow` loop runs its body on all cores and may only merge into what is outside it (`+=`, `max=`, `push`, map entries). The compiler rejects anything else, so answers don't depend on the number of cores and results can be kept and used again.
+- Nothing is loaded or built beforehand. A program compiles in about a millisecond, to machine code for Linux on x86-64. It runs nowhere else.
+- {{ f.race["crates"]["n"] }} different questions about {{ mb(f.race["crates"]["bytes"]) }} of JSON took {{ sec(f.race["crates"]["tools"]["sangam"][-1]) }} in all; DuckDB took {{ sec(f.race["crates"]["tools"]["process"][-1]) }} with its load and a new process each time, {{ sec(f.race["crates"]["tools"]["open"][-1]) }} in one open session ({{ runs_word(f.race["crates"]) }}, {{ day(f.race["crates"]["date"]) }}, 4 cores).
+- DuckDB is ahead after about {{ about(f.race["crates"]["meet"]) }} questions on that file. Python is the better choice for small files and anything that needs a library. Compiled Blood runs faster when building isn't counted.
+- Agents on files of several GB: {{ round(f.agents[4]["tools"]["sangam"]["median"]) }} s with Sangam, {{ round(f.agents[4]["tools"]["duckdb"]["median"]) }} s with DuckDB, {{ round(f.agents[4]["tools"]["python"]["median"]) }} s with Python (medians of six runs each, one model).
+
+## Pages
+
+{{ "\n".join(f"- [{m.get('nav', 'Home')}]({a}): {m['description']}" for _, m, a in pages) }}
+
+## Data and source
+
+- [All pages as plain text]({{ C["site"] }}llms-full.txt)
+- [Benchmark data as JSON]({{ C["site"] }}data/results.json)
+- [Source, benchmarks and experiments]({{ C["repository"] }})
+- [The guide that agents get]({{ C["repository"] }}/blob/main/skill/sangam/SKILL.md)

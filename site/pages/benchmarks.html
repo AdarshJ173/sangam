@@ -1,0 +1,48 @@
+title: Sangam benchmarks: against DuckDB, Polars, ripgrep, Rust, Go and Python
+nav: Benchmarks
+description: Timings of Sangam and {{ rivals() }} other tools on real public files, with the wins, the losses, the method and the raw data.
+---
+<header class="page"><h1>Benchmarks</h1>
+<p class="lead">Real public files, the same answer from every tool, and the losses left in. {{ day(f.bench["crates"]["when"]) }}, 4 cores of a virtual machine.</p></header>
+
+<section class="explore" aria-labelledby="h-jobs">
+<div class="head"><h2 id="h-jobs">Four jobs</h2>
+<p>Each line runs from the time to run a finished program <i class="key run"></i> to the time from changing it to seeing the new answer <i class="key loop"></i>. The gap is what building costs. The scale is logarithmic: each mark is ten times the one before.</p></div>
+{{ "".join(job(k) for k in f.bench) }}
+<div class="under"><p class="cond">Medians of three to five runs, compiler <code>{{ f.bench["crates"]["compiler"] }}</code>, {{ f.bench["crates"]["cpu"] }}, files already in memory. For Sangam the edit comes after one earlier run, whose kept results it may use, so it can be quicker than a first run. "DuckDB, loaded first" works on a copy that it made beforehand; that load is written beside it and not counted. {{ src("bench/RESULTS.md", "The full tables") }} also give processor time, memory and spread. {{ src("bench/run.py", "How it is timed") }}</p>
+<p class="cond">These programs are the ones each tool is good at, reviewed for speed, but people who know a rival better may write a faster one. If you do, please open an issue.</p></div>
+</section>
+
+<section class="racing" id="race" aria-labelledby="h-race">
+<div class="head"><h2 id="h-race">{{ f.race["crates"]["n"] }} questions in a row</h2>
+<p>Total time so far, load included. Choose a file, move along the questions, or let it go on until DuckDB catches up.</p></div>
+{{ race() }}
+<div class="under"><p class="cond">{{ runs_word(f.race["crates"]).capitalize() }}, {{ day(f.race["crates"]["date"]) }}. {{ src("experiments/followups/README.md", "Method and limits") }}</p>
+<p class="loses"><b>After enough questions DuckDB wins</b>, at about {{ about(f.race["crates"]["meet"]) }} on the JSON file and {{ about(f.race["covid"]["meet"]) }} on the CSV, if both keep the pace of their last 15.</p></div>
+</section>
+
+<section class="helped all" aria-labelledby="h-agents">
+<div class="text"><h2 id="h-agents">Coding agents, start to finish</h2>
+<p>Three rounds with fresh agents. Each round's tasks, answers and measures were fixed before its first run, and every transcript is in the repository.</p>
+<p>The first two rounds didn't go Sangam's way. They are why it now asks for less typing and is meant for big files only.</p></div>
+{{ strip([("Round 2: small files, up to 14 MB", 2, "ABCD"), ("Round 3: 936 MB of JSON", 3, "E"), ("Round 3: 65,549 source files", 3, "F"), ("Round 3: 98 MB of CSV", 3, "G"), ("Round 4: 7.2 GB of JSON", 4, "H"), ("Round 4: 1.3 GB of text", 4, "I")], 340) }}
+{{ rounds_table() }}
+<div class="under"><p class="cond">One model in all rounds, and few runs. Seconds on the clock for the whole run. In round 2 one Sangam run waited 120 s on a stray command of the agent's own, in round 4 another did the same, and in round 3 our own recorder slowed one Python run. All are kept in. {{ src("experiments/agents/round2/README.md", "Round 2") }}, {{ src("experiments/agents/round3/README.md", "round 3") }}, {{ src("experiments/agents/round4/README.md", "round 4") }}</p></div>
+</section>
+
+<section class="log" aria-labelledby="h-log">
+<div class="head"><h2 id="h-log">Every try at more speed</h2>
+<p>One line for each change to the engine, before and after on the same machine within minutes, building included and nothing kept from earlier runs. Some inputs here are generated.</p></div>
+{{ tries_table() }}
+<div class="under"><p class="cond">{{ src("experiments/speed/README.md") }}</p></div>
+</section>
+
+<section class="prose" aria-labelledby="h-method">
+<h2 id="h-method">How far to trust this</h2>
+<ul>
+<li>One machine: 4 virtual cores in a cloud. We haven't measured a laptop or a large server.</li>
+<li>Files were already in memory. From a cold disk, reading the disk would take much of the time for every tool.</li>
+<li>We picked the jobs and wrote the programs, for Sangam and for the others.</li>
+<li>Everything can be run again: {{ src("bench/real/fetch.py", "a script") }} fetches the files at fixed versions, and the raw timings are {{ src("bench/results", "in the repository") }}. This page's data is also one <a href="{{ url("data/results.json") }}">JSON file</a>.</li>
+</ul>
+</section>
