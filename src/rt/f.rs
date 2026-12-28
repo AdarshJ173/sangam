@@ -662,7 +662,7 @@ pub unsafe extern "C" fn rt_builtin(c: C, b: i64, ty: Ty, a: *const i64, o: *mut
                 return c.trap(e);
             }
             let v = super::flow::expand(&p).unwrap_or_default();
-            let v: Vec<&[u8]> = v.iter().filter(|p| std::path::Path::new(p).exists()).map(|p| std::slice::from_raw_parts(c.arena.copy(p.as_bytes()), p.len())).collect();
+            let v: Vec<&[u8]> = v.iter().filter(|f| p.contains('*') || std::path::Path::new(f).exists()).map(|p| std::slice::from_raw_parts(c.arena.copy(p.as_bytes()), p.len())).collect();
             *o = strs(c, &v);
         }
         Bi::Write | Bi::Append => {
@@ -671,8 +671,13 @@ pub unsafe extern "C" fn rt_builtin(c: C, b: i64, ty: Ty, a: *const i64, o: *mut
             if let Err(e) = c.shared.access.lock().unwrap().check(&p, true) {
                 return c.trap(e);
             }
-            let r = if bi == Bi::Write { super::flow::write(c.shared, &p, str2()) } else { std::fs::OpenOptions::new().append(true).create(true).open(&p).and_then(|mut f| f.write_all(str2())) };
-            super::flow::forget(c.shared, &p);
+            let r = if bi == Bi::Write {
+                super::flow::write(c.shared, &p, str2())
+            } else {
+                if super::flow::forget(c.shared, &p) {
+                    c.shared.replaced.store(true, std::sync::atomic::Ordering::Relaxed);
+                }
+                std::fs::OpenOptions::new().append(true).create(true).open(&p).and_then(|mut f| f.write_all(str2())) };
             if let Err(e) = r {
                 c.trap(format!("can't write `{}`: {}", p, super::io_text(&e)));
             }

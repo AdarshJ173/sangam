@@ -512,7 +512,7 @@ fn split_csv(s: &str, sep: char) -> Vec<String> {
 
 /// "file:line: what" plus the start of the offending text.
 pub fn locate(ctx: &Ctx, at: *const u8, what: &str) -> String {
-    for (path, m, _) in ctx.shared.files.lock().unwrap().iter() {
+    for (path, (m, _)) in ctx.shared.files.lock().unwrap().iter() {
         let (b, e) = (m.ptr as usize, m.ptr as usize + m.len);
         if (at as usize) >= b && (at as usize) <= e {
             let off = at as usize - b;

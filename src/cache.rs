@@ -154,8 +154,10 @@ pub struct Stat {
 }
 impl Stat {
     pub fn of(path: &str) -> Option<Stat> {
+        Self::from(&std::fs::metadata(path).ok()?)
+    }
+    pub fn from(m: &std::fs::Metadata) -> Option<Stat> {
         use std::os::unix::fs::MetadataExt;
-        let m = std::fs::metadata(path).ok()?;
         m.is_file().then(|| Stat { w: [m.dev(), m.ino(), m.size(), m.mtime() as u64, m.mtime_nsec() as u64, m.ctime() as u64, m.ctime_nsec() as u64] })
     }
     /// Changed so recently that another change could leave the same timestamps?

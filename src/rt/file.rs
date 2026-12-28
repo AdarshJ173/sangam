@@ -15,8 +15,11 @@ pub struct Map {
 unsafe impl Send for Map {}
 unsafe impl Sync for Map {}
 
+/// Files up to this size are copied into memory rather than mapped.
+pub const SMALL: usize = 256 << 10;
+
 impl Map {
-    pub fn open(path: &str) -> std::io::Result<Map> {
+    pub fn open(path: &str) -> std::io::Result<(Map, std::fs::Metadata)> {
         let f = std::fs::File::open(path)?;
         let md = f.metadata()?;
         if !md.is_file() {
@@ -29,9 +32,22 @@ impl Map {
             let len = v.len();
             v.resize(len + 128, 0);
             let b = Box::leak(v.into_boxed_slice());
-            return Ok(Map { ptr: b.as_ptr(), len });
+            return Ok((Map { ptr: b.as_ptr(), len }, md));
         }
         let len = md.len() as usize;
+        if len <= SMALL {
+            // Copying a small file costs less than mapping it. A length of 0 may be a lie, as in /proc.
+            use std::io::Read;
+            let mut v = Vec::with_capacity(len + 128);
+            if len == 0 {
+                (&f).read_to_end(&mut v)?;
+            } else {
+                (&f).take(len as u64).read_to_end(&mut v)?;
+            }
+            let len = v.len();
+            v.resize(len + 128, 0);
+            return Ok((Map { ptr: v.leak().as_ptr(), len }, md));
+        }
         unsafe {
             let total = (len + 4095) / 4096 * 4096 + 4096;
             let base = mmap(std::ptr::null_mut(), total, 1, 0x22, -1, 0);
@@ -45,7 +61,7 @@ impl Map {
                 }
                 madvise(base, len, 14);
             }
-            Ok(Map { ptr: base, len })
+            Ok((Map { ptr: base, len }, md))
         }
     }
     pub fn bytes(&self) -> &'static [u8] {
@@ -55,6 +71,9 @@ impl Map {
 
 /// Asks for a range's pages in one call instead of a fault every 64 KB.
 pub fn populate(p: *const u8, len: usize) {
+    if len <= SMALL {
+        return;
+    }
     let a = p as usize & !4095;
     unsafe { madvise(a as *mut u8, p as usize + len - a, 22) };
 }

@@ -13,3 +13,12 @@ test "editing a file in place" {
     write(p, "x")
     assert read(p) == "x" and old.ends_with("one\n")
 }
+test "appending, then replacing, what was read" {
+    let p = "/tmp/sangam-w2.txt"
+    write(p, "one\n".repeat(200_000))
+    let old = read(p)
+    append(p, "two\n")
+    write(p, "x")
+    assert old == "one\n".repeat(200_000) and read(p) == "x"
+    assert read("/proc/self/status").contains("Name:")
+}

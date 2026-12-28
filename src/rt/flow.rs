@@ -493,18 +493,24 @@ pub fn expand(path: &str) -> std::io::Result<Vec<String>> {
     }
     Ok(v)
 }
-/// `path` is about to hold something else, so the next read has to look again.
-pub fn forget(sh: &Shared, path: &str) {
-    let real = std::fs::canonicalize(path).ok();
-    sh.files.lock().unwrap().retain(|f| f.0 != path && (real.is_none() || std::fs::canonicalize(&f.0).ok() != real));
+/// `path` is about to hold something else, so the next read has to look again. True if it was read.
+pub fn forget(sh: &Shared, path: &str) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let mut fs = sh.files.lock().unwrap();
+    let n = fs.len();
+    if n > 0 {
+        // It may have been read under another name.
+        let real = std::fs::metadata(path).map(|m| [m.dev(), m.ino()]).ok();
+        fs.retain(|f, x| f != path && (real.is_none() || x.1.as_ref().map(|s| [s.w[0], s.w[1]]) != real));
+    }
+    n > fs.len()
 }
 /// Replaces a file's contents. Text that was read from it earlier in this run still points into the
 /// old file, so that one is left whole and a new one takes its name.
 pub fn write(sh: &Shared, path: &str, b: &[u8]) -> std::io::Result<()> {
-    let read = !sh.files.lock().unwrap().is_empty() || sh.replaced.load(Ordering::Relaxed);
+    let read = forget(sh, path) || sh.replaced.load(Ordering::Relaxed);
     match std::fs::canonicalize(path) {
         Ok(real) if read && real.is_file() => {
-            sh.replaced.store(true, Ordering::Relaxed);
             let mut tmp = real.clone().into_os_string();
             tmp.push(format!(".{}.tmp", std::process::id()));
             let perm = std::fs::metadata(&real)?.permissions();
@@ -520,19 +526,32 @@ pub fn write(sh: &Shared, path: &str, b: &[u8]) -> std::io::Result<()> {
 pub fn open(ctx: &mut Ctx, path: &str) -> Result<Vec<(String, FMap)>, String> {
     let sh = ctx.shared;
     sh.access.lock().unwrap().check(path, false)?;
-    let mut out = vec![];
-    for p in expand(path).map_err(|e| format!("can't read `{}`: {}", path, super::io_text(&e)))? {
-        let mut fs = sh.files.lock().unwrap();
-        if let Some(f) = fs.iter().find(|f| f.0 == p) {
-            out.push((p, f.1));
-            continue;
+    let names = expand(path).map_err(|e| format!("can't read `{}`: {}", path, super::io_text(&e)))?;
+    let one = |p: &String| -> Result<FMap, String> {
+        if let Some(f) = sh.files.lock().unwrap().get(p) {
+            return Ok(f.0);
         }
-        let st = if sh.cache { cache::Stat::of(&p) } else { None };
-        let m = FMap::open(&p).map_err(|e| format!("can't read `{}`: {}", p, super::io_text(&e)))?;
-        fs.push((p.clone(), m, st));
-        out.push((p, m));
-    }
-    Ok(out)
+        let (m, md) = FMap::open(p).map_err(|e| format!("can't read `{}`: {}", p, super::io_text(&e)))?;
+        // Another thread may have been first; everyone uses the same copy.
+        Ok(sh.files.lock().unwrap().entry(p.clone()).or_insert_with(|| (m, cache::Stat::from(&md))).0)
+    };
+    let maps: Vec<Result<FMap, String>> = if names.len() < 32 || ctx.worker {
+        names.iter().map(one).collect()
+    } else {
+        let next = AtomicUsize::new(0);
+        let done: Vec<Mutex<Option<Result<FMap, String>>>> = names.iter().map(|_| Mutex::new(None)).collect();
+        everywhere(sh, ctx, &|_| loop {
+            let i = next.fetch_add(8, Ordering::Relaxed);
+            if i >= names.len() {
+                break;
+            }
+            for k in i..(i + 8).min(names.len()) {
+                *done[k].lock().unwrap() = Some(one(&names[k]));
+            }
+        });
+        done.into_iter().map(|d| d.into_inner().unwrap().unwrap()).collect()
+    };
+    names.into_iter().zip(maps).map(|(p, m)| m.map(|m| (p, m))).collect()
 }
 
 #[derive(Clone, Copy)]
@@ -546,11 +565,19 @@ struct Part {
 /// Hash of every part. Files that haven't changed since last time aren't read again.
 fn part_hashes(ctx: &mut Ctx, files: &[(String, FMap)], parts: &[Part]) -> Vec<Hash> {
     let sh = ctx.shared;
-    let stats: Vec<Option<cache::Stat>> = files.iter().map(|f| sh.files.lock().unwrap().iter().find(|x| x.0 == f.0).and_then(|x| x.2.clone())).collect();
+    let stats: Vec<Option<cache::Stat>> = {
+        let fs = sh.files.lock().unwrap();
+        // Small files have been read already, so hashing them again beats looking them up.
+        files.iter().map(|f| fs.get(&f.0).and_then(|x| x.1.clone()).filter(|_| f.1.len > super::file::SMALL)).collect()
+    };
     let mut out: Vec<Option<Hash>> = vec![None; parts.len()];
+    let mut at = 0;
     for (i, f) in files.iter().enumerate() {
-        let Some(a) = parts.iter().position(|p| p.file == i) else { continue };
-        let n = parts[a..].iter().take_while(|p| p.file == i).count();
+        let (a, n) = (at, parts[at..].iter().take_while(|p| p.file == i).count());
+        at += n;
+        if n == 0 {
+            continue;
+        }
         if let Some(h) = stats[i].as_ref().and_then(|st| cache::known(&f.0, st, n)) {
             for (k, h) in h.into_iter().enumerate() {
                 out[a + k] = Some(h);
@@ -578,9 +605,13 @@ fn part_hashes(ctx: &mut Ctx, files: &[(String, FMap)], parts: &[Part]) -> Vec<H
         out[i] = Some(h);
     }
     let out: Vec<Hash> = out.into_iter().map(|x| x.unwrap()).collect();
+    at = 0;
     for (i, f) in files.iter().enumerate() {
-        if let (Some(st), true) = (&stats[i], todo.iter().any(|t| parts[*t].file == i)) {
-            let h: Vec<Hash> = parts.iter().zip(&out).filter(|(p, _)| p.file == i).map(|x| *x.1).collect();
+        let n = parts[at..].iter().take_while(|p| p.file == i).count();
+        let new = todo.binary_search_by(|t| if *t < at { std::cmp::Ordering::Less } else if *t >= at + n { std::cmp::Ordering::Greater } else { std::cmp::Ordering::Equal }).is_ok();
+        at += n;
+        if let (Some(st), true) = (&stats[i], new) {
+            let h: Vec<Hash> = out[at - n..at].to_vec();
             cache::remember(&f.0, st, &h);
         }
     }

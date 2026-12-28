@@ -30,7 +30,7 @@ pub struct FlowRt {
 pub struct Shared {
     pub types: Types,
     pub flows: Vec<FlowRt>,
-    /// A file was read and then written: keep old contents apart from new ones.
+    /// A file was read and then appended to, so old text may still point into it.
     pub replaced: std::sync::atomic::AtomicBool,
     pub srcs: Vec<(scan::Plan, Ty)>,
     pub sorts: Vec<Vec<Ty>>,
@@ -38,7 +38,7 @@ pub struct Shared {
     pub unwind: u64,
     pub threads: usize,
     pub stack: u64,
-    pub files: Mutex<Vec<(String, file::Map, Option<crate::cache::Stat>)>>,
+    pub files: Mutex<std::collections::HashMap<String, (file::Map, Option<crate::cache::Stat>)>>,
     pub cache: bool,
     /// Chunks whose results were stored, and chunks that ran.
     pub reused: std::sync::atomic::AtomicUsize,
