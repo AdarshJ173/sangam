@@ -8,8 +8,6 @@ The input is in memory already, except in the column that says otherwise.
 Peak memory counts the parts of a file that a tool maps into memory, so tools that map files (Sangam, Rust, Go, Blood) look larger than tools that read them.
 `run.py` has the details. Losses and failures stay in.
 
-**Partial:** not in this round: hello, errors, csv, access, ips, grep, nbody, mandel, matmul, sieve, fib, sort, collatz, memo.
-
 ## Where Sangam stands
 
 Against the fastest other tool that starts from the raw file, on each job. Level means that some of either's runs overlap and the medians are within a quarter. "After an edit" is Sangam's best case: it still has what the first run of the program left on disk. The last column is without that.
@@ -20,6 +18,20 @@ Against the fastest other tool that starts from the raw file, on each job. Level
 | Cases by place, 98 MB CSV with 67 columns | real | wins, 14.1x faster than DuckDB | level with Blood, 18 against 17 ms |
 | Status codes and missing pages, 2.4 MB web log | real | wins, 4.1x faster than mawk | **loses**, 1.3x slower than Blood |
 | Lines with one word in the Linux kernel, 97,787 files | real | level with ripgrep, 243 against 269 ms | level with Rust, 247 against 255 ms |
+| Print a line | generated | wins, 2.7x faster than Bun | **loses**, 1.6x slower than C, gcc -O3 |
+| Server errors by path, 501 MB JSON lines | generated | wins, 2.7x faster than DuckDB from Python | wins, 1.4x faster than Blood |
+| Bytes by path, 510 MB CSV | generated | wins, 138.0x faster than Go (only the report was changed) | level with Blood, 162 against 159 ms |
+| Totals by status and method, 509 MB web log | generated | wins, 2.5x faster than Go | **loses**, 1.7x slower than Rust |
+| Bytes by address, 509 MB web log | generated | wins, 27.9x faster than DuckDB from Python (only the report was changed) | wins, 1.3x faster than Blood |
+| Lines with a word, 509 MB | generated | wins, 1.7x faster than ripgrep | **loses**, 2.3x slower than Blood |
+| Planet simulation | generated | level with C, gcc -O3, 351 against 313 ms | **loses**, 1.6x slower than Blood |
+| Mandelbrot set | generated | wins, 5.3x faster than C, gcc -O3 | wins, 3.2x faster than Go |
+| Matrix product, 700 x 700 | generated | wins, 2.3x faster than NumPy | wins, 1.3x faster than Rust |
+| Prime sieve | generated | level with Bun, 402 against 394 ms | level with C, gcc -O3, 368 against 301 ms |
+| Recursion | generated | level with C, gcc -O3, 203 against 237 ms | **loses**, 1.4x slower than C, gcc -O3 |
+| Sort 5 million integers | generated | wins, 5.0x faster than Rust | wins, 1.2x faster than Rust |
+| Collatz lengths | generated | wins, 1.9x faster than C, gcc -O3 | level with Rust, 135 against 133 ms |
+| Dependent map updates | generated | wins, 2.8x faster than Rust | wins, 1.9x faster than Rust |
 
 ## Real data
 
@@ -140,6 +152,260 @@ Seconds until the last answer, and in brackets the processor seconds of all proc
 | GNU grep | 0.74 (0.7) | 1.23 (4.4) | 4.78 (18.9) | 19.00 (75.6) |
 | git grep | 0.60 (1.4) | 1.33 (5.0) | 5.46 (21.5) | 25.69 (102.1) |
 | Python | 1.92 (1.9) | 6.43 (15.3) | 14.15 (47.9) | 46.65 (179.1) |
+
+## Generated data and pure computing
+
+Made by `gen.py`, whose block of 60,000 records repeats, so these say less about real use.
+The computing jobs show what each compiler makes of plain code. Sangam's uses vector instructions by itself where it can; none of the C, Rust or Go programs does so by hand, and one tuned that way could be faster.
+
+### Print a line
+
+Compiler `484e065`, 2026-12-28 14:37 UTC.
+
+| Tool | Answer after an edit | … of the report only | First run | First build | Rebuild | CPU s | Peak MB |
+|---|--:|--:|--:|--:|--:|--:|--:|
+| **Sangam** | 1.8 |  | 1.9 (1.7–2.0) |  |  | 0.00 | ≤ 19 |
+| Bun | 4.9 |  | 4.9 (4.3–5.0) |  |  | 0.00 | ≤ 20 |
+| Python | 11.1 |  | 11.0 (10.5–11.2) |  |  | 0.01 | ≤ 19 |
+| Node | 29.3 |  | 29.2 (27.5–31.0) |  |  | 0.03 | 42 |
+| C, gcc -O3 | 33.7 |  | 1.2 (1.1–1.4) | 33.1 | 32.4 | 0.00 | ≤ 19 |
+| Rust | 96.1 |  | 1.5 (1.4–1.5) | 207 | 94.6 | 0.00 | ≤ 19 |
+| Go | 118 |  | 1.5 (1.5–1.6) | 116 | 117 | 0.00 | ≤ 19 |
+| Blood, dev build | 173 |  | 1.3 (1.1–1.4) | 374 | 172 | 0.00 | ≤ 19 |
+| Blood | 183 |  | 1.3 (1.1–1.5) | 394 | 182 | 0.00 | ≤ 19 |
+
+Sangam, run again unchanged: 1.8 (1.7–2.0) ms. The program and then five edits of its reading part, one after another: 1.8, 1.6, 1.7, 1.7, 1.7, 1.7 ms.
+
+### Server errors by path, 501 MB JSON lines
+
+Compiler `484e065`, 2026-12-28 14:37 UTC.
+
+| Tool | Answer after an edit | … of the report only | First run | First build | Rebuild | CPU s | Peak MB |
+|---|--:|--:|--:|--:|--:|--:|--:|
+| **Sangam** | 182 | 3.2 | 145 (127–158) |  |  | 0.54 | 512 |
+| DuckDB from Python | 482 | 518 | 485 (406–544) |  |  | 1.48 | 180 |
+| Polars | 758 | 763 | 787 (661–832) |  |  | 2.39 | 611 |
+| Rust | 847 | 839 | 245 (233–264) | 712 | 574 | 0.93 | 506 |
+| Go | 1,130 | 1,181 | 1,020 (853–1,091) | 194 | 177 | 3.98 | 511 |
+| Rust, sonic-rs | 1,349 | 1,258 | 316 (303–381) | 1,097 | 962 | 1.20 | 505 |
+| Blood | 1,532 | 1,610 | 207 (133–240) | 2,091 | 1,365 | 0.79 | 508 |
+| Blood, dev build | 1,629 | 1,709 | 1,444 (1,074–1,620) | 1,067 | 366 | 5.66 | 509 |
+| Bun | 3,112 | 2,650 | 3,188 (2,446–3,364) |  |  | 3.28 | 113 |
+| Node | 3,155 | 2,678 | 2,593 (2,499–3,668) |  |  | 2.65 | 140 |
+| Python | 6,933 | 7,511 | 6,722 (6,527–6,917) |  |  | 6.70 | ≤ 35 |
+| jq | 13,372 | 13,005 | 11,873 (11,854–11,892) |  |  | 11.87 | ≤ 35 |
+
+Sangam, run again unchanged: 3.4 (3.3–3.6) ms. The program and then five edits of its reading part, one after another: 153, 170, 20.8, 25.5, 28.4, 27.2 ms. They left 167.9 MB on disk.
+
+### Bytes by path, 510 MB CSV
+
+Compiler `484e065`, 2026-12-28 14:37 UTC.
+
+| Tool | Answer after an edit | … of the report only | First run | First build | Rebuild | CPU s | Peak MB |
+|---|--:|--:|--:|--:|--:|--:|--:|
+| **Sangam** |  | 3.5 | 162 (137–195) |  |  | 0.60 | 535 |
+| Go |  | 480 | 285 (239–367) | 157 | 153 | 1.04 | 539 |
+| Polars |  | 556 | 545 (498–590) |  |  | 1.36 | 529 |
+| DuckDB from Python |  | 611 | 676 (638–814) |  |  | 1.83 | 350 |
+| Rust |  | 917 | 354 (284–455) | 685 | 566 | 1.39 | 518 |
+| Blood, dev build |  | 1,039 | 608 (587–731) | 1,004 | 369 | 2.34 | 545 |
+| Blood |  | 1,378 | 159 (154–193) | 1,830 | 1,211 | 0.57 | 544 |
+| Bun |  | 2,905 | 3,126 (3,084–3,168) |  |  | 3.24 | 138 |
+| mawk |  | 3,679 | 2,939 (2,768–3,110) |  |  | 2.94 | ≤ 35 |
+| Node |  | 3,731 | 4,459 (3,813–5,105) |  |  | 4.53 | 150 |
+| Python |  | 8,077 | 8,775 (8,059–9,491) |  |  | 8.75 | ≤ 35 |
+
+Sangam, run again unchanged: 3.6 (3.5–3.6) ms. The program and then five edits of its reading part, one after another: 165, 3.6, 3.5, 3.3, 3.2, 3.2 ms. They left 0.2 MB on disk.
+
+### Totals by status and method, 509 MB web log
+
+Compiler `484e065`, 2026-12-28 14:37 UTC.
+
+| Tool | Answer after an edit | … of the report only | First run | First build | Rebuild | CPU s | Peak MB |
+|---|--:|--:|--:|--:|--:|--:|--:|
+| **Sangam** | 130 |  | 110 (104–115) |  |  | 0.41 | 513 |
+| Go | 325 |  | 124 (117–136) | 161 | 192 | 0.48 | 516 |
+| Rust | 568 |  | 64.8 (63.3–82.9) | 610 | 498 | 0.24 | 511 |
+| Blood, dev build | 637 |  | 256 (228–288) | 983 | 358 | 0.92 | 512 |
+| DuckDB from Python | 739 |  | 700 (579–784) |  |  | 2.13 | 319 |
+| mawk | 1,400 |  | 1,597 (1,353–1,941) |  |  | 1.60 | ≤ 35 |
+| Blood | 1,790 |  | 79.7 (62.3–80.4) | 2,006 | 1,716 | 0.24 | 511 |
+| Python | 3,625 |  | 3,739 (3,627–3,851) |  |  | 3.73 | ≤ 35 |
+
+Sangam, run again unchanged: 3.0 (2.8–3.2) ms. The program and then five edits of its reading part, one after another: 113, 132, 55.4, 50.2, 54.9, 56.3 ms. They left 68.1 MB on disk.
+
+### Bytes by address, 509 MB web log
+
+Compiler `484e065`, 2026-12-28 14:37 UTC.
+
+| Tool | Answer after an edit | … of the report only | First run | First build | Rebuild | CPU s | Peak MB |
+|---|--:|--:|--:|--:|--:|--:|--:|
+| **Sangam** |  | 23.3 | 175 (155–196) |  |  | 0.56 | 594 |
+| DuckDB from Python |  | 651 | 683 (554–730) |  |  | 2.02 | 413 |
+| Rust |  | 709 | 325 (283–391) | 557 | 417 | 1.15 | 577 |
+| Blood, dev build |  | 1,122 | 728 (603–846) | 1,021 | 385 | 1.72 | 769 |
+| Go |  | 1,130 | 934 (856–1,065) | 154 | 169 | 2.28 | 896 |
+| Blood |  | 1,621 | 229 (225–252) | 2,248 | 1,409 | 0.58 | 768 |
+| Python |  | 4,644 | 3,438 (3,349–3,527) |  |  | 3.43 | ≤ 35 |
+
+Sangam, run again unchanged: 23.5 (20.7–29.0) ms. The program and then five edits of its reading part, one after another: 147, 19.7, 21.3, 21.3, 21.8, 21.5 ms. They left 3.8 MB on disk.
+
+### Lines with a word, 509 MB
+
+Compiler `484e065`, 2026-12-28 14:37 UTC.
+
+| Tool | Answer after an edit | … of the report only | First run | First build | Rebuild | CPU s | Peak MB |
+|---|--:|--:|--:|--:|--:|--:|--:|
+| **Sangam** | 31.8 |  | 49.1 (45.8–54.9) |  |  | 0.17 | 513 |
+| ripgrep | 54.4 |  | 44.2 (41.0–48.6) |  |  | 0.04 | 515 |
+| C, gcc -O3 | 140 |  | 63.3 (57.1–69.6) | 68.7 | 71.2 | 0.25 | 511 |
+| Go | 324 |  | 132 (130–137) | 144 | 181 | 0.51 | 511 |
+| Blood, dev build | 444 |  | 75.9 (60.3–90.3) | 855 | 364 | 0.23 | 512 |
+| Rust | 455 |  | 39.4 (36.9–43.0) | 421 | 404 | 0.14 | 511 |
+| GNU grep | 582 |  | 530 (527–580) |  |  | 0.53 | ≤ 35 |
+| Blood | 583 |  | 21.0 (16.8–22.1) | 1,048 | 560 | 0.06 | 511 |
+| Bun | 642 |  | 522 (513–629) |  |  | 0.56 | 87 |
+| Node | 1,088 |  | 973 (961–1,134) |  |  | 0.98 | 71 |
+| Python | 1,694 |  | 1,368 (1,339–1,780) |  |  | 1.36 | ≤ 35 |
+
+Sangam, run again unchanged: 3.0 (2.5–3.6) ms. The program and then five edits of its reading part, one after another: 50.4, 32.2, 30.6, 33.3, 34.0, 31.2 ms.
+
+### Planet simulation
+
+Compiler `484e065`, 2026-12-28 14:37 UTC.
+
+| Tool | Answer after an edit | … of the report only | First run | First build | Rebuild | CPU s | Peak MB |
+|---|--:|--:|--:|--:|--:|--:|--:|
+| C, gcc -O3 | 313 |  | 202 (200–245) | 85.7 | 88.6 | 0.20 | ≤ 35 |
+| **Sangam** | 351 |  | 256 (248–345) |  |  | 0.25 | ≤ 35 |
+| Node | 383 |  | 555 (359–597) |  |  | 0.56 | 50 |
+| Rust | 400 |  | 216 (206–231) | 291 | 188 | 0.22 | ≤ 35 |
+| Blood | 432 |  | 165 (164–173) | 511 | 267 | 0.16 | ≤ 35 |
+| Bun | 483 |  | 471 (461–481) |  |  | 0.49 | ≤ 35 |
+| Go | 514 |  | 346 (344–438) | 144 | 164 | 0.35 | ≤ 35 |
+| Blood, dev build | 1,398 |  | 601 (600–1,039) | 477 | 221 | 0.60 | ≤ 35 |
+| Python | 22,923 |  | 22,075 (20,445–23,705) |  |  | 22.03 | ≤ 35 |
+
+Sangam, run again unchanged: 257 (247–356) ms. The program and then five edits of its reading part, one after another: 263, 338, 265, 266, 275, 301 ms.
+
+### Mandelbrot set
+
+Compiler `484e065`, 2026-12-28 14:37 UTC.
+
+| Tool | Answer after an edit | … of the report only | First run | First build | Rebuild | CPU s | Peak MB |
+|---|--:|--:|--:|--:|--:|--:|--:|
+| **Sangam** | 29.2 |  | 26.1 (21.5–27.9) |  |  | 0.09 | ≤ 35 |
+| C, gcc -O3 | 155 |  | 99.2 (97.2–101) | 51.0 | 52.5 | 0.39 | ≤ 35 |
+| Go | 235 |  | 84.5 (82.3–88.7) | 131 | 149 | 0.32 | ≤ 35 |
+| Bun | 365 |  | 351 (348–368) |  |  | 0.36 | ≤ 35 |
+| Node | 392 |  | 384 (380–404) |  |  | 0.38 | 50 |
+| Rust | 420 |  | 127 (123–135) | 370 | 285 | 0.49 | ≤ 35 |
+| Blood | 586 |  | 102 (101–120) | 1,103 | 486 | 0.36 | ≤ 35 |
+| Blood, dev build | 610 |  | 231 (227–241) | 902 | 372 | 0.86 | ≤ 35 |
+| Python | 12,221 |  | 11,110 (9,358–12,861) |  |  | 11.08 | ≤ 35 |
+
+Sangam, run again unchanged: 2.6 (2.3–3.3) ms. The program and then five edits of its reading part, one after another: 31.9, 27.5, 36.7, 30.3, 36.4, 31.5 ms.
+
+### Matrix product, 700 x 700
+
+Compiler `484e065`, 2026-12-28 14:37 UTC.
+
+| Tool | Answer after an edit | … of the report only | First run | First build | Rebuild | CPU s | Peak MB |
+|---|--:|--:|--:|--:|--:|--:|--:|
+| **Sangam** | 44.3 |  | 42.1 (39.1–49.8) |  |  | 0.13 | ≤ 35 |
+| NumPy | 102 |  | 103 (98.7–129) |  |  | 0.35 | 44 |
+| C, gcc -O3 | 141 |  | 59.5 (53.1–81.1) | 75.5 | 81.6 | 0.21 | ≤ 35 |
+| Go | 249 |  | 102 (98.6–108) | 161 | 150 | 0.38 | ≤ 35 |
+| Rust | 386 |  | 55.3 (51.9–57.2) | 468 | 327 | 0.20 | ≤ 35 |
+| Blood | 577 |  | 76.6 (72.3–80.9) | 1,164 | 496 | 0.25 | ≤ 35 |
+| Blood, dev build | 819 |  | 450 (444–487) | 844 | 356 | 1.71 | ≤ 35 |
+
+Sangam, run again unchanged: 40.3 (38.8–44.8) ms. The program and then five edits of its reading part, one after another: 37.9, 40.6, 46.8, 39.1, 49.5, 43.8 ms.
+
+### Prime sieve
+
+Compiler `484e065`, 2026-12-28 14:37 UTC.
+
+| Tool | Answer after an edit | … of the report only | First run | First build | Rebuild | CPU s | Peak MB |
+|---|--:|--:|--:|--:|--:|--:|--:|
+| Bun | 394 |  | 360 (350–400) |  |  | 0.38 | 79 |
+| NumPy | 398 |  | 351 (341–407) |  |  | 0.70 | 73 |
+| **Sangam** | 402 |  | 368 (349–465) |  |  | 0.37 | 51 |
+| C, gcc -O3 | 428 |  | 301 (282–499) | 42.7 | 50.8 | 0.30 | 49 |
+| Node | 483 |  | 459 (396–1,146) |  |  | 0.46 | 96 |
+| Go | 567 |  | 327 (299–425) | 137 | 148 | 0.33 | 49 |
+| Rust | 590 |  | 331 (297–349) | 291 | 150 | 0.33 | 49 |
+| Blood | 628 |  | 348 (277–389) | 574 | 224 | 0.35 | 49 |
+| Python | 666 |  | 520 (436–614) |  |  | 0.52 | 88 |
+| Blood, dev build | 856 |  | 597 (524–777) | 457 | 222 | 0.59 | 49 |
+
+Sangam, run again unchanged: 343 (328–431) ms. The program and then five edits of its reading part, one after another: 417, 425, 456, 460, 506, 546 ms.
+
+### Recursion
+
+Compiler `484e065`, 2026-12-28 14:37 UTC.
+
+| Tool | Answer after an edit | … of the report only | First run | First build | Rebuild | CPU s | Peak MB |
+|---|--:|--:|--:|--:|--:|--:|--:|
+| **Sangam** | 203 |  | 207 (186–272) |  |  | 0.21 | ≤ 35 |
+| C, gcc -O3 | 237 |  | 147 (138–246) | 67.4 | 76.5 | 0.15 | ≤ 35 |
+| Rust | 362 |  | 213 (203–273) | 272 | 120 | 0.21 | ≤ 35 |
+| Bun | 530 |  | 538 (470–790) |  |  | 0.54 | ≤ 35 |
+| Blood | 628 |  | 393 (367–483) | 536 | 250 | 0.39 | ≤ 35 |
+| Go | 690 |  | 492 (476–544) | 168 | 175 | 0.49 | ≤ 35 |
+| Node | 915 |  | 924 (835–1,480) |  |  | 0.92 | 48 |
+| Blood, dev build | 1,136 |  | 774 (745–891) | 533 | 253 | 0.77 | ≤ 35 |
+| Python | 13,773 |  | 12,250 (11,491–13,008) |  |  | 12.20 | ≤ 35 |
+
+Sangam, run again unchanged: 203 (184–275) ms. The program and then five edits of its reading part, one after another: 196, 199, 212, 192, 185, 188 ms.
+
+### Sort 5 million integers
+
+Compiler `484e065`, 2026-12-28 14:37 UTC.
+
+| Tool | Answer after an edit | … of the report only | First run | First build | Rebuild | CPU s | Peak MB |
+|---|--:|--:|--:|--:|--:|--:|--:|
+| **Sangam** | 98.8 |  | 96.1 (93.2–105) |  |  | 0.19 | 80 |
+| Rust | 493 |  | 115 (107–136) | 585 | 372 | 0.27 | 40 |
+| C++, g++ -O3 | 729 |  | 437 (405–494) | 298 | 258 | 0.44 | 41 |
+| Go | 747 |  | 607 (502–630) | 179 | 175 | 0.61 | 40 |
+| Blood | 2,177 |  | 1,406 (1,336–1,636) | 1,095 | 744 | 1.40 | 77 |
+| Blood, dev build | 3,282 |  | 3,344 (3,344–3,345) | 694 | 287 | 3.34 | 78 |
+| Python | 4,423 |  | 5,507 (5,431–5,584) |  |  | 5.48 | 224 |
+
+Sangam, run again unchanged: 95.9 (93.0–101) ms. The program and then five edits of its reading part, one after another: 93.6, 92.9, 95.5, 96.7, 91.7, 98.2 ms.
+
+### Collatz lengths
+
+Compiler `484e065`, 2026-12-28 14:37 UTC.
+
+| Tool | Answer after an edit | … of the report only | First run | First build | Rebuild | CPU s | Peak MB |
+|---|--:|--:|--:|--:|--:|--:|--:|
+| **Sangam** | 133 |  | 135 (117–143) |  |  | 0.52 | ≤ 35 |
+| C, gcc -O3 | 249 |  | 192 (179–210) | 63.2 | 64.2 | 0.76 | ≤ 35 |
+| Go | 402 |  | 242 (238–244) | 166 | 166 | 0.93 | ≤ 35 |
+| Rust | 510 |  | 133 (130–134) | 490 | 374 | 0.50 | ≤ 35 |
+| Blood | 885 |  | 248 (226–262) | 1,279 | 633 | 0.94 | ≤ 35 |
+| Blood, dev build | 1,371 |  | 990 (973–1,023) | 987 | 388 | 3.87 | ≤ 35 |
+| Node | 5,062 |  | 4,670 (4,398–4,942) |  |  | 4.66 | 50 |
+| Bun | 8,104 |  | 6,830 (5,737–7,923) |  |  | 6.84 | ≤ 35 |
+
+Sangam, run again unchanged: 3.5 (2.7–3.9) ms. The program and then five edits of its reading part, one after another: 171, 143, 143, 177, 112, 105 ms.
+
+### Dependent map updates
+
+Compiler `484e065`, 2026-12-28 14:37 UTC.
+
+| Tool | Answer after an edit | … of the report only | First run | First build | Rebuild | CPU s | Peak MB |
+|---|--:|--:|--:|--:|--:|--:|--:|
+| **Sangam** | 270 |  | 264 (173–283) |  |  | 0.26 | ≤ 35 |
+| Rust | 761 |  | 489 (459–505) | 365 | 232 | 0.49 | ≤ 35 |
+| Go | 1,100 |  | 842 (714–1,258) | 168 | 173 | 0.85 | ≤ 35 |
+| Blood | 1,605 |  | 1,136 (1,090–1,209) | 693 | 460 | 1.13 | ≤ 35 |
+| Blood, dev build | 8,711 |  | 7,767 (5,529–10,004) | 623 | 346 | 7.74 | ≤ 35 |
+| Python | 9,379 |  | 8,061 (7,827–8,294) |  |  | 8.03 | ≤ 35 |
+
+Sangam, run again unchanged: 199 (164–288) ms. The program and then five edits of its reading part, one after another: 190, 169, 195, 268, 344, 239 ms.
 
 ## Versions
 

@@ -83,6 +83,8 @@ def standing(jobs):
                 f = max(b / s, s / b)
                 a, c = ([x["s"] for x in v(j["rows"][t])] for t in ("sangam", n))
                 cells.append(f"level with {who}, {s * 1e3:.0f} against {b * 1e3:.0f} ms" if min(a) <= max(c) and min(c) <= max(a) and f < 1.25 else f"wins, {f:.1f}x faster than {who}" if s < b else f"**loses**, {f:.1f}x slower than {who}")
+        if not ok(j["rows"]["sangam"].get("loop") or []):
+            cells[0] += " (only the report was changed)"
         if "sangam" in outliers(j):
             cells[0] += "; its answer is wrong"
         out.append(f"| {TITLES[job]} | {'real' if j['real'] else 'generated'} | {cells[0]} | {cells[1]} |")
@@ -121,6 +123,11 @@ def main():
     d = runs[-1] | {"jobs": {}}
     for f in runs:
         for k, j in f["jobs"].items():
+            if k in d["jobs"] and not any(r.get("loop") for r in j["rows"].values()):  # only runs with the input on disk: they join the others
+                for t, r in j["rows"].items():
+                    if t in d["jobs"][k]["rows"] and f["compiler"] == d["jobs"][k]["compiler"]:
+                        d["jobs"][k]["rows"][t]["disk"] = r.get("disk", [])
+                continue
             d["jobs"][k] = {"compiler": f["compiler"], "when": f["when"]} | j
     d["jobs"] = {k: d["jobs"][k] for k in TITLES if k in d["jobs"]}
     real = {k: v for k, v in d["jobs"].items() if v["real"]}
@@ -142,7 +149,8 @@ def main():
         head = ["## Many agents at once", "", f"Compiler at commit `{s['compiler']}`, on the real data. `swarm.py` has the questions and programs.", ""]
         out += ([] if head[2] in out else head) + swarm_table(s)
     if gen:
-        out += ["## Generated data and pure computing", "", "Made by `gen.py`, whose block of 60,000 records repeats, so these say less about real use.", ""] + [l for k, j in gen.items() for l in job_table(k, j)]
+        out += ["## Generated data and pure computing", "", "Made by `gen.py`, whose block of 60,000 records repeats, so these say less about real use.",
+                "The computing jobs show what each compiler makes of plain code. Sangam's uses vector instructions by itself where it can; none of the C, Rust or Go programs does so by hand, and one tuned that way could be faster.", ""] + [l for k, j in gen.items() for l in job_table(k, j)]
     out += ["## Versions", "", ", ".join(x if " " in x and "," not in k or "-" in x else f"{k} {x}" for k, x in v.items()) + ".", ""]
     open(f"{HERE}/RESULTS.md", "w").write("\n".join(out))
 
