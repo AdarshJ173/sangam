@@ -1,0 +1,7 @@
+small_airport 42790 IN-0003 16200
+heliport 23396 NP-0007 17372
+closed 13798 PE-0049 14809
+medium_airport 4116 ZUDC 14472
+seaplane_base 1281 US-1087 6534
+large_airport 1171 SLLP 13355
+balloonport 62 MX-2284 7579

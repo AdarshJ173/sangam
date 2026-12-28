@@ -1,0 +1,7 @@
+698 0.264 GET /v2/ID/servers/detail
+44 0.161 GET /openstack/2013-10-17/vendor_data.json
+43 0.097 POST /v2/ID/os-server-external-events
+35 0.139 GET /openstack/2013-10-17/meta_data.json
+22 0.235 GET /openstack/2012-08-10/meta_data.json
+22 0.103 GET /openstack/2013-10-17
+slowest 0.712

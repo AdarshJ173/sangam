@@ -1,0 +1,8 @@
+packages 1184
+names 871
+several 117
+7 type-fest
+4 chalk
+4 escape-string-regexp
+3 brace-expansion
+3 cliui
