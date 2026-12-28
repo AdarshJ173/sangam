@@ -1,7 +1,7 @@
 # Sangam
 
-A small language for asking questions about big raw files: JSON, CSV, logs, source trees, gzipped or not. It is
-made for coding agents, and for people who would otherwise write a throwaway script.
+A small language for asking several questions of a big raw file, without loading it anywhere first: logs, JSON, CSV,
+source trees, gzipped or not. It is for data work, by people and by AI agents who would otherwise write a throwaway script.
 
 *Sangam* (संगम, సంగమం) is the place where rivers merge.
 
@@ -16,6 +16,13 @@ flow r in json("crates.jsonl", {name, yanked = false}):
 for name, v in sorted(by.items(), key=lambda kv: (-kv[1].yanked, kv[0]))[:10]:
     print(name, v.yanked, v.versions)
 ```
+
+**Who it is for.** Someone with a file of hundreds of megabytes or more, and questions that come one after another: a log
+that SQL can't read, or JSON whose fields nobody knows yet.
+
+**Who it isn't for.** Everyday coding: of 423 published runs of coding agents, [1 read a file of 50 MB or
+more](experiments/agent-time/RESULTS.md). Take DuckDB for joins, when you know which columns you need, or when a session
+stays open anyway. Take Python for small files and for anything that needs a library.
 
 `flow` runs its body on all cores. It may only *merge* into what is outside (`+=`, `max=`, `push`, `m[key].n += 1`),
 and the compiler rejects anything else. So the answer is the same on any number of threads, and results can be kept
@@ -62,10 +69,12 @@ with Sangam had its guide, and it saved time but no tokens.
 
 - A query in a DuckDB session that is already open takes 2 to 4 ms, a new Sangam program about 13. If you know which columns
   you will need, DuckDB is ahead after about 65 questions on the JSON file and 55 on the CSV; if you load them all, after
-  about 340 and 110.
+  about 340 and 110. **Under review:** that was with DuckDB's table on disk. With the table in memory and only the needed columns
+  loaded, [the two were level](https://github.com/AdarshJ173/sangam/issues/6) after the 35 questions. We are timing it.
 - On [small files](experiments/agents/round2/README.md) agents with Python finished sooner, 25 seconds against 46, and on one
   question about [large ones](experiments/agents/round3/README.md) the two were level.
-- Ripgrep was faster at searching a source tree when we last compared all tools, and Blood, once compiled, at reading CSV.
+- Blood, once compiled, ran the small web log faster, and ripgrep searches a source tree as fast with one short command.
+  [All tools, all times](bench/RESULTS.md).
 - Only Linux on x86-64. No libraries, no network, no charts, no windows. For those, use Python.
 
 ## Try it
@@ -75,9 +84,12 @@ Needs Rust to build, and nothing else.
 ```sh
 cargo build --release
 target/release/sangam run - <<'EOF'
-var words = {}
-flow line in lines("README.md") { for w in line.words() { words[w.lower()] += 1 } }
-for w, n in words.top(5) { print(n, w) }
+words = {}
+flow line in lines("README.md"):
+    for w in line.split():
+        words[w.lower()] += 1
+for w, n in words.top(5):
+    print(n, w)
 EOF
 ```
 
