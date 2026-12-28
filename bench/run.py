@@ -168,7 +168,9 @@ def bench(job, args, a, only):
     def note(t, key, out):
         # The first tool to answer sets the expected output; differences are listed, whoever is right.
         h = hashlib.sha256(out.encode()).hexdigest()[:16]
-        answers.setdefault(key, {}).setdefault(h, []).append(t.name)
+        who = answers.setdefault(key, {}).setdefault(h, [])
+        if t.name not in who:
+            who.append(t.name)
         if len(answers[key]) > 1:
             disagree[key] = {k: v for k, v in answers[key].items()}
 
