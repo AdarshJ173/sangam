@@ -1,7 +1,7 @@
 // From round 4: two of three agents lost 97 of 1.5 million authors this way, without an error, on the kernel's log.
-// Expected: `.` to match a byte that isn't valid UTF-8, or an error. Real logs hold such bytes.
-// Got: no match at all for a line with one bad byte before the part that is wanted.
-fn main() writes "/tmp/sangam-bad.txt" reads "/tmp/sangam-bad.txt" {
-    write("/tmp/sangam-bad.txt", "Author: J\u{f6}rg <j@x.org>\nAuthor: J" + "\u{f6}"[0..1] + "rg <j@x.org>\n")
+// First: printf 'Author: J\303\266rg <j@x.org>\nAuthor: J\366rg <j@x.org>\n' > /tmp/sangam-bad.txt
+// Expected: 2 and 2: `.` matches a byte that isn't valid UTF-8 (or an error says so). Real logs hold such bytes.
+// Got: 2 and 0, the second line has the byte F6 (Latin-1) before the part that is wanted.
+fn main() reads "/tmp/sangam-bad.txt" {
     for l in lines("/tmp/sangam-bad.txt") { print(l.captures(r"^Author: .*<(.*)>").len()) }
 }
