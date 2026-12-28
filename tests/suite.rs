@@ -436,7 +436,7 @@ fn odd_bytes() {
         let p = format!("var a = {{}}\n{} l in lines(\"@/a.log\") {{ let m = l.captures(r\"^Author: (.*) <(.*)>$\")\nif m {{ a[m[2]] = m[1] }} }}\nfor k, v in a {{ print(k, v) }}", word);
         assert_eq!(ask("a.log", log, &p), b"j@x J\xC3\xB6rg\nk@x J\xF6rg\nl@\xE2\x82 \x80\x80\n");
     }
-    assert_eq!(ask("b.log", b"\xFFa\xC3\xB6 z\n", "for l in lines(\"@/b.log\") { print(l.upper(), l.replace_all(\"[^ ]\", \".\"), l.first(3).len()) }"), b"\xFFA\xC3\x96 Z ... . 2\n");
+    assert_eq!(ask("b.log", b"\xFFa\xC3\xB6 z\n", "for l in lines(\"@/b.log\") { print(l.upper(), l.replace_all(\"[^ ]\", \".\"), l.first(3).len()) }"), b"\xFFA\xC3\x96 Z ... . 3\n");
     // An empty or indented first cell belongs to its row.
     let tsv = b"a\tb\tc\n\t1\t2\n x\t\t3\n   \n\t\t\n";
     assert_eq!(ask("c.tsv", tsv, "for r in csv(\"@/c.tsv\", {a, b, c}) { print(\"{r.a}|{r.b}|{r.c}\") }"), b"|1|2\n x||3\n||\n");

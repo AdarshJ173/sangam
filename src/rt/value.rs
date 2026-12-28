@@ -530,13 +530,30 @@ pub fn put_float(o: &mut Vec<u8>, f: f64, dec: i64) {
     use std::io::Write;
     let _ = if dec >= 0 {
         write!(o, "{:.*}", dec as usize, f)
-    } else if f != 0.0 && f.is_finite() && (f.abs() >= 1e16 || f.abs() < 1e-5) {
-        write!(o, "{:e}", f)
+    } else if f != 0.0 && f.is_finite() && (f.abs() >= 1e16 || f.abs() < 1e-4) {
+        // `1e+16` and `5e-05`, as Python writes them.
+        let s = format!("{:e}", f);
+        let (m, e) = s.split_once('e').unwrap();
+        let e: i32 = e.parse().unwrap();
+        write!(o, "{}e{}{:02}", m, if e < 0 { '-' } else { '+' }, e.abs())
     } else if f.is_infinite() {
         write!(o, "{}", if f > 0.0 { "inf" } else { "-inf" })
     } else {
         // Shortest text that reads back the same, always recognisable as a float.
-        write!(o, "{:?}", f)
+        let from = o.len();
+        let r = write!(o, "{:?}", f);
+        // Exactly halfway between two shortest texts: Python takes the even digit.
+        if f.abs() >= (1u64 << 45) as f64 && matches!(o.last(), Some(b'1' | b'3' | b'5' | b'7' | b'9')) {
+            let d = o[from..].iter().rev().take_while(|b| **b != b'.').count();
+            let x = f.abs().fract() * 10f64.powi(d as i32);
+            if d < 5 && x.fract() == 0.5 {
+                *o.last_mut().unwrap() -= 1;
+                if std::str::from_utf8(&o[from..]).ok().and_then(|s| s.parse().ok()) != Some(f) {
+                    *o.last_mut().unwrap() += 1;
+                }
+            }
+        }
+        r
     };
 }
 pub fn put_json_str(o: &mut Vec<u8>, s: &[u8]) {

@@ -674,7 +674,7 @@ impl Arena {
     pub fn new_small(n: usize) -> Arena {
         let b = Box::leak(vec![0u64; n / 8 + 2].into_boxed_slice());
         let p = b.as_mut_ptr() as *mut u8;
-        Arena { ptr: p, base: p, end: unsafe { p.add(b.len() * 8) }, grow: Default::default(), guard: p }
+        Arena { ptr: p, base: p, end: unsafe { p.add(b.len() * 8) }, grow: Default::default(), guard: p, long: (0, 0) }
     }
 }
 

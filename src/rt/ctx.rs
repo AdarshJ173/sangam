@@ -55,6 +55,7 @@ pub struct Ctx {
     pub bufs: Vec<Vec<u8>>,
     /// Map keys may be text in such memory, so new ones are copied.
     pub copy_keys: bool,
+    pub long: super::f::Long,
     /// For text that is put together before its length is known.
     pub text: Vec<u8>,
 }
@@ -83,7 +84,7 @@ impl Ctx {
         Box::new(Ctx {
             arena: Arena::new(), acc: Arena::new(), entry_rsp: 0, unwind: shared.unwind, stack_limit: here.saturating_sub(shared.stack), trapped: 0, inner_site: 0, trap_site: 0, trap_a: 0, trap_b: 0,
             bailed: 0, flag: 0, ret: 0, tmp: 0, sums: 0, args: [0; 64], rets: [0; 64], shared, msg: None, notes: vec![], sinks: vec![], out: vec![], to_err: false,
-            tail: std::ptr::null_mut(), worker, readers: vec![], regexes: vec![], blanks: vec![], clock: 0, scanners: vec![], idle: None, bufs: vec![], copy_keys: false, text: vec![], pad: 0,
+            tail: std::ptr::null_mut(), worker, readers: vec![], regexes: vec![], blanks: vec![], clock: 0, scanners: vec![], idle: None, bufs: vec![], copy_keys: false, long: Default::default(), text: vec![], pad: 0,
         })
     }
     /// Forgets one run's memory and half-built text before the next.

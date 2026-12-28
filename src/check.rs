@@ -2749,14 +2749,13 @@ impl<'a> Checker<'a> {
         if n == "round" && a.len() == 2 {
             let ExprKind::Int(d @ 0..=15) = a[1].e.k else { return Err(Diag::new("E023", a[1].e.span, "write the number of digits out")) };
             let x = self.expr_as(&a[0].e, FLOAT)?;
-            let f = |k| HExpr { k, ty: FLOAT, span: sp };
-            let tens = || Box::new(f(HK::Float(10f64.powi(d as i32))));
-            let up = f(HK::Bin(BinOp::Mul, Box::new(x), tens()));
-            return Ok(f(HK::Bin(BinOp::Div, Box::new(f(HK::B(Bi::Round, vec![up]))), tens())));
+            return mk(Bi::RoundTo, vec![x, HExpr { k: HK::Int(d), ty: INT, span: sp }], FLOAT);
         }
         if let Some(b) = m1 {
             let v = self.args(n, a, &[FLOAT], sp)?;
-            return mk(b, v, FLOAT);
+            let h = HExpr { k: HK::B(b, v), ty: FLOAT, span: sp };
+            // As in Python, a rounded number is an int.
+            return if n == "round" && want != Some(FLOAT) { mk(Bi::ToInt, vec![h], INT) } else { Ok(h) };
         }
         match n {
             "print" | "eprint" => {
@@ -2798,7 +2797,7 @@ impl<'a> Checker<'a> {
                 if !matches!(self.types.get(h.ty), T::Array(_) | T::Map(..) | T::Str) {
                     return Err(self.op_err(sp, "len", h.ty));
                 }
-                mk(Bi::Len, vec![h], INT)
+                mk(if h.ty == STR { Bi::Chars } else { Bi::Len }, vec![h], INT)
             }
             "int" | "float" | "str" => {
                 one(1)?;
@@ -2988,7 +2987,7 @@ impl<'a> Checker<'a> {
                 let bin = |op, a, b, ty| HExpr { k: HK::Bin(op, Box::new(a), Box::new(b)), ty, span: sp };
                 if (x.ty, y.ty) != (INT, INT) {
                     (x, y) = (to_float(x), to_float(y));
-                    return mk(Bi::Floor, vec![bin(BinOp::Div, x, y, FLOAT)], FLOAT);
+                    return mk(Bi::FloorDiv, vec![x, y], FLOAT);
                 }
                 if let HK::Int(0) = y.k {
                     return Err(Diag::new("E022", sp, "this always divides by zero"));
@@ -3247,7 +3246,8 @@ impl<'a> Checker<'a> {
             T::Str => {
                 let strs = self.types.array(STR);
                 return match m {
-                    "len" => with(self, Bi::Len, &[], INT),
+                    "len" => with(self, Bi::Chars, &[], INT),
+                    "byte_len" => with(self, Bi::Len, &[], INT),
                     "matches" | "replace_all" | "sub" | "find_all" | "find_iter" | "captures" | "split_all" => {
                         if a.len() != if matches!(m, "replace_all" | "sub") { 2 } else { 1 } {
                             let u = if matches!(m, "replace_all" | "sub") { "s.replace_all(r\"(\\d+)-(\\d+)\", \"$2-$1\")".to_string() } else { format!("s.{}(r\"\\d+\")", m) };

@@ -51,6 +51,7 @@ impl Texts {
             for m in t.maps.drain(..) {
                 unsafe { m.unmap() };
             }
+            changed(true);
             t.own.clear();
             t.files.clear();
             (t.n, t.at) = (0, 0);
@@ -70,7 +71,14 @@ impl Texts {
     }
 }
 /// Text with zeros after it, for the rest of the run or of the chunk.
+/// Counts the times that memory for files was given back or filled anew: what was found out about a text
+/// in it may no longer hold.
+pub fn changed(now: bool) -> u64 {
+    static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    if now { N.fetch_add(1, std::sync::atomic::Ordering::Release) } else { N.load(std::sync::atomic::Ordering::Acquire) }
+}
 fn hold(mut v: Vec<u8>) -> Map {
+    changed(true);
     let len = v.len();
     v.resize(len + 128, 0);
     let ptr = v.as_ptr();
@@ -237,6 +245,7 @@ impl Map {
     }
     /// Takes back what `map` made. Nothing may point into it any more.
     pub unsafe fn unmap(self) {
+        changed(true);
         munmap(self.ptr as *mut u8, Self::span(self.len));
     }
     pub fn bytes(&self) -> &'static [u8] {

@@ -312,6 +312,8 @@ struct Run {
 /// Runs chunks `from..n` and combines their results in order, after those in `start` if there are
 /// any. The outside variables aren't touched yet. None after a trap.
 unsafe fn drive(ctx: &mut Ctx, id: usize, from: usize, n: usize, mut start: Option<*mut i64>, env: i64, acc: *mut i64, quick: bool, keep: bool, turn: usize, may_group: bool, arg: &(dyn Fn(&mut Ctx, usize, &mut Option<Box<Scanner>>) -> Result<(i64, i64), String> + Sync)) -> Option<Run> {
+    // Workers may remember things about texts in memory that is used again by now.
+    super::file::changed(true);
     let sh = ctx.shared;
     let fl = &sh.flows[id];
     let ops = Ops { t: &sh.types };

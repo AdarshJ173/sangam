@@ -171,13 +171,11 @@ pub unsafe extern "C" fn rt_str_slice(c: C, p: *const u8, n: usize, lo: i64, hi:
         (*c).trap(format!("a piece of a string can't start or end at {}; `s[-3:]` counts from the end when the minus is written out", lo.min(hi)));
         return p;
     }
-    // As in Python, what is past the end is left out. A cut inside a character moves to its start.
-    let cut = |i: i64| {
-        let i = (i as usize).min(n);
-        if i == n || (*p.add(i) as i8) >= -0x40 { i } else { inside(std::slice::from_raw_parts(p, n), i).unwrap_or(i) }
-    };
-    let (lo, hi) = (cut(lo), cut(hi));
-    (*c).ret = hi.saturating_sub(lo) as i64;
+    // As in Python, what is past the end is left out, and places count characters.
+    let h = std::slice::from_raw_parts(p, n);
+    let c = &mut *c;
+    let (lo, hi) = (place(c, h, lo), place(c, h, hi));
+    c.ret = hi.saturating_sub(lo) as i64;
     p.add(lo)
 }
 /// Where the character starts that byte `i` is in the middle of. None for a broken one.
@@ -187,6 +185,88 @@ fn inside(h: &[u8], i: usize) -> Option<usize> {
 fn width(b: u8) -> usize {
     [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 3, 4][b as usize >> 4]
 }
+/// Where the characters of one long string are, so that a loop over its places doesn't count them from
+/// the start each time. Good for as long as the string's memory is (`Arena::long`, `file::changed`).
+#[derive(Default)]
+pub struct Long {
+    /// Nothing but ASCII: places and bytes are the same.
+    plain: bool,
+    /// Where every 128th character starts, and how many there are.
+    starts: Vec<usize>,
+    count: usize,
+    files: u64,
+}
+const LONG: usize = 2048;
+const STEP: usize = 128;
+fn long<'a>(c: &'a mut Ctx, h: &[u8]) -> Option<&'a Long> {
+    if h.len() < LONG {
+        return None;
+    }
+    let (at, files) = ((h.as_ptr() as usize, h.len()), super::file::changed(false));
+    let mine = c.arena.owns(h.as_ptr());
+    if c.arena.long != at || !mine && c.long.files != files {
+        c.long.starts.clear();
+        c.long.plain = h.is_ascii();
+        c.long.count = h.len();
+        c.long.files = files;
+        if !c.long.plain {
+            let (mut n, mut i) = (0, 0);
+            while i < h.len() {
+                if n % STEP == 0 {
+                    c.long.starts.push(i);
+                }
+                i += char_at(h, i);
+                n += 1;
+            }
+            c.long.count = n;
+        }
+        if mine {
+            c.arena.guard = c.arena.guard.max(unsafe { h.as_ptr().add(h.len()) } as *mut u8);
+        }
+        c.arena.long = at;
+    }
+    Some(&c.long)
+}
+fn white(c: &[u8]) -> bool {
+    std::str::from_utf8(c).is_ok_and(|s| s.chars().all(char::is_whitespace))
+}
+fn count(h: &[u8]) -> usize {
+    if h.is_ascii() {
+        return h.len();
+    }
+    h.utf8_chunks().map(|c| c.valid().bytes().filter(|b| b & 0xC0 != 0x80).count() + c.invalid().len()).sum()
+}
+/// How many characters. Each byte that belongs to none counts as one.
+fn chars(c: &mut Ctx, h: &[u8]) -> i64 {
+    long(c, h).map_or_else(|| count(h), |l| l.count) as i64
+}
+/// Which character starts at byte `k`.
+fn which(c: &mut Ctx, h: &[u8], k: usize) -> i64 {
+    match long(c, h) {
+        Some(l) if l.plain => k as i64,
+        Some(l) => {
+            let i = l.starts.partition_point(|s| *s <= k).saturating_sub(1);
+            (i * STEP + count(&h[l.starts[i]..k])) as i64
+        }
+        None => count(&h[..k]) as i64,
+    }
+}
+/// Where character `n` starts, or the end.
+fn place(c: &mut Ctx, h: &[u8], n: i64) -> usize {
+    let n = n.max(0) as usize;
+    let (mut at, mut left) = match long(c, h) {
+        Some(l) if l.plain => return n.min(h.len()),
+        Some(l) if n >= l.count => return h.len(),
+        Some(l) => (l.starts[n / STEP], n % STEP),
+        None if h.is_ascii() => return n.min(h.len()),
+        None => (0, n),
+    };
+    while left > 0 && at < h.len() {
+        at += char_at(h, at);
+        left -= 1;
+    }
+    at
+}
 /// How many bytes the character at `i` has.
 fn char_at(h: &[u8], i: usize) -> usize {
     let w = width(h[i]).min(h.len() - i);
@@ -194,6 +274,9 @@ fn char_at(h: &[u8], i: usize) -> usize {
 }
 /// Where the `n`th character from the end starts.
 fn from_end(h: &[u8], n: i64) -> Option<usize> {
+    if n > 64 && h.is_ascii() {
+        return h.len().checked_sub(n as usize);
+    }
     let mut i = h.len();
     for _ in 0..n {
         i = i.checked_sub(1)?;
@@ -576,6 +659,7 @@ fn once(c: &mut Ctx, path: &[u8], large: bool) -> Result<Option<(File, Vec<u8>)>
         }
         return Ok(Some((m, vec![])));
     }
+    super::file::changed(true);
     let mut b = c.bufs.pop().unwrap_or_else(|| vec![0; SMALL + 256]);
     let mut n = 0;
     while n <= SMALL {
@@ -742,10 +826,28 @@ pub unsafe extern "C" fn rt_builtin(c: C, b: i64, ty: Ty, a: *const i64, o: *mut
         Bi::FloatOr => *o = super::scan::number(str1(), FLOAT).unwrap_or(*a.add(2)),
         Bi::Hash => *o = (hash_bytes(*a as *const u8, *a.add(1) as usize) >> 1) as i64,
         Bi::StrContains => *o = (find(str1(), str2()) >= 0) as i64,
-        Bi::StrFind => *o = find(str1(), str2()),
+        Bi::StrFind => {
+            let h = str1();
+            let k = find(h, str2());
+            *o = if k > 0 { which(c, h, k as usize) } else { k };
+        }
         Bi::StrStarts => *o = str1().starts_with(str2()) as i64,
         Bi::StrEnds => *o = str1().ends_with(str2()) as i64,
-        Bi::StrTrim => sub(o, str1().trim_ascii()),
+        Bi::StrTrim => {
+            let mut h = str1().trim_ascii();
+            // White space beyond ASCII, such as the no-break space.
+            while !h.is_empty() && (h[0] >= 0x80 || h[0] == 11) && white(&h[..char_at(h, 0)]) {
+                h = h[char_at(h, 0)..].trim_ascii_start();
+            }
+            while h.last().is_some_and(|b| *b >= 0x80 || *b == 11) {
+                let k = from_end(h, 1).unwrap_or(0);
+                if !white(&h[k..]) {
+                    break;
+                }
+                h = h[..k].trim_ascii_end();
+            }
+            sub(o, h)
+        }
         Bi::StrLower => out_str!(whole(str1(), |s| s.to_lowercase())),
         Bi::StrUpper => out_str!(whole(str1(), |s| s.to_uppercase())),
         Bi::StrReplace => {
@@ -771,30 +873,44 @@ pub unsafe extern "C" fn rt_builtin(c: C, b: i64, ty: Ty, a: *const i64, o: *mut
             let n = (*a.add(2)).max(0) as usize;
             out_str!(str1().repeat(n))
         }
-        Bi::StrFirst | Bi::StrLast => {
-            // At most `n` bytes, never half a character.
+        Bi::StrFirst => {
             let h = str1();
-            let n = (*a.add(2)).clamp(0, h.len() as i64) as usize;
-            // Is `i` inside a character? Broken ones are cut anywhere.
-            let cut = if bi == Bi::StrFirst { n } else { h.len() - n };
-            let part = cut < h.len() && h[cut] & 0xC0 == 0x80;
-            let begin = if part { inside(h, cut) } else { None };
-            if bi == Bi::StrFirst {
-                sub(o, &h[..begin.unwrap_or(cut)]);
-            } else {
-                let end = begin.map_or(cut, |k| k + width(h[k]));
-                sub(o, &h[end..]);
+            let k = place(c, h, *a.add(2));
+            sub(o, &h[..k]);
+        }
+        Bi::StrLast => {
+            let h = str1();
+            sub(o, &h[from_end(h, (*a.add(2)).clamp(0, h.len() as i64)).unwrap_or(0)..]);
+        }
+        Bi::Chars => *o = chars(c, str1()),
+        Bi::FloorDiv => {
+            // As Python: from the rest, which is exact, and not from the rounded quotient.
+            let (x, y) = (f64::from_bits(*a as u64), f64::from_bits(*a.add(1) as u64));
+            let r = x % y;
+            let mut q = (x - r) / y;
+            if r != 0.0 && (r < 0.0) != (y < 0.0) {
+                q -= 1.0;
             }
+            let f = if q == 0.0 { 0f64.copysign(x / y) } else { q.floor() };
+            *o = (if !q.is_finite() { (x / y).floor() } else if q - f > 0.5 { f + 1.0 } else { f }).to_bits() as i64;
+        }
+        Bi::RoundTo => {
+            let (x, d) = (f64::from_bits(*a as u64), *a.add(1) as usize);
+            let tens = 10f64.powi(d as i32);
+            let y = x * tens;
+            // Clearly on one side of the middle, or as exactly as the number is.
+            let r = if y.abs() < 1e14 && (y.fract().abs() - 0.5).abs() > 1e-3 { y.round() / tens } else if x.is_finite() { format!("{:.*}", d, x).parse().unwrap() } else { x };
+            *o = r.to_bits() as i64;
         }
         Bi::StrChar => {
             let (h, i) = (str1(), *a.add(2));
-            let at = if i < 0 { from_end(h, -i) } else { Some(i as usize).filter(|i| *i < h.len()) };
+            let at = if i < 0 { from_end(h, -i) } else { Some(place(c, h, i)).filter(|k| *k < h.len()) };
             match at {
                 Some(k) => sub(o, &h[k..k + char_at(h, k)]),
-                None => c.trap(format!("character {} is outside this string, which has {} bytes", i, h.len())),
+                None => c.trap(format!("character {} is outside this string, which has {}", i, count(h))),
             }
         }
-        Bi::StrEnd => *o = from_end(str1(), *a.add(2)).unwrap_or(0) as i64,
+        Bi::StrEnd => *o = (chars(c, str1()) - *a.add(2)).max(0),
         Bi::StrCount => {
             let (h, x) = (str1(), str2());
             let (mut n, mut at) = (0, 0);
@@ -827,7 +943,7 @@ pub unsafe extern "C" fn rt_builtin(c: C, b: i64, ty: Ty, a: *const i64, o: *mut
         }
         Bi::StrRFind => {
             let (h, x) = (str1(), str2());
-            *o = if x.len() > h.len() { -1 } else { (0..=h.len() - x.len()).rev().find(|i| h[*i..].starts_with(x)).map_or(-1, |i| i as i64) };
+            *o = if x.len() > h.len() { -1 } else { (0..=h.len() - x.len()).rev().find(|i| h[*i..].starts_with(x)).map_or(-1, |i| which(c, h, i)) };
         }
         // `capitalize`, or the characters from the last to the first.
         Bi::StrTurn => {
@@ -837,7 +953,10 @@ pub unsafe extern "C" fn rt_builtin(c: C, b: i64, ty: Ty, a: *const i64, o: *mut
                     return s.chars().rev().collect();
                 }
                 let mut c = s.chars();
-                c.next().map_or(String::new(), |x| x.to_uppercase().collect::<String>() + &c.as_str().to_lowercase())
+                c.next().map_or(String::new(), |x| {
+                    let mut u = x.to_uppercase();
+                    u.next().into_iter().chain(u.flat_map(char::to_lowercase)).collect::<String>() + &c.as_str().to_lowercase()
+                })
             }))
         }
         // As wide as this, with another character on the left (1), the right (2) or both sides (3), or with
@@ -871,7 +990,11 @@ pub unsafe extern "C" fn rt_builtin(c: C, b: i64, ty: Ty, a: *const i64, o: *mut
             let mut up = true;
             let mut r = String::with_capacity(s.len());
             for ch in s.chars() {
-                if up { r.extend(ch.to_uppercase()) } else { r.extend(ch.to_lowercase()) }
+                if up {
+                    let mut u = ch.to_uppercase();
+                    r.extend(u.next());
+                    r.extend(u.flat_map(char::to_lowercase))
+                } else { r.extend(ch.to_lowercase()) }
                 up = !ch.is_alphabetic();
             }
             r
@@ -889,7 +1012,7 @@ pub unsafe extern "C" fn rt_builtin(c: C, b: i64, ty: Ty, a: *const i64, o: *mut
                 }
                 Some(v)
             };
-            let has = |c: &[u8]| match &set { Some(s) => s.contains(&c), None => c.len() == 1 && (c[0].is_ascii_whitespace() || c[0] == 11) };
+            let has = |c: &[u8]| match &set { Some(s) => s.contains(&c), None => white(c) };
             while ends & 1 != 0 && !h.is_empty() && has(&h[..char_at(h, 0)]) {
                 h = &h[char_at(h, 0)..];
             }
@@ -1120,6 +1243,15 @@ pub unsafe extern "C" fn rt_builtin(c: C, b: i64, ty: Ty, a: *const i64, o: *mut
         Bi::StrWords => {
             // Written straight into the array, which can take more room while it is the newest thing here.
             let h = str1();
+            if !h.is_ascii() {
+                if let Ok(s) = std::str::from_utf8(h) {
+                    if s.chars().any(|c| !c.is_ascii() && c.is_whitespace()) {
+                        let v: Vec<&[u8]> = s.split_whitespace().map(str::as_bytes).collect();
+                        *o = strs(c, &v);
+                        return;
+                    }
+                }
+            }
             let r = new_arr(&mut c.arena, 0, 8, 16);
             let mut at = 0;
             super::simd::words(h, |to| {
@@ -1233,7 +1365,16 @@ pub unsafe extern "C" fn rt_builtin(c: C, b: i64, ty: Ty, a: *const i64, o: *mut
             } else if e == FLOAT {
                 let v = std::slice::from_raw_parts(h.data as *const f64, h.len);
                 let r = match bi {
-                    Bi::ArrSum => v.iter().sum::<f64>() + 0.0,
+                    Bi::ArrSum => {
+                        // What rounding loses is added at the end, as Python does.
+                        let (mut s, mut lost) = (0.0f64, 0.0f64);
+                        for x in v {
+                            let t = s + x;
+                            lost += if s.abs() >= x.abs() { (s - t) + x } else { (x - t) + s };
+                            s = t;
+                        }
+                        if lost.is_finite() { s + lost } else { s }
+                    }
                     Bi::ArrMax => v.iter().copied().fold(f64::NEG_INFINITY, |a, b| if a > b { a } else { b }),
                     _ => v.iter().copied().fold(f64::INFINITY, |a, b| if a < b { a } else { b }),
                 };

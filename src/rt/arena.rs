@@ -17,6 +17,8 @@ pub struct Arena {
     pub grow: [(usize, usize, usize); 4],
     /// End of the highest of them. Handing out memory below it means they were given back.
     pub guard: *mut u8,
+    /// The long string whose characters were counted last: start and length. See `Long`.
+    pub long: (usize, usize),
 }
 unsafe impl Send for Arena {}
 
@@ -31,7 +33,7 @@ impl Arena {
                 // large map find their page at once.
                 let from = (p as usize + (4 << 20)).next_multiple_of(2 << 20);
                 unsafe { madvise(from as *mut u8, p as usize + size - from, 14) };
-                return Arena { ptr: p, base: p, end: unsafe { p.add(size) }, grow: Default::default(), guard: p };
+                return Arena { ptr: p, base: p, end: unsafe { p.add(size) }, grow: Default::default(), guard: p, long: (0, 0) };
             }
             size /= 2;
             if size < 1 << 24 {
@@ -57,6 +59,7 @@ impl Arena {
     #[cold]
     fn forget(&mut self) {
         self.grow = Default::default();
+        self.long = (0, 0);
         self.guard = self.base;
     }
     pub fn copy(&mut self, s: &[u8]) -> *mut u8 {
