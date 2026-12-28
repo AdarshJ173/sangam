@@ -312,7 +312,10 @@ impl Scanner {
                     }
                     Plan::Scan(pat) => {
                         let s = self.p;
-                        let (ok, e) = pat.read(s, self.end, self.out);
+                        let (ok, e) = match if pat.few && !byte_wise() { pat.marked::<L>(s, self.end, self.out) } else { None } {
+                            Some(x) => x,
+                            None => pat.read(s, self.end, self.out),
+                        };
                         self.p = if e < self.end { e.add(1) } else { e };
                         if ok {
                             return Ok(true);
@@ -663,6 +666,8 @@ struct Step {
     /// Its first eight bytes as a number, and which bits of that count.
     head: u64,
     mask: u64,
+    /// Which of the pattern's `first` bytes the text starts with; 3 for the rest of the line.
+    kind: usize,
     /// The text can't start inside a number, so a number is read first and the text expected after it.
     direct: bool,
 }
@@ -670,6 +675,9 @@ pub struct Pattern {
     /// The pattern as it was written, to tell it from others.
     pub source: String,
     prefix: Vec<u8>,
+    /// The first bytes of all texts, if there are at most three different ones, and a line end.
+    first: [u8; 4],
+    few: bool,
     steps: Vec<Step>,
     /// The pattern ends in text, which must end the line.
     closed: bool,
@@ -691,17 +699,82 @@ impl Pattern {
             let n = text.len().min(8);
             h[..n].copy_from_slice(&text[..n]);
             let direct = text.first().is_none_or(|c| !matches!(c, b'0'..=b'9' | b'.' | b'-' | b'+' | b'e' | b'E'));
-            Step { ty, slot, head: u64::from_le_bytes(h), mask: if n == 8 { !0 } else { (1 << (n * 8)) - 1 }, text, direct }
+            Step { ty, slot, head: u64::from_le_bytes(h), mask: if n == 8 { !0 } else { (1 << (n * 8)) - 1 }, text, direct, kind: 3 }
         }).collect();
-        Pattern { source, prefix, steps, closed }
+        let mut steps: Vec<Step> = steps;
+        let mut first = [b'\n'; 4];
+        let mut n = 0;
+        for s in steps.iter_mut().filter(|s| !s.text.is_empty()) {
+            s.kind = first[..n.min(3)].iter().position(|c| *c == s.text[0]).unwrap_or_else(|| {
+                if n < 3 {
+                    first[n] = s.text[0];
+                }
+                n += 1;
+                n - 1
+            });
+        }
+        Pattern { source, prefix, steps, closed, first, few: n <= 3 }
     }
     /// Does the text of `s` stand at `q`, inside the line? A line end is never part of it.
     #[inline(always)]
     unsafe fn at(s: &Step, q: *const u8, end: *const u8) -> bool {
         (q as *const u64).read_unaligned() & s.mask == s.head && q.add(s.text.len()) <= end && (s.text.len() <= 8 || std::slice::from_raw_parts(q.add(8), s.text.len() - 8) == &s.text[8..])
     }
-    /// Reads the line at `p` into `out`. Says whether it matched, and where the line ends.
+    /// Where each of the `first` bytes stands in 128 bytes. (A closure wouldn't get the caller's vectors.)
     #[inline(always)]
+    unsafe fn look<const L: u8>(&self, q: *const u8) -> [u128; 4] {
+        let (a, b) = (which::<L, 4>(q, self.first), which::<L, 4>(q.add(64), self.first));
+        let mut r = [0; 4];
+        for i in 0..4 {
+            r[i] = a[i] as u128 | (b[i] as u128) << 64;
+        }
+        r
+    }
+    /// Like `read`, but looks for the ends of fields in bit masks of 128 bytes at a time. Most lines
+    /// fit. Going from one field to the next then takes a few steps on bits and no memory access.
+    /// `None` if the line needs `read` after all.
+    #[inline(always)]
+    unsafe fn marked<const L: u8>(&self, p: *const u8, end: *const u8, out: *mut i64) -> Option<(bool, *const u8)> {
+        let m = self.look::<L>(p);
+        let nl = m[3];
+        if nl == 0 || p.add(nl.trailing_zeros() as usize) >= end || !self.prefix.is_empty() {
+            return None;
+        }
+        let e = p.add(nl.trailing_zeros() as usize);
+        // Only this line's bytes, the line end included.
+        let line = nl ^ (nl - 1);
+        let mut o = 0u32;
+        for s in &self.steps {
+            let k = (m[s.kind] | nl) & line & (!0u128 << o);
+            let c = k.trailing_zeros();
+            let (q, mut c2) = (p.add(o as usize), p.add(c as usize));
+            if s.kind < 3 {
+                if c2 == e {
+                    return Some((false, e));
+                }
+                if !Self::at(s, c2, end) {
+                    return None;
+                }
+            } else if c > o && *c2.sub(1) == b'\r' {
+                c2 = c2.sub(1);
+            }
+            let len = c2.offset_from(q) as usize;
+            let w = out.add(s.slot);
+            if s.ty == STR {
+                *w = q as i64;
+                *w.add(1) = len as i64;
+            } else if s.ty == INT {
+                match int_in(q, len) { Some(v) => *w = v, None => return Some((false, e)) }
+            } else if s.ty == FLOAT {
+                match float_in(q, len) { Some(v) => *w = v.to_bits() as i64, None => return Some((false, e)) }
+            }
+            o = c + s.text.len() as u32;
+        }
+        let q = p.add(o as usize);
+        Some((!self.closed || q == e || q.add(1) == e && *q == b'\r', e))
+    }
+    /// Reads the line at `p` into `out`. Says whether it matched, and where the line ends.
+    #[inline(never)]
     unsafe fn read(&self, p: *const u8, end: *const u8, out: *mut i64) -> (bool, *const u8) {
         let mut q = p;
         let n = self.prefix.len();
@@ -715,7 +788,9 @@ impl Pattern {
             let start = q;
             let mut num = 0i64;
             let mut stop = std::ptr::null();
-            if s.ty == INT {
+            if !s.direct && !s.text.is_empty() {
+                // Found by its end, below.
+            } else if s.ty == INT {
                 match parse_int(q) {
                     Some((v, x)) => (num, stop) = (v, x),
                     None => return (false, find1(q, end, b'\n')),
@@ -765,10 +840,11 @@ impl Pattern {
                 *out.add(s.slot) = start as i64;
                 *out.add(s.slot + 1) = c.offset_from(start) as i64;
             } else if s.ty != VOID {
-                if stop != c {
-                    return (false, find1(c, end, b'\n'));
+                let n = c.offset_from(start) as usize;
+                match if s.ty == INT { int_in(start, n) } else { float_in(start, n).map(|v| v.to_bits() as i64) } {
+                    Some(v) => *out.add(s.slot) = v,
+                    None => return (false, find1(c, end, b'\n')),
                 }
-                *out.add(s.slot) = num;
             }
             q = c.add(s.text.len());
         }

@@ -13,6 +13,10 @@ the ones `bench/run.py` uses. Rivals, where given, are optimised builds without 
 | 5 | log.csv | Find commas and line ends 64 bytes at a time as bit masks, with quotes taken into account, and step from bit to bit. Columns nobody asked for are jumped over by counting bits. Digits are read eight at a time. A row with anything odd in it goes to the old byte-by-byte reader | 186 ms | 118 ms (Rust 320) | yes |
 | 6 | covid.csv, 67 columns | the same | 72 ms | 14 ms | yes |
 | 7 | the same two without AVX-512, and without AVX2 | the same, in 32 and 16-byte steps | | 118 and 13 ms; 128 and 15 ms | yes |
+| 8 | access.log | `scan`: read numbers where they stand and look for the text after them, instead of finding the line end and then every text | 139 ms | 121 ms (Rust 61) | yes |
+| 9 | access.log | `scan`: masks of the bytes that end fields, 64 bytes at a time, refilled along the way | 121 ms | 112 ms | no |
+| 10 | access.log | the same with 128 bytes, so that no branch depends on a field's length | 121 ms | 112 ms | no |
+| 11 | access.log | the wait was the chain from one field to the next (find, turn into an address, load, compare): 20 cycles a field. Stay in the masks and offsets, and check the text on the side | 121 ms | 97 ms (without AVX-512 96 ms, SSE only 128 ms) | yes |
 
 Vector and scalar code must agree on every bit and every error message. `tests/fuzz_flows.py` checks
 that with random programs; 11,000 ran without a difference before 2 to 4 went in, and the vector version
@@ -21,3 +25,6 @@ did all the work in about half of them.
 `tests/fuzz_csv.py` does the same for CSV files, many of them broken: 1,500 files, all kinds of
 processor, the same values and the same errors as the byte-by-byte reader. Its first run found 33
 differences, all from one mistake: after a stray quote the index went on with the next block.
+
+`tests/fuzz_scan.py`: 1,500 random patterns with 120,000 matching lines. It found that a number followed
+by text that could belong to it (`{a:float}e{b}`) was read past its end; the text now decides.

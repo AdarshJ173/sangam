@@ -72,6 +72,11 @@ fn fuzz_flows() {
 fn fuzz_csv() {
     fuzz("fuzz_csv.py")
 }
+/// Random patterns and lines, for the reader that works on bit masks and the plain one.
+#[test]
+fn fuzz_scan() {
+    fuzz("fuzz_scan.py")
+}
 fn fuzz(f: &str) {
     let f = format!("{}/tests/{}", env!("CARGO_MANIFEST_DIR"), f);
     let Ok(o) = Command::new("python3").args(["-I", &f, "300"]).env("SANGAM", env!("CARGO_BIN_EXE_sangam")).output() else { return };

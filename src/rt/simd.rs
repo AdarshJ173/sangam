@@ -84,7 +84,12 @@ pub unsafe fn int_in(p: *const u8, n: usize) -> Option<i64> {
             return Some(v as i64);
         }
     }
-    parse_int(p).filter(|x| x.1 == p.add(n)).map(|x| x.0)
+    match parse_int(p) {
+        Some((v, e)) if e == p.add(n) => Some(v),
+        // What follows looks like more of the number, but isn't.
+        Some((_, e)) if e > p.add(n) => std::str::from_utf8_unchecked(std::slice::from_raw_parts(p, n)).parse().ok(),
+        _ => None,
+    }
 }
 /// The same for a decimal number.
 #[inline(always)]
@@ -106,7 +111,11 @@ pub unsafe fn float_in(p: *const u8, n: usize) -> Option<f64> {
             }
         }
     }
-    parse_float(p).filter(|x| x.1 == p.add(n)).map(|x| x.0)
+    match parse_float(p) {
+        Some((v, e)) if e == p.add(n) => Some(v),
+        Some((_, e)) if e > p.add(n) => std::str::from_utf8_unchecked(std::slice::from_raw_parts(p, n)).parse().ok(),
+        _ => None,
+    }
 }
 
 macro_rules! finder {
