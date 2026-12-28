@@ -186,12 +186,18 @@ impl<'a> Parser<'a> {
                 break;
             }
             let n = self.name("a field")?;
-            // In a record written in place, a bare name is text.
-            let ty = if self.at(",") || self.at("}") || self.at("=") || matches!(self.cur(), Tok::Newline) { TyX { k: TyKind::Named("str".into()), span: n.span } } else {
+            // A field without a type has its default's, and is text without one.
+            let mut ty = if self.at(",") || self.at("}") || self.at("=") || matches!(self.cur(), Tok::Newline) { TyX { k: TyKind::Named("str".into()), span: n.span } } else {
                 self.expect(":", "between a field and its type")?;
                 self.ty()?
             };
+            let bare = ty.span == n.span;
             let default = if self.eat("=") { Some(self.expr()?) } else { None };
+            if let (true, Some(d)) = (bare, &default) {
+                let v = if let ExprKind::Neg(x) = &d.k { x } else { d };
+                let t = match v.k { ExprKind::Int(_) => "int", ExprKind::Float(_) => "float", ExprKind::Bool(_) => "bool", _ => "str" };
+                ty.k = TyKind::Named(t.into());
+            }
             fields.push(Param { name: n, mutable: false, ty, default });
             if !self.eat(",") {
                 if matches!(self.cur(), Tok::Newline) {

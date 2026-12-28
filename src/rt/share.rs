@@ -43,6 +43,8 @@ pub struct Column {
     slot: usize,
     /// Bytes for each value, 0 for text.
     width: u8,
+    /// For floats kept as whole numbers, what to divide by; otherwise 0.
+    tens: f64,
     data: *const u8,
     text: *const u8,
     /// One bit for each record that lacks the field, or null, and what to give then.
@@ -74,6 +76,8 @@ struct List {
     both: Mutex<Option<Both>>,
     /// Fields for others, and those that turned out to be something else.
     more: Mutex<(Vec<Want>, Vec<Want>)>,
+    /// The ones among them that are kept already were taken out.
+    trimmed: AtomicBool,
 }
 pub struct Share {
     code: u64,
@@ -164,11 +168,14 @@ impl Share {
         }
         let dir = cache::dir()?.join("fields");
         let me = Share { code, own, wants, alone, set, lists: vec![], dir, made: AtomicU64::new(0), used: AtomicU64::new(0) };
+        // CSV and logs are read at 5 to 10 GB/s, so keeping their fields only pays for large files.
+        // (The tests share small ones.)
+        let least = if matches!(plan, Plan::Json(..)) || std::env::var_os("SANGAM_SHARE_ALL").is_some() { WORTH } else { 256 << 20 };
         let lists = files.iter().zip(stats).map(|(f, st)| {
-            let st = st.as_ref().filter(|_| f.1.len >= WORTH)?;
+            let st = st.as_ref().filter(|_| f.1.len >= least)?;
             let path = cache::dir()?.join("asked").join(Hash(st.w[0], st.w[1]).bytes(f.0.rsplit('/').next()?.as_bytes()).hex());
             me.ask(&path, matches!(plan, Plan::Csv { .. }));
-            Some(List { path, seen: AtomicU64::new(0), on: AtomicBool::new(false), both: Mutex::new(None), more: Default::default() })
+            Some(List { path, seen: AtomicU64::new(0), on: AtomicBool::new(false), both: Mutex::new(None), more: Default::default(), trimmed: AtomicBool::new(false) })
         }).collect();
         Some(Share { lists, ..me })
     }
@@ -236,6 +243,7 @@ impl Share {
             guess(plan, m.bytes()).into_iter().for_each(&mut add);
         }
         *l.both.lock().unwrap() = Some(self.join(plan, &more.0));
+        l.trimmed.store(false, Ordering::Release);
         l.on.store(true, Ordering::Release);
     }
     fn has(&self, plan: &Plan, n: &str) -> bool {
@@ -285,7 +293,10 @@ impl Share {
     }
 
     fn path(&self, piece: Hash, leaf: &Leaf) -> PathBuf {
-        let h = piece.word(leaf.key.0).word(leaf.key.1).hex();
+        self.file(piece, leaf.key)
+    }
+    fn file(&self, piece: Hash, key: Hash) -> PathBuf {
+        let h = piece.word(key.0).word(key.1).hex();
         self.dir.join(&h[..2]).join(&h[2..])
     }
     fn load(&self, piece: Hash) -> Option<Columns> {
@@ -320,6 +331,16 @@ impl Share {
         if let Some(c) = self.load(piece) {
             self.used.fetch_add(1, Ordering::Relaxed);
             return Some(c);
+        }
+        if !l.trimmed.load(Ordering::Acquire) {
+            // Fields that an earlier program kept of this piece it kept of the others too.
+            let mut more = l.more.lock().unwrap();
+            if !l.trimmed.load(Ordering::Acquire) {
+                let there = |w: &Want, ty: Ty| self.file(piece, name(self.set, &Want { ty, name: w.name.clone() })).exists();
+                more.0.retain(|w| !(there(w, w.ty) || w.ty == INT && there(w, FLOAT) || w.ty == FLOAT && there(w, INT)));
+                *l.both.lock().unwrap() = Some(self.join(plan, &more.0));
+                l.trimmed.store(true, Ordering::Release);
+            }
         }
         for _ in 0..60 {
             let both = (*l.both.lock().unwrap())?;
@@ -409,7 +430,7 @@ impl Share {
         let mut o = Columns { rows, skipped: s.skipped, first, cols: vec![] };
         let mut ok = true;
         for (i, (l, (n, t, g))) in all.iter().zip(&v).enumerate() {
-            let b = pack(rows, s.skipped, first, l.ty == STR, n, t, g);
+            let b = pack(rows, s.skipped, first, l.ty, n, t, g);
             keep(&self.path(piece, l), &b);
             if i < self.own.len() && ok {
                 // The program's own copy; the one on disk may be deleted at any time.
@@ -434,9 +455,13 @@ impl Share {
 }
 
 /// Eight words (checksum, rows, skipped lines, width, where the text and the gaps start) and the values.
-fn pack(rows: usize, skipped: u64, first: usize, text: bool, n: &[i64], t: &[u8], gaps: &[u32]) -> Vec<u8> {
+fn pack(rows: usize, skipped: u64, first: usize, ty: Ty, n: &[i64], t: &[u8], gaps: &[u32]) -> Vec<u8> {
+    let text = ty == STR;
+    let tens = if ty == FLOAT { decimal(n) } else { None };
+    let n = tens.as_ref().map_or(n, |t| &t.1);
+    let raw = ty == FLOAT && tens.is_none();
     let (lo, hi) = n.iter().fold((0i64, 0i64), |(a, b), x| (a.min(*x), b.max(*x)));
-    let width = if text { 4 } else { [1, 2, 4].into_iter().find(|w| lo >= -1 << (w * 8 - 1) && hi < 1 << (w * 8 - 1)).unwrap_or(8usize) };
+    let width = if text { 4 } else if raw { 8 } else { [1, 2, 4].into_iter().find(|w| lo >= -1 << (w * 8 - 1) && hi < 1 << (w * 8 - 1)).unwrap_or(8usize) };
     let mut b = vec![0u8; HEAD];
     b.reserve(n.len() * width + t.len() + rows / 8 + 16);
     if text {
@@ -455,7 +480,7 @@ fn pack(rows: usize, skipped: u64, first: usize, text: bool, n: &[i64], t: &[u8]
         b.resize(g + rows / 8 + 1, 0);
         gaps.iter().for_each(|i| b[g + *i as usize / 8] |= 1 << (i % 8));
     }
-    for (i, w) in [rows as u64, skipped, first as u64, if text { 0 } else { width as u64 }, at as u64, if gaps.is_empty() { 0 } else { g as u64 }].into_iter().enumerate() {
+    for (i, w) in [rows as u64, skipped, first as u64, if text { 0 } else { width as u64 | tens.as_ref().map_or(0, |t| t.0 << 8) }, at as u64, if gaps.is_empty() { 0 } else { g as u64 }].into_iter().enumerate() {
         b[16 + i * 8..24 + i * 8].copy_from_slice(&w.to_le_bytes());
     }
     let h = digest(&b[16..]);
@@ -463,6 +488,25 @@ fn pack(rows: usize, skipped: u64, first: usize, text: bool, n: &[i64], t: &[u8]
     b[8..16].copy_from_slice(&h.1.to_le_bytes());
     b
 }
+/// Floats as whole numbers of tenths, hundredths and so on, and how many digits plus one, when dividing
+/// gives back each of them exactly. Most numbers in files are like that.
+fn decimal(n: &[i64]) -> Option<(u64, Vec<i64>)> {
+    let turn = |x: i64, p: f64| {
+        let i = (f64::from_bits(x as u64) * p).round();
+        (i.abs() < 1e15 && (i as i64 as f64 / p).to_bits() == x as u64).then_some(i as i64)
+    };
+    let mut d = 0;
+    for x in n.iter().step_by(n.len() / 64 + 1) {
+        while turn(*x, TENS[d]).is_none() {
+            d += 1;
+            if d == TENS.len() {
+                return None;
+            }
+        }
+    }
+    (d..TENS.len()).find_map(|d| n.iter().map(|x| turn(*x, TENS[d])).collect::<Option<Vec<i64>>>().map(|v| (d as u64 + 1, v)))
+}
+const TENS: [f64; 7] = [1.0, 10.0, 100.0, 1e3, 1e4, 1e5, 1e6];
 const HEAD: usize = 64;
 /// Checks a kept field and points into it. None if it is damaged or can't serve `l`.
 fn view(m: Map, l: &Leaf, kept: Ty) -> Option<(usize, u64, usize, Column)> {
@@ -476,19 +520,20 @@ fn view(m: Map, l: &Leaf, kept: Ty) -> Option<(usize, u64, usize, Column)> {
     }
     let rows = w(2) as usize;
     let gaps = if w(7) > 0 { unsafe { m.ptr.add(w(7) as usize) } } else { std::ptr::null() };
-    let mut c = unsafe { Column { slot: l.slot, width: w(5) as u8, data: m.ptr.add(HEAD), text: m.ptr.add(w(6) as usize), gaps, default: l.default.clone() } };
-    if l.ty == FLOAT && kept == INT {
-        let mut v: Vec<f64> = Vec::with_capacity(rows);
-        let mut x = [0i64; 2];
+    let tens = match (w(5) >> 8) as usize {
+        _ if l.ty == FLOAT && kept == INT => 1.0,
+        0 => 0.0,
+        d => *TENS.get(d - 1)?,
+    };
+    let c = unsafe { Column { slot: l.slot, width: w(5) as u8, tens, data: m.ptr.add(HEAD), text: m.ptr.add(w(6) as usize), gaps, default: l.default.clone() } };
+    if l.ty == FLOAT && kept == INT && c.width == 8 {
+        let mut x = 0i64;
         for i in 0..rows {
-            unsafe { c.value(i, x.as_mut_ptr()) };
-            if x[0].unsigned_abs() > 1 << 53 {
+            unsafe { c.whole(i, &mut x) };
+            if x.unsigned_abs() > 1 << 53 {
                 return None;
             }
-            v.push(x[0] as f64);
         }
-        c.data = v.leak().as_ptr() as *const u8;
-        c.width = 8;
     }
     Some((rows, w(3), w(4) as usize, c))
 }
@@ -507,6 +552,13 @@ fn keep(p: &PathBuf, b: &[u8]) {
 impl Column {
     #[inline(always)]
     unsafe fn value(&self, i: usize, o: *mut i64) {
+        self.whole(i, o);
+        if self.tens != 0.0 {
+            *o = (*o as f64 / self.tens).to_bits() as i64;
+        }
+    }
+    #[inline(always)]
+    unsafe fn whole(&self, i: usize, o: *mut i64) {
         match self.width {
             0 => {
                 let p = (self.data as *const u32).add(i);
@@ -536,56 +588,66 @@ impl Columns {
     }
 }
 
-/// Fields worth keeping though nobody has asked for them, from the first records: the smallest ones,
-/// up to about a third of the file's size.
+/// Fields worth keeping though nobody has asked for them, from records all over the file: the smallest
+/// ones, up to about a third of the file's size.
 fn guess(plan: &Plan, b: &[u8]) -> Vec<Want> {
-    let b = &b[..b.len().min(1 << 18)];
-    let Some(e) = b.iter().rposition(|c| *c == b'\n') else { return vec![] };
-    let b = String::from_utf8_lossy(&b[..e]);
-    // Name, type so far, and bytes.
+    let mut lines: Vec<std::borrow::Cow<str>> = vec![];
+    for i in 0..16 {
+        let part = &b[b.len() / 16 * i..];
+        let part = &part[..part.len().min(1 << 17)];
+        // Not the first one of a part, which may have been cut, nor the last.
+        let mut l: Vec<_> = part.split(|c| *c == b'\n').take(33).collect();
+        l.pop();
+        lines.extend(l.into_iter().skip((i > 0) as usize).map(String::from_utf8_lossy));
+    }
+    // Name, type if it is known, and bytes.
     let mut f: Vec<(String, Option<Ty>, usize)> = vec![];
-    let mut see = |n: &str, ty: Ty, len: usize| {
+    let mut see = |n: &str, ty: Option<Ty>, len: usize| {
         let n: String = n.trim().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect();
         match f.iter_mut().find(|x| x.0 == n) {
             Some(x) => {
                 x.2 += len;
                 x.1 = match (x.1, ty) {
-                    (Some(a), b) if a == b => Some(a),
-                    (Some(INT | FLOAT), INT | FLOAT) => Some(FLOAT),
-                    _ => None,
+                    (Some(a), Some(b)) if a == b => Some(a),
+                    (Some(INT | FLOAT), Some(INT | FLOAT)) => Some(FLOAT),
+                    (Some(_), Some(_)) => Some(STR),
+                    (a, b) => a.or(b),
                 };
             }
-            None => f.push((n, Some(ty), len)),
+            None => f.push((n, ty, len)),
         }
     };
-    let number = |t: &str| if t.parse::<i64>().is_ok() { Some(INT) } else if t.parse::<f64>().is_ok() { Some(FLOAT) } else { None };
+    let number = |t: &str| if t.parse::<i64>().is_ok() { INT } else if t.parse::<f64>().is_ok() { FLOAT } else { STR };
     match plan {
         Plan::Json(..) => {
-            for l in b.lines().take(200) {
+            for l in &lines {
                 let l = l.trim();
                 if l.starts_with('{') && l.ends_with('}') {
                     top(l.as_bytes(), &mut |k, v| {
-                        let (k, t) = (String::from_utf8_lossy(k), String::from_utf8_lossy(v));
+                        let k = String::from_utf8_lossy(k);
                         match v.first() {
-                            Some(b'"') => see(&k, STR, v.len() + 2),
-                            Some(b't' | b'f') => see(&k, BOOL, 1),
-                            Some(b'0'..=b'9' | b'-') => see(&k, number(&t).unwrap_or(STR), 4),
+                            Some(b'"') => see(&k, Some(STR), v.len() + 2),
+                            Some(b't' | b'f') => see(&k, Some(BOOL), 1),
+                            Some(b'0'..=b'9' | b'-') => see(&k, Some(number(&String::from_utf8_lossy(v))), 4),
                             _ => {}
                         }
                     });
                 }
             }
         }
-        Plan::Csv { .. } => {
-            let mut it = b.lines();
-            let head = it.next().unwrap_or("").trim_start_matches('\u{feff}');
+        Plan::Csv { .. } if !lines.is_empty() => {
+            let head = lines[0].trim_end().trim_start_matches('\u{feff}');
             let sep = [',', '\t', ';', '|'].into_iter().find(|s| super::scan::split_csv(head, *s).len() > 1).unwrap_or(',');
             let names = super::scan::split_csv(head, sep);
-            for l in it.take(400) {
-                let v = super::scan::split_csv(l, sep);
+            for l in &lines[1..] {
+                let v = super::scan::split_csv(l.trim_end(), sep);
                 if v.len() == names.len() {
-                    for (n, v) in names.iter().zip(&v).filter(|x| !x.1.is_empty()) {
-                        see(n, number(v).unwrap_or(STR), if number(v).is_some() { 4 } else { v.len() + 4 });
+                    for (n, v) in names.iter().zip(&v) {
+                        match number(v) {
+                            _ if v.is_empty() => see(n, None, 4),
+                            STR => see(n, Some(STR), v.len() + 4),
+                            t => see(n, Some(t), 4),
+                        }
                     }
                 }
             }
@@ -593,12 +655,13 @@ fn guess(plan: &Plan, b: &[u8]) -> Vec<Want> {
         _ => {}
     }
     f.sort_by_key(|x| x.2);
-    let most = b.len().min(if let Plan::Json(..) = plan { b.lines().take(200).map(|l| l.len()).sum() } else { b.lines().take(401).map(|l| l.len()).sum() }) / 3;
+    let most = lines.iter().map(|l| l.len()).sum::<usize>() / 3;
     let mut sum = 0;
     f.into_iter().filter_map(|(name, ty, n)| {
+        let ty = ty?;
         sum += n;
-        ty.filter(|_| sum <= most).map(|ty| Want { ty, name })
-    }).take(40).collect()
+        (sum <= most).then_some(Want { ty, name })
+    }).collect()
 }
 /// The fields of one JSON object: names and raw values.
 fn top(b: &[u8], f: &mut impl FnMut(&[u8], &[u8])) {

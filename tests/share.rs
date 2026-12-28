@@ -59,7 +59,7 @@ impl T {
     fn start(&self, i: usize, salt: usize, alone: bool) -> std::process::Child {
         let (k, b) = ASK[i];
         let mut c = Command::new(env!("CARGO_BIN_EXE_sangam"));
-        c.env("SANGAM_CACHE", format!("{}/cache", self.0)).arg("--time");
+        c.env("SANGAM_SHARE_ALL", "1").env("SANGAM_CACHE", format!("{}/cache", self.0)).arg("--time");
         if alone {
             c.arg("--no-cache");
         }
@@ -167,7 +167,7 @@ fn missing_stays_an_error() {
 }
 fn run(t: &T, body: &str, file: &str, alone: bool) -> (bool, String) {
     let mut c = Command::new(env!("CARGO_BIN_EXE_sangam"));
-    c.env("SANGAM_CACHE", format!("{}/cache", t.0));
+    c.env("SANGAM_SHARE_ALL", "1").env("SANGAM_CACHE", format!("{}/cache", t.0));
     if alone {
         c.arg("--no-cache");
     }
