@@ -1,0 +1,13 @@
+fn main(dir: str) reads dir {
+    var n = 0
+    var hits = 0
+    flow path in files(dir + "/**") {
+        var k = 0
+        for l in lines(path) {
+            if l.contains("EXPORT_SYMBOL_GPL(") { k += 1 }
+        }
+        if k > 0 { hits += 1 }
+        n += k
+    }
+    print("{n} lines in {hits} files")
+}
