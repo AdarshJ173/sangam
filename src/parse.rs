@@ -3,7 +3,7 @@
 
 use crate::ast::*;
 use crate::diag::{Diag, Span};
-use crate::lex::{lex, lex_all, StrPart, Tok, Token};
+use crate::lex::{lex, StrPart, Tok, Token};
 
 pub struct Parser<'a> {
     src: &'a str,
@@ -29,7 +29,7 @@ type R<T> = Result<T, Diag>;
 
 pub fn parse(src: &str) -> (Program, Vec<Diag>) {
     let mut errs = vec![];
-    let t = match lex_all(src, 0, src.len(), &mut errs) {
+    let t = match lex(src, 0, src.len()) {
         Ok(t) => t,
         Err(d) => {
             errs.push(d);
@@ -619,6 +619,17 @@ impl<'a> Parser<'a> {
         if self.eat("continue") {
             return Ok(mk(StmtKind::Continue, s));
         }
+        if self.at("pass") && matches!(self.t[self.p + 1].tok, Tok::Newline | Tok::Eof) {
+            self.bump();
+            return Ok(mk(StmtKind::Group(vec![]), s));
+        }
+        if self.at("del") && matches!(self.t[self.p + 1].tok, Tok::Ident(_)) {
+            self.bump();
+            let e = self.expr()?;
+            let ExprKind::Index(o, i) = e.k else { return Err(Diag::new("E010", e.span, "`del` takes something out of an array or a map: `del m[k]`")) };
+            let e = Expr { k: ExprKind::Method(o, Name { s: "remove at".into(), span: s }, vec![Arg { name: None, mutable: None, e: *i }]), span: e.span };
+            return Ok(mk(StmtKind::Expr(e), self.prev()));
+        }
         if self.eat("assert") {
             let e = self.expr()?;
             return Ok(mk(StmtKind::Assert(e), self.prev()));
@@ -813,13 +824,25 @@ impl<'a> Parser<'a> {
                 continue;
             }
             if pr == 3 {
-                if let ExprKind::Bin(o2, ..) = &a.k {
+                let last = match &a.k { ExprKind::Bin(BinOp::And, _, l) => l, _ => &a };
+                if let ExprKind::Bin(o2, _, y) = &last.k {
                     if matches!(o2, BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge) && self.src.as_bytes()[a.span.hi as usize - 1] != b')' {
-                        return Err(Diag::new("E011", a.span.to(b.span), "comparisons don't chain; join two of them with `&&`"));
+                        // `1 <= x < 10`
+                        let (sp, right) = (y.span.to(b.span), y.clone());
+                        let whole = a.span.to(b.span);
+                        let b = Expr { k: ExprKind::Bin(op, right, Box::new(b)), span: sp };
+                        a = Expr { k: ExprKind::Bin(BinOp::And, Box::new(a), Box::new(b)), span: whole };
+                        continue;
                     }
                 }
             }
             let sp = a.span.to(b.span);
+            if let (BinOp::Rem, ExprKind::Str(p, raw)) = (op, &a.k) {
+                if let Some(e) = percent(p, raw, &b, sp)? {
+                    a = e;
+                    continue;
+                }
+            }
             a = Expr { k: ExprKind::Bin(op, Box::new(a), Box::new(b)), span: sp };
         }
         Ok(a)
@@ -1098,8 +1121,14 @@ impl<'a> Parser<'a> {
                     raw = raw.trim_matches('#').trim_matches('"').replace('\\', "\\\\");
                 }
                 let mut out = vec![];
+                let format = self.at(".") && self.at_n(1, "format") && self.at_n(2, "(");
                 for p in parts {
                     match p {
+                        StrPart::Hole(h) if format => {
+                            let txt = &self.src[h.lo as usize..h.hi as usize];
+                            let (n, f) = match format_spec(txt) { Some((c, f)) => (&txt[..c], Some(f)), None => (txt, None) };
+                            out.push(StrPieceX::Expr(Expr { k: ExprKind::Name(n.trim().into()), span: h }, f));
+                        }
                         StrPart::Text(t) => out.push(StrPieceX::Text(t)),
                         StrPart::Hole(h) => {
                             let txt = &self.src[h.lo as usize..h.hi as usize];
@@ -1130,6 +1159,27 @@ impl<'a> Parser<'a> {
                         (Some(StrPieceX::Text(a)), StrPieceX::Text(b)) => a.push_str(&b),
                         (_, p) => v.push(p),
                     }
+                }
+                if format {
+                    // `"{} {name:.2f}".format(a, name=b)`
+                    (0..3).for_each(|_| self.bump());
+                    let args = self.args(false)?;
+                    let mut next = 0;
+                    for p in &mut v {
+                        let StrPieceX::Expr(e, _) = p else { continue };
+                        let ExprKind::Name(n) = &e.k else { continue };
+                        let x = match n.parse::<usize>() {
+                            Ok(i) => args.get(i),
+                            _ if n.is_empty() => {
+                                next += 1;
+                                args.get(next - 1)
+                            }
+                            _ => args.iter().find(|a| a.name.as_ref().is_some_and(|m| m.s == *n)),
+                        };
+                        let Some(x) = x else { return Err(Diag::new("E023", e.span, "`format` got no value for this")) };
+                        *e = x.e.clone();
+                    }
+                    return Ok(Expr { k: ExprKind::Str(v, raw), span: s.to(self.prev()) });
                 }
                 Ok(Expr { k: ExprKind::Str(v, raw), span: s })
             }
@@ -1386,6 +1436,50 @@ fn format_spec(t: &str) -> Option<(usize, Fmt)> {
         f.dec = Some(6);
     }
     Some((c, f))
+}
+
+/// `"%s has %.2f" % (a, b)`, or None if the text has no such places.
+fn percent(p: &[StrPieceX], raw: &str, b: &Expr, span: Span) -> R<Option<Expr>> {
+    let mut args = match &b.k { ExprKind::Tuple(v) => v.iter().collect(), _ => vec![b] }.into_iter();
+    let mut out = vec![];
+    let mut any = false;
+    for p in p {
+        let StrPieceX::Text(t) = p else {
+            out.push(p.clone());
+            continue;
+        };
+        let mut text = String::new();
+        let mut rest = &t[..];
+        while let Some(i) = rest.find('%') {
+            text += &rest[..i];
+            rest = &rest[i + 1..];
+            if let Some(r) = rest.strip_prefix('%') {
+                text.push('%');
+                rest = r;
+                continue;
+            }
+            let n = rest.find(|c: char| !(c.is_ascii_digit() || c == '.' || c == '-')).unwrap_or(rest.len());
+            let (spec, kind) = (&rest[..n], rest[n..].chars().next());
+            let Some(kind @ ('s' | 'd' | 'i' | 'f')) = kind else { return Ok(None) };
+            let Some(x) = args.next() else { return Err(Diag::new("E023", span, "there are fewer values than places in the text")) };
+            let (align, w) = match spec.strip_prefix('-') { Some(w) => ("<", w), None => (if spec.starts_with(|c: char| c.is_ascii_digit() && c != '0') { ">" } else { "" }, spec) };
+            let f = if spec.is_empty() && kind != 'f' { None } else { format_spec(&format!(":{}{}{}", align, w, if kind == 'i' { 'd' } else { kind })).map(|f| f.1) };
+            out.push(StrPieceX::Text(std::mem::take(&mut text)));
+            out.push(StrPieceX::Expr(x.clone(), f));
+            any = true;
+            rest = &rest[n + 1..];
+        }
+        text += rest;
+        out.push(StrPieceX::Text(text));
+    }
+    if !any {
+        return Ok(None);
+    }
+    if args.next().is_some() {
+        return Err(Diag::new("E023", span, "there are more values than places in the text"));
+    }
+    out.retain(|p| !matches!(p, StrPieceX::Text(t) if t.is_empty()));
+    Ok(Some(Expr { k: ExprKind::Str(out, raw.into()), span }))
 }
 
 /// A call that an operator stands for.

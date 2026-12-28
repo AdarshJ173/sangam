@@ -101,6 +101,49 @@ fn gzip() {
     assert!(c == 101 && e.contains("cut short"), "{}", e);
 }
 
+/// The same without a file, with inner loops, where the number of additions isn't known beforehand.
+#[test]
+fn shared_results_inside_loops() {
+    let p = "/tmp/sangam-groups-inner.sgm";
+    // `BIG` cancels out in order, but not in another one.
+    let src = r#"fn main() {
+    var a: {str: int} = {}
+    var b: {str: int} = {}
+    var c: {int: int} = {}
+    var n = 0
+    flow i in 0..300000 {
+        for j in 0..i % 7 {
+            a["k{(i * 31 + j) % 5003}"] += j
+            if j == 3 { n += 1 } else { c[i % 11] max= i * j }
+        }
+        if i % 30000 == 0 { a["big"] += if i / 30000 % 2 == 0 { BIG } else { -BIG } }
+    }
+    for i in 0..300000 {
+        for j in 0..i % 7 { b["k{(i * 31 + j) % 5003}"] += j }
+        if i % 30000 == 0 { b["big"] += if i / 30000 % 2 == 0 { BIG } else { -BIG } }
+    }
+    assert "{a}" == "{b}"
+    print(n, c, a["big"], len(a))
+}
+"#;
+    for big in ["7", "9000000000000000000"] {
+        std::fs::write(p, src.replace("BIG", big)).unwrap();
+        let run = |t: &str| sangam(&["--no-cache", "--threads", t, "run", p]);
+        let one = run("1");
+        assert_eq!(one.0, 0, "{}", one.2);
+        for t in ["2", "3", "4"] {
+            assert_eq!(one, run(t), "{} threads", t);
+        }
+    }
+    // Too much in the end, whatever the order.
+    std::fs::write(p, "fn main() { var a: {int: int} = {} flow i in 0..100000 { for j in 0..3 { a[i % 3] += 1 << 48 } } print(a) }").unwrap();
+    for t in ["1", "4"] {
+        let (c, _, e) = sangam(&["--no-cache", "--threads", t, "run", p]);
+        assert!(c == 101 && e.contains("R00"), "{} {}", c, e);
+    }
+    std::fs::remove_file(p).unwrap();
+}
+
 /// A thread's chunks share their results where the order of merging can't show. It must not show.
 #[test]
 fn shared_results() {

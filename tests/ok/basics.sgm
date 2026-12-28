@@ -155,7 +155,7 @@ test "arrays" {
     assert xs.first(2) == [9, 5]
     assert xs.last(2) == [3, 1]
     assert xs.first(100).len() == 4
-    xs.remove(0)
+    del xs[0]
     assert xs == [5, 3, 1]
     let sq = [x * x for x in xs if x > 1]
     assert sq == [25, 9]

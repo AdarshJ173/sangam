@@ -525,6 +525,8 @@ enum Side {
     Edge,
     Line,
     Word,
+    /// A byte that goes on with a character begun before it.
+    Inner,
     Other,
 }
 fn side(b: Option<u8>) -> Side {
@@ -532,6 +534,7 @@ fn side(b: Option<u8>) -> Side {
         None => Side::Edge,
         Some(b'\n') => Side::Line,
         Some(b) if b.is_ascii_alphanumeric() || b == b'_' => Side::Word,
+        Some(0x80..=0xbf) => Side::Inner,
         _ => Side::Other,
     }
 }
@@ -542,7 +545,8 @@ fn holds(l: Look, a: Side, b: Side) -> bool {
         Look::LineStart => matches!(a, Side::Edge | Side::Line),
         Look::LineEnd => matches!(b, Side::Edge | Side::Line),
         Look::Word => (a == Side::Word) != (b == Side::Word),
-        Look::NotWord => (a == Side::Word) == (b == Side::Word),
+        // Not between the bytes of one character.
+        Look::NotWord => (a == Side::Word) == (b == Side::Word) && b != Side::Inner,
     }
 }
 
@@ -567,7 +571,7 @@ struct Dfa {
     mark: Vec<u32>,
     round: u32,
     /// The first state for each kind of byte behind it.
-    starts: [u32; 4],
+    starts: [u32; 5],
 }
 impl Dfa {
     fn new(p: Prog, back: bool, float: bool, longest: bool) -> Dfa {
@@ -582,7 +586,7 @@ impl Dfa {
                 (1..129).filter(|c| has(*c) != has(c - 1)).for_each(|c| cut[c] = true);
             }
         }
-        for (a, b) in [(10, 10), (48, 57), (65, 90), (95, 95), (97, 122)] {
+        for (a, b) in [(10, 10), (48, 57), (65, 90), (95, 95), (97, 122), (0x80, 0xbf)] {
             cut[a] = true;
             cut[b + 1] = true;
         }
@@ -595,7 +599,7 @@ impl Dfa {
             class[i] = n as u8;
         }
         let mark = vec![0; p.v.len()];
-        let mut d = Dfa { p, back, float, longest, class, width: n + 2, states: vec![], ids: HashMap::new(), next: vec![], mark, round: 0, starts: [NEW; 4] };
+        let mut d = Dfa { p, back, float, longest, class, width: n + 2, states: vec![], ids: HashMap::new(), next: vec![], mark, round: 0, starts: [NEW; 5] };
         d.clear();
         d
     }
@@ -603,7 +607,7 @@ impl Dfa {
         self.states.clear();
         self.ids.clear();
         self.next.clear();
-        self.starts = [NEW; 4];
+        self.starts = [NEW; 5];
         self.state((vec![], Side::Edge, false));
         self.next.fill(DEAD);
     }

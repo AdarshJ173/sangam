@@ -1,0 +1,19 @@
+// `split` and `words` at the edges, and long results.
+fn main() {
+    assert "".split(",") == [""]
+    assert ",".split(",") == ["", ""]
+    assert "a,,b,".split(",") == ["a", "", "b", ""]
+    assert "a--b---c".split("--") == ["a", "b", "-c"]
+    assert "".words() == []
+    assert " \t\r\n ".words() == []
+    assert "  one two\tthree  ".words() == ["one", "two", "three"]
+    var s = ""
+    for i in 0..1000 { s += "{i} , " }
+    assert len(s.split(",")) == 1001
+    let w = s.words()
+    assert len(w) == 2000
+    assert w[1998] == "999"
+    let both = [s.words(), s.split(" ")]
+    assert both[0] == w
+    assert len(both[1]) == 2001
+}

@@ -164,3 +164,44 @@ fn many_processes() {
         }
     }
 }
+
+fn ask(dir: &str, cached: bool, p: &str) -> String {
+    let mut c = Command::new(env!("CARGO_BIN_EXE_sangam"));
+    c.env("SANGAM_CACHE", format!("{}/cache", dir)).env("SANGAM_SHARE_ALL", "1");
+    if !cached {
+        c.arg("--no-cache");
+    }
+    let o = c.args(["-e", &p.replace('@', dir)]).output().unwrap();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    String::from_utf8_lossy(&o.stdout).into()
+}
+
+/// The loop reads the same in both programs, and what it means was said elsewhere.
+#[test]
+fn a_pattern_from_elsewhere() {
+    let t = T::new("pattern");
+    std::fs::write(format!("{}/a", t.dir), "ab 12\ncd 3\n".repeat(1000)).unwrap();
+    for p in [r"\d+", "[a-z]+", r"\d", "(?i)A"] {
+        let p = format!("import re\npat = re.compile(r\"{}\")\nn = {{}}\nflow l in lines(\"@/a\"):\n    for x in pat.findall(l): n[x] += 1\nprint(n)", p);
+        assert_eq!(ask(&t.dir, true, &p), ask(&t.dir, false, &p), "{}", p);
+    }
+    let _ = std::fs::remove_dir_all(&t.dir);
+}
+
+/// Two programs cut a file at different places. What one found out about the pieces isn't true for the other.
+#[test]
+fn pieces_cut_in_two_ways() {
+    let t = T::new("cuts");
+    let (lines, blocks) = ("n = 0\nflow l in lines(\"@/a\"): n += len(l)\nprint(n)", "n = 0\nflow b in blocks(\"@/a\", \"rec \"): n += b.count(\"y\")\nprint(n)");
+    // One block goes over the place where the first piece ends, wherever that is.
+    let text = |c: &str| format!("rec 1\n{}rec 2\n{}", format!("  {}\n", "x".repeat(97)).repeat(41_950) + &format!("  {}\n", c.repeat(97)).repeat(30_000), "  z\n".repeat(1000));
+    let wait = || std::thread::sleep(std::time::Duration::from_millis(2100));
+    for c in ["x", "y", "z"] {
+        std::fs::write(format!("{}/a", t.dir), text(c)).unwrap();
+        wait();
+        for p in [lines, blocks, blocks] {
+            assert_eq!(ask(&t.dir, true, p), ask(&t.dir, false, p), "{} {}", c, p);
+        }
+    }
+    let _ = std::fs::remove_dir_all(&t.dir);
+}
