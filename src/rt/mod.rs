@@ -7,6 +7,7 @@ pub mod file;
 pub mod flow;
 pub mod gzip;
 pub mod json;
+pub mod pat;
 pub mod regex;
 pub mod scan;
 pub mod share;

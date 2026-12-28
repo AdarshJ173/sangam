@@ -75,6 +75,31 @@ pub fn build(u: &mut Unit, wide: bool) -> Image {
     }
 }
 
+/// Makes a piece of code of its own ready to run: labels, constants, memory. Gives its address.
+pub fn finish(mut a: Asm) -> Option<usize> {
+    for (p, l) in std::mem::take(&mut a.fix) {
+        let d = (a.labels[l as usize] as i64 - (p as i64 + 4)) as i32;
+        a.b[p..p + 4].copy_from_slice(&d.to_le_bytes());
+    }
+    a.b.resize(a.b.len().next_multiple_of(64), 0xCC);
+    let base = a.b.len();
+    for (p, after, off) in std::mem::take(&mut a.kfix) {
+        let d = ((base + off as usize) as i64 - (p as i64 + 4 + after as i64)) as i32;
+        a.b[p..p + 4].copy_from_slice(&d.to_le_bytes());
+    }
+    for k in std::mem::take(&mut a.pool) {
+        a.u64(k);
+    }
+    unsafe {
+        let p = mmap(std::ptr::null_mut(), a.b.len(), 3, 0x22, -1, 0);
+        if p as isize == -1 {
+            return None;
+        }
+        std::ptr::copy_nonoverlapping(a.b.as_ptr(), p, a.b.len());
+        (mprotect(p, a.b.len(), 5) == 0).then_some(p as usize)
+    }
+}
+
 pub struct Failure {
     pub span: crate::diag::Span,
     pub code: &'static str,

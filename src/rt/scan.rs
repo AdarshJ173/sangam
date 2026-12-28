@@ -355,6 +355,17 @@ impl Scanner {
                     }
                     Plan::Scan(pat) => {
                         let s = self.p;
+                        if let Some(f) = pat.code {
+                            let r = f(s, self.end, self.out);
+                            if r != 0 {
+                                self.p = ((r & !super::pat::MISS) as *const u8).add(1);
+                                if r & super::pat::MISS == 0 {
+                                    return Ok(true);
+                                }
+                                self.pass(s);
+                                continue;
+                            }
+                        }
                         let (ok, e) = match if pat.few && !byte_wise() { pat.marked::<L>(s, self.end, self.out) } else { None } {
                             Some(x) => x,
                             None => pat.read(s, self.end, self.out),
@@ -385,14 +396,18 @@ impl Scanner {
         }
     }
 
-    /// Counts the record that starts at `s` as skipped and goes on after its line.
-    #[cold]
-    #[inline(never)]
-    unsafe fn step_over(&mut self, s: *const u8) {
+    #[inline(always)]
+    fn pass(&mut self, s: *const u8) {
         if self.skipped == 0 {
             self.first_skipped = s;
         }
         self.skipped += 1;
+    }
+    /// Counts the record that starts at `s` as skipped and goes on after its line.
+    #[cold]
+    #[inline(never)]
+    unsafe fn step_over(&mut self, s: *const u8) {
+        self.pass(s);
         let e = find1(s, self.end, b'\n');
         self.p = if e < self.end { e.add(1) } else { e };
     }
@@ -704,12 +719,12 @@ impl Index {
 }
 
 /// One field of a pattern and the text that ends it.
-struct Step {
+pub struct Step {
     /// `VOID` for `{}`.
-    ty: Ty,
-    slot: usize,
+    pub ty: Ty,
+    pub slot: usize,
     /// The text after the field; empty for the rest of the line.
-    text: Vec<u8>,
+    pub text: Vec<u8>,
     /// Its first eight bytes as a number, and which bits of that count.
     head: u64,
     mask: u64,
@@ -728,6 +743,8 @@ pub struct Pattern {
     steps: Vec<Step>,
     /// The pattern ends in text, which must end the line.
     closed: bool,
+    /// Machine code that reads a line.
+    code: Option<super::pat::LineFn>,
 }
 impl Pattern {
     fn new(p: &[PatPart], cols: &[(String, Ty, usize, bool)]) -> Pattern {
@@ -760,7 +777,8 @@ impl Pattern {
                 n - 1
             });
         }
-        Pattern { source, prefix, steps, closed, first, few: n <= 3 }
+        let code = if byte_wise() { None } else { super::pat::compile(&prefix, &steps, closed, level()) };
+        Pattern { source, prefix, steps, closed, first, few: n <= 3, code }
     }
     /// Does the text of `s` stand at `q`, inside the line? A line end is never part of it.
     #[inline(always)]

@@ -203,6 +203,18 @@ impl Asm {
     pub fn alu(&mut self, k: u8, d: u8, s: Rm) {
         self.op(&[k << 3 | 3], d, s)
     }
+    /// Compares 1, 2 or 4 bytes in memory with those of `t`. May use register `r`.
+    pub fn cmp_mi(&mut self, a: M, t: &[u8], r: u8) {
+        if t.len() == 2 {
+            // Two-byte constants are slow to decode.
+            self.op(&[0x0F, 0xB7], r, Rm::M(a));
+            return self.alu_i(7, Rm::R(r), u16::from_le_bytes([t[0], t[1]]) as i32);
+        }
+        self.rex(false, 0, Rm::M(a), false);
+        self.u8(if t.len() == 1 { 0x80 } else { 0x81 });
+        self.modrm(7, Rm::M(a), t.len() as u32);
+        self.b.extend_from_slice(t);
+    }
     pub fn test(&mut self, a: u8, b: u8) {
         self.op(&[0x85], a, Rm::R(b))
     }
