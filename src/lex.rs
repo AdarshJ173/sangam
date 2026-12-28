@@ -32,12 +32,6 @@ const PUNCT: &[&str] = &[
 ];
 
 pub fn lex(src: &str, base: usize, end: usize) -> Result<Vec<Token>, Diag> {
-    let mut e = vec![];
-    let t = lex_all(src, base, end, &mut e)?;
-    if e.is_empty() { Ok(t) } else { Err(e.remove(0)) }
-}
-/// Like `lex`, but mistakes that can be read past go into `errs`.
-pub fn lex_all(src: &str, base: usize, end: usize, errs: &mut Vec<Diag>) -> Result<Vec<Token>, Diag> {
     let b = &src.as_bytes()[..end];
     let mut i = base;
     let mut out: Vec<Token> = Vec::with_capacity((end - base) / 4 + 4);
@@ -54,14 +48,10 @@ pub fn lex_all(src: &str, base: usize, end: usize, errs: &mut Vec<Diag>) -> Resu
                 i += 1;
             }
             b'/' if b.get(i + 1) == Some(&b'/') => {
-                match floor_div(src, i, end, &out) {
-                    Some(true) => {
-                        out.push(Token { tok: Tok::P("//"), span: Span::new(i, i + 2) });
-                        i += 2;
-                        continue;
-                    }
-                    Some(false) => errs.push(Diag::new("E001", Span::new(i, i + 2), "`//` starts a comment here, and this looks like a division").note(None, "write `floor(a / b)` or put the right side in parentheses, `a // (b)`; for a comment, use `#`")),
-                    None => {}
+                if floor_div(src, i, end, &out) {
+                    out.push(Token { tok: Tok::P("//"), span: Span::new(i, i + 2) });
+                    i += 2;
+                    continue;
                 }
                 while i < b.len() && b[i] != b'\n' {
                     i += 1;
@@ -121,6 +111,14 @@ pub fn lex_all(src: &str, base: usize, end: usize, errs: &mut Vec<Diag>) -> Resu
             }
             // `f"..{x}.."` is how Python writes what every string does here.
             b'f' if matches!(b.get(i + 1), Some(b'"' | b'\'')) => i += 1,
+            b'r' if src[i + 1..end].starts_with("'''") || src[i + 1..end].starts_with("\"\"\"") => {
+                let s = i + 4;
+                let Some(e) = src[s..end].find(&src[i + 1..i + 4]) else {
+                    return Err(Diag::new("E002", Span::new(i, s), "this string has no closing quotes"));
+                };
+                out.push(Token { tok: Tok::Str(vec![StrPart::Text(src[s..s + e].to_string())]), span: Span::new(i, s + e + 3) });
+                i = s + e + 3;
+            }
             b'r' if b.get(i + 1) == Some(&b'\'') => {
                 let s = i + 2;
                 let mut e = s;
@@ -197,55 +195,81 @@ pub fn lex_all(src: &str, base: usize, end: usize, errs: &mut Vec<Diag>) -> Resu
     Ok(out)
 }
 
-/// `//` starts a comment, but `a // 60` and `(a - b) // n)` are Python's division. Some(false): can't tell.
-fn floor_div(src: &str, i: usize, end: usize, out: &[Token]) -> Option<bool> {
-    let line = src[i + 2..end].split('\n').next().unwrap_or("");
-    let before = src[..i].rsplit('\n').next().unwrap_or("").trim();
-    if before.is_empty() || !matches!(out.last()?.tok, Tok::Ident(_) | Tok::Int(_) | Tok::Float(_) | Tok::P(")" | "]")) {
-        return None;
-    }
-    let t = line.split('#').next().unwrap_or("").trim();
-    let t = t.strip_prefix('-').unwrap_or(t);
-    let t = t.strip_suffix(" {").unwrap_or(t);
-    // A bracket that closes more than was opened after the `//` belongs to the code.
-    let mut deep = 0;
-    let closes = t.bytes().any(|c| {
-        deep += matches!(c, b'(' | b'[' | b'{') as i32 - matches!(c, b')' | b']' | b'}') as i32;
-        deep < 0
-    });
-    // Words that are names of this program, or numbers, are code; other words are prose.
-    let known = |w: &str| out.windows(2).any(|p| matches!(&p[0].tok, Tok::Ident(k) if matches!(k.as_str(), "let" | "var" | "for" | "flow" | "const")) && matches!(&p[1].tok, Tok::Ident(n) if n == w));
-    let number = t.starts_with(|c: char| c.is_ascii_digit());
-    let code = |w: &str| w.starts_with(|c: char| c.is_ascii_digit()) && w.bytes().all(|c| c.is_ascii_digit() || matches!(c, b'_' | b'.')) || matches!(w, "and" | "or" | "if" | "else") || known(w.split('.').next().unwrap_or(""));
-    if let Some((inner, _)) = t.strip_prefix('(').and_then(|t| t.split_once(')')) {
-        let mut w = inner.split(|c: char| !(c.is_alphanumeric() || c == '_' || c == '.')).filter(|w| !w.is_empty()).peekable();
-        return (w.peek().is_some() && w.all(code)).then_some(true);
-    }
-    let mut words = t.split(|c: char| !(c.is_alphanumeric() || c == '_' || c == '.')).filter(|w| !w.is_empty()).peekable();
-    if words.peek().is_none() || !words.clone().all(code) {
-        // `(a // 60, name(x))` and `(a - b) // n)` with a name from elsewhere.
-        let end = t.find(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '.')).unwrap_or(t.len());
-        let op = t[end..].trim_start();
-        if number && ["==", "!=", "<", ">", "%", "*"].iter().any(|o| op.starts_with(o)) {
-            return Some(true);
+/// After a value, `//` divides as in Python, unless what follows is prose: two words side by side, or
+/// marks that no expression has. (`#` starts a comment anywhere, and so does `//` at any other place.)
+fn floor_div(src: &str, i: usize, end: usize, out: &[Token]) -> bool {
+    match out.last().map(|t| &t.tok) {
+        Some(Tok::Ident(w)) => {
+            if matches!(w.as_str(), "else" | "return" | "break" | "continue" | "pass" | "loop" | "in" | "and" | "or" | "not" | "if") {
+                return false;
+            }
         }
-        return (closes && end > 0 && t[end..].trim_start().starts_with([')', ']', '}', ',', '+', '-', '*', '%', ':'])).then_some(true);
+        Some(Tok::Int(_) | Tok::Float(_) | Tok::P(")" | "]")) => {}
+        _ => return false,
     }
-    let name = t.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_');
-    (number || name).then_some(number || closes)
+    let line = src[i + 2..end].split('\n').next().unwrap_or("").as_bytes();
+    let word = |c: u8| c.is_ascii_alphanumeric() || c == b'_' || c >= 0x80;
+    let mut k = 0;
+    // The word before, if only white space came since.
+    let mut last: Option<&[u8]> = None;
+    let mut any = false;
+    while k < line.len() {
+        match line[k] {
+            b' ' | b'\t' | b'\r' => k += 1,
+            b'#' => break,
+            q @ (b'"' | b'\'') => {
+                // A string, or an apostrophe.
+                let Some(n) = line[k + 1..].iter().position(|c| *c == q) else { return false };
+                k += n + 2;
+                last = None;
+                any = true;
+            }
+            c if word(c) => {
+                let s = k;
+                while k < line.len() && (word(line[k]) || line[k] == b'.' && line.get(k + 1).is_some_and(|c| word(*c))) {
+                    k += 1;
+                }
+                let joins = |w: &[u8]| matches!(w, b"and" | b"or" | b"not" | b"in" | b"is" | b"if" | b"else" | b"for" | b"flow");
+                let w = &line[s..k];
+                if last.is_some_and(|l| !joins(l) && !joins(w)) {
+                    return false;
+                }
+                last = Some(w);
+                any = true;
+            }
+            b'?' | b'!' if line.get(k + 1) != Some(&b'=') => return false,
+            b'.' | b';' => return false,
+            _ => {
+                last = None;
+                k += 1;
+            }
+        }
+    }
+    any
 }
 
 fn lex_str(src: &str, start: usize, end: usize) -> Result<(Vec<StrPart>, usize), Diag> {
     let b = &src.as_bytes()[..end];
     let mut parts = vec![];
     let mut cur: Vec<u8> = vec![];
-    let mut i = start + 1;
     let quote = b[start];
+    // `\"\"\"` goes over lines.
+    let long = b[start..].starts_with(&[quote; 3]);
+    let mut i = start + if long { 3 } else { 1 };
     loop {
-        if i >= b.len() || b[i] == b'\n' {
+        if i >= b.len() || b[i] == b'\n' && !long {
             return Err(Diag::new("E002", Span::new(start, i), "this string has no closing quote"));
         }
         match b[i] {
+            q if q == quote && long && !b[i..].starts_with(&[quote; 3]) => {
+                cur.push(q);
+                i += 1;
+            }
+            b'\\' if long && b.get(i + 1) == Some(&b'\n') => i += 2,
+            _ if long && b[i..].starts_with(&[quote; 3]) => {
+                i += 3;
+                break;
+            }
             q if q == quote => {
                 i += 1;
                 break;

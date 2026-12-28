@@ -378,3 +378,67 @@ impl Needle {
         end
     }
 }
+
+/// Calls `f` with the place of each byte for which `at` sets a bit in the mask of its 16 bytes.
+#[inline(always)]
+fn marks(h: &[u8], at: impl Fn(__m128i) -> __m128i, mut f: impl FnMut(usize)) {
+    unsafe {
+        let mut i = 0;
+        while i < h.len() {
+            let p = h.as_ptr().add(i);
+            let left = h.len() - i;
+            let x = if left >= 16 || p as usize & 4095 <= 4080 {
+                // Bytes after the end may be read, as they are on the same page, but don't count.
+                _mm_loadu_si128(p as *const __m128i)
+            } else {
+                let mut b = [0u8; 16];
+                std::ptr::copy_nonoverlapping(p, b.as_mut_ptr(), left);
+                _mm_loadu_si128(b.as_ptr() as *const __m128i)
+            };
+            let mut m = _mm_movemask_epi8(at(x)) as u32;
+            if left < 16 {
+                m &= (1 << left) - 1;
+            }
+            while m != 0 {
+                f(i + m.trailing_zeros() as usize);
+                m &= m - 1;
+            }
+            i += 16;
+        }
+    }
+}
+/// Calls `f` with the place of each `b` in `h`.
+#[inline(always)]
+pub fn each(h: &[u8], b: u8, f: impl FnMut(usize)) {
+    let b = unsafe { _mm_set1_epi8(b as i8) };
+    marks(h, |x| unsafe { _mm_cmpeq_epi8(x, b) }, f)
+}
+/// Calls `f` with the end of each stretch without white space, empty ones too, and the end of `h`.
+#[inline(always)]
+pub fn words(h: &[u8], mut f: impl FnMut(usize)) {
+    marks(h, |x| unsafe {
+        let is = |c: u8| _mm_cmpeq_epi8(x, _mm_set1_epi8(c as i8));
+        _mm_or_si128(_mm_or_si128(is(b' '), is(b'\t')), _mm_or_si128(is(b'\n'), _mm_or_si128(is(12), is(b'\r'))))
+    }, &mut f);
+    f(h.len())
+}
+#[test]
+fn cuts() {
+    let mut r = 1u64;
+    for n in 0..20000 {
+        let h: Vec<u8> = (0..n % 71).map(|_| {
+            r = r.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            b"a  \t\n\r\x0c\x0b,,b\xff"[(r >> 40) as usize % 12]
+        }).collect();
+        let (mut v, mut w, mut at) = (vec![], vec![], 0);
+        words(&h, |to| {
+            if to > at {
+                v.push(&h[at..to]);
+            }
+            at = to + 1;
+        });
+        each(&h, b',', |i| w.push(i));
+        assert_eq!(v, h.split(|b| b.is_ascii_whitespace()).filter(|w| !w.is_empty()).collect::<Vec<_>>());
+        assert_eq!(w, (0..h.len()).filter(|i| h[*i] == b',').collect::<Vec<_>>());
+    }
+}

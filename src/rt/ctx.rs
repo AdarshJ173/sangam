@@ -23,7 +23,9 @@ pub struct Ctx {
     pub flag: i64,
     pub ret: i64,
     pub tmp: i64,
-    /// Every number that a flow added to an outside int, or-ed together without its sign.
+    /// The sizes of all numbers that a flow added to outside ints, as the bits of a float: no order of the
+    /// additions can overflow while this is small. (Constants up to 65536 aren't counted: there would
+    /// have to be 2^45 of them.)
     pub sums: i64,
     pub args: [i64; 64],
     pub rets: [i64; 64],

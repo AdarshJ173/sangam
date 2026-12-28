@@ -136,7 +136,8 @@ def main():
     if real:
         out += ["## Real data", ""] + [l for k, j in real.items() for l in job_table(k, j)]
     for s in swarms:
-        out += ["## Many agents at once", "", f"Compiler at commit `{s['compiler']}`, on the real data. `swarm.py` has the questions and programs.", ""] + swarm_table(s)
+        head = ["## Many agents at once", "", f"Compiler at commit `{s['compiler']}`, on the real data. `swarm.py` has the questions and programs.", ""]
+        out += ([] if head[2] in out else head) + swarm_table(s)
     if gen:
         out += ["## Generated data and pure computing", "", "Made by `gen.py`, whose block of 60,000 records repeats, so these say less about real use.", ""] + [l for k, j in gen.items() for l in job_table(k, j)]
     out += ["## Versions", "", ", ".join(x if " " in x and "," not in k or "-" in x else f"{k} {x}" for k, x in v.items()) + ".", ""]
