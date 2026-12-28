@@ -334,9 +334,12 @@ def strip(groups, top):
     return f'<figure class="strip">{out}<div class="set foot"><ol><li><span class="who"></span><span class="track axis">{axis}</span><span class="v">median</span></li></ol></div></figure>'
 
 
-def mean(n, letter, tool):
-    v = [s for s, k in f.agents[n]["tools"][tool]["seconds"] if k == letter]
-    return sum(v) / len(v)
+def secs(n, sets, tool, how=facts.statistics.median):
+    """Seconds of a run in round n, over the runs on these sets of data."""
+    return f"{how(s for s, k in f.agents[n]['tools'][tool]['seconds'] if k in sets):.0f}"
+
+
+mean = facts.statistics.mean
 
 
 def rounds_table():

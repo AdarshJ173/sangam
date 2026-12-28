@@ -157,7 +157,7 @@ def swarms():
 
 # ---- agents ----
 
-ROUNDS = {2: "Small files, up to 14 MB", 3: "Three big files", 4: "7.2 GB and 1.3 GB, five questions in a row"}
+ROUNDS = {2: "Small files, up to 14 MB", 3: "Three big files", 4: "7.2 GB and 1.3 GB, five questions in a row", 5: "0.7 to 1.9 GB, five questions in a row"}
 
 
 def agents():
@@ -218,6 +218,7 @@ def load():
         repeated=quote(R, r"\*\*Saved, after bringing the state back\*\* \| \*\*([\d.]+%)\*\* \| \*\*([\d.]+%)\*\*"),
         reader=quote("experiments/001-json-reader/README.md", r"\*\*(90, 92, 97) ms\*\*.*?\| (437, 311, 304) ms"),
     )
+    f.stray = quote("experiments/agents/round5/README.md", r"Without those 120 s DuckDB's mean is\s+(\d+) s")
     f.query = sorted(statistics.median(r["open_each"]) for r in f.race.values())
     f.start = sorted(statistics.median(r["each"]) for r in f.race.values())
     f.by_set = lambda n, letter, tool: by_set(f.agents, n, letter, tool)

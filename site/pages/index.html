@@ -32,7 +32,7 @@ description: Ask questions of big JSON, CSV, logs and source trees without loadi
 <section class="other" aria-labelledby="h-other">
 <h2 id="h-other">Who it is for, and who not</h2>
 <dl>
-<div><dt>Sangam</dt><dd>For data work: a raw file of hundreds of megabytes or more, and questions that come one after another. A log that SQL can't read, or JSON whose fields nobody knows yet.</dd></div>
+<div><dt>Sangam</dt><dd>For data work: a raw file of hundreds of megabytes or more, questions that come one after another, and nobody who wants to load it or keep a session open first.</dd></div>
 <div><dt>DuckDB</dt><dd>For joins, when you know which columns you need, or when a session stays open anyway.</dd></div>
 <div><dt>Python</dt><dd>For files of a few tens of megabytes, for anything that needs a library, and for charts.</dd></div>
 <div><dt>ripgrep</dt><dd>For finding a word in a source tree. On the whole Linux source it was {{ against("tree", "rg", "run") }}, it takes one short command, and it skips what git ignores.</dd></div>
@@ -96,12 +96,13 @@ description: Ask questions of big JSON, CSV, logs and source trees without loadi
 <div class="text">
 <h2 id="h-agents">Does it help an agent finish sooner?</h2>
 <p>That is the test that counts, because an agent spends most of its time thinking. We gave fresh coding agents the same tasks with different tools and timed each from start to end.</p>
-<p>On small files Python was the better choice: {{ round(f.agents[2]["tools"]["python"]["median"]) }} seconds against {{ round(f.agents[2]["tools"]["sangam"]["median"]) }}. On files up to 1.6 GB the two were level. On 7.2 GB of JSON and 1.3 GB of log, with five questions in a row, Sangam passed the mark we had written down beforehand. On the log it took {{ round(f.by_set(4, "I", "sangam")) }} seconds against {{ round(f.by_set(4, "I", "duckdb")) }} with DuckDB and {{ round(f.by_set(4, "I", "python")) }} with Python. On the JSON it was too close to DuckDB to call. In those runs every answer was right, whatever the tool.</p>
+<p>On big files it is level with DuckDB and ahead of Python. In the hardest round, {{ f.agents[5]["runs"] }} agents each got five questions in a row about one file they had never seen. A run took a median of {{ secs(5, "JKL", "sangam") }} seconds with Sangam, {{ secs(5, "JKL", "duckdb") }} with DuckDB and {{ secs(5, "JKL", "python") }} with Python.</p>
+<p>On small files Python was the better choice: {{ secs(2, "ABCD", "python") }} seconds against {{ secs(2, "ABCD", "sangam") }}.</p>
 </div>
-{{ strip([("Package index, 7.2 GB of JSON", 4, "H"), ("Kernel history, 1.3 GB of text", 4, "I")], 340) }}
+{{ strip([("Vulnerability list, 1.7 GB of JSON", 5, "J"), ("Uber pickups, 740 MB of CSV", 5, "K"), ("Chromium’s history, 1.9 GB of text", 5, "L")], 240) }}
 <div class="under">
-<p class="loses"><b>Read this with care.</b> DuckDB was close on the package index: {{ round(f.by_set(4, "H", "duckdb")) }} seconds against {{ round(f.by_set(4, "H", "sangam")) }}, and by the mean it was ahead, {{ round(mean(4, "H", "duckdb")) }} against {{ round(mean(4, "H", "sangam")) }}. Free text suits SQL badly, and it is half the test. There were three runs for each tool and file, with one model and an older Sangam, and only the agents with Sangam had a guide. A harder round that mends this is being prepared.</p>
-<p class="cond">Each dot is one agent, from first word to last answer. {{ src("experiments/agents/round4/README.md", "Round 4, with every transcript") }}</p>
+<p class="loses"><b>This is no win over DuckDB.</b> On the two structured files together Sangam missed the mark that we had written down: {{ secs(5, "JK", "sangam") }} seconds against {{ secs(5, "JK", "duckdb") }}. Over all files its mean was {{ secs(5, "JKL", "sangam", mean) }} against {{ secs(5, "JKL", "duckdb", mean) }}, but one DuckDB agent lost 120 seconds to a stray command; without them DuckDB’s is {{ f.stray }}. Right answers: {{ f.agents[5]["tools"]["sangam"]["right"] }} of {{ f.agents[5]["tools"]["sangam"]["of"] }} with Sangam, {{ f.agents[5]["tools"]["duckdb"]["right"] }} with DuckDB, {{ f.agents[5]["tools"]["python"]["right"] }} with Python.</p>
+<p class="cond">Each dot is one agent, from first word to last answer. Five runs for each tool and file, one model. Sangam and DuckDB each had a guide of about the same size, Python had none. {{ src("experiments/agents/round5/README.md", "Every run, and what went wrong") }}</p>
 </div>
 </section>
 

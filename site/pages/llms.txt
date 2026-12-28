@@ -11,7 +11,7 @@
 - Python is the better choice for small files and anything that needs a library. DuckDB is the better choice for joins, for known columns and for sessions that stay open.
 - On four real jobs, from edit to answer, Sangam was {{ tally("loop") }}; when building isn't counted, {{ tally("run") }}.
 - An automated review that the author asked for filed {{ R["issues"] }} issues on {{ day(R["date"]) }}, among them rare wrong answers: {{ C["repository"] }}/issues
-- Agents, five questions in a row (three runs each, one model): on a 1.3 GB log {{ round(f.by_set(4, "I", "sangam")) }} s with Sangam, {{ round(f.by_set(4, "I", "python")) }} s with Python, {{ round(f.by_set(4, "I", "duckdb")) }} s with DuckDB; on 7.2 GB of JSON {{ round(f.by_set(4, "H", "sangam")) }}, {{ round(f.by_set(4, "H", "python")) }} and {{ round(f.by_set(4, "H", "duckdb")) }} s, too close between Sangam and DuckDB to call.
+- Agents, five questions in a row about one file of 0.7 to 1.9 GB ({{ f.agents[5]["runs"] }} runs, one model): median {{ secs(5, "JKL", "sangam") }} s with Sangam, {{ secs(5, "JKL", "duckdb") }} s with DuckDB, {{ secs(5, "JKL", "python") }} s with Python. Level with DuckDB, ahead of Python. On JSON {{ secs(5, "J", "sangam") }}, {{ secs(5, "J", "duckdb") }} and {{ secs(5, "J", "python") }} s; on CSV {{ secs(5, "K", "sangam") }}, {{ secs(5, "K", "duckdb") }} and {{ secs(5, "K", "python") }} s; on a text log {{ secs(5, "L", "sangam") }}, {{ secs(5, "L", "duckdb") }} and {{ secs(5, "L", "python") }} s. An earlier, smaller round had shown a clear lead, which didn't hold up.
 
 ## Pages
 

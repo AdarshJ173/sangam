@@ -17,8 +17,8 @@ for name, v in sorted(by.items(), key=lambda kv: (-kv[1].yanked, kv[0]))[:10]:
     print(name, v.yanked, v.versions)
 ```
 
-**Who it is for.** Someone with a file of hundreds of megabytes or more, and questions that come one after another: a log
-that SQL can't read, or JSON whose fields nobody knows yet.
+**Who it is for.** Someone with a file of hundreds of megabytes or more, and questions that come one after
+another, who doesn't want to load it or keep a session open first.
 
 **Who it isn't for.** Everyday coding: of 423 published runs of coding agents, [1 read a file of 50 MB or
 more](experiments/agent-time/RESULTS.md). Take DuckDB for joins, when you know which columns you need, or when a session
