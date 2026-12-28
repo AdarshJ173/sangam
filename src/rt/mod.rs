@@ -26,6 +26,9 @@ pub struct FlowRt {
     pub rec: Ty,
     pub site: i64,
     pub code: u64,
+    /// Set when it doesn't matter in which order results are combined: how many additions one
+    /// iteration makes at most.
+    pub group: Option<u32>,
     /// Can its result be stored, and has it been?
     pub cached: bool,
     pub seen: bool,

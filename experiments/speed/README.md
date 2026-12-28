@@ -17,6 +17,7 @@ the ones `bench/run.py` uses. Rivals, where given, are optimised builds without 
 | 9 | access.log | `scan`: masks of the bytes that end fields, 64 bytes at a time, refilled along the way | 121 ms | 112 ms | no |
 | 10 | access.log | the same with 128 bytes, so that no branch depends on a field's length | 121 ms | 112 ms | no |
 | 11 | access.log | the wait was the chain from one field to the next (find, turn into an address, load, compare): 20 cycles a field. Stay in the masks and offsets, and check the text on the side | 121 ms | 97 ms (without AVX-512 96 ms, SSE only 128 ms) | yes |
+| 12 | IP totals, 60,000 keys | Each 4 MB chunk had its own map and the 128 maps were combined one after the other. Where the order of merging can't show (int sums, max, min, flags), a thread's chunks now share one map, and it is written down in which chunk each key first came up, so the keys still end up in file order. Additions are watched: near an overflow, which could depend on the order, everything is redone chunk by chunk | 306 ms | 146 ms (Rust 226) | yes |
 
 Vector and scalar code must agree on every bit and every error message. `tests/fuzz_flows.py` checks
 that with random programs; 11,000 ran without a difference before 2 to 4 went in, and the vector version

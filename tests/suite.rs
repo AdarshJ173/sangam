@@ -100,3 +100,50 @@ fn gzip() {
     let (c, _, e) = sangam(&["-e", &src]);
     assert!(c == 101 && e.contains("cut short"), "{}", e);
 }
+
+/// A thread's chunks share their results where the order of merging can't show. It must not show.
+#[test]
+fn shared_results() {
+    let (d, p) = ("/tmp/sangam-groups.txt", "/tmp/sangam-groups.sgm");
+    let mut s = String::new();
+    let mut x = 1u64;
+    while s.len() < 26 << 20 {
+        x = x.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        // Huge numbers that cancel out: added in another order they would overflow.
+        let big = if (s.len() >> 22) % 2 == 0 { "4000000000000000000" } else { "-4000000000000000000" };
+        let v = if (x >> 40) % 400_000 == 0 { big.to_string() } else { ((x >> 33) % 1000).to_string() };
+        s += &format!("k{} {} {}\n", (x >> 20) % 30011, v, (x >> 50) % 97);
+    }
+    std::fs::write(d, s).unwrap();
+    std::fs::write(p, r#"struct S { n: int, hi: int, any: bool = false }
+fn main(f: str) reads f {
+    var a: {str: S} = {}
+    var b: {str: S} = {}
+    var c: {int: int} = {}
+    var e: {int: int} = {}
+    flow r in scan(f, "{k} {v:int} {w:int}") {
+        a[r.k].n += r.w
+        a[r.k].hi max= r.w
+        if r.w % 5 == 0 { a[r.k].any |= r.w > 90 }
+        c[r.w * 3] -= r.w
+    }
+    for r in scan(f, "{k} {v:int} {w:int}") {
+        b[r.k].n += r.w
+        b[r.k].hi max= r.w
+        if r.w % 5 == 0 { b[r.k].any |= r.w > 90 }
+        e[r.w * 3] -= r.w
+    }
+    assert "{a} {c}" == "{b} {e}"
+    var g: {str: int} = {}
+    flow r in scan(f, "{k} {v:int} {w:int}") { g["all"] += r.v }
+    print(g)
+}
+"#).unwrap();
+    let run = |t: &str| sangam(&["--no-cache", "--threads", t, "run", p, d]);
+    let one = run("1");
+    for t in ["2", "3", "4"] {
+        assert_eq!(one, run(t), "{} threads", t);
+    }
+    assert!(one.0 == 0 || one.2.contains("R002") || one.2.contains("doesn't fit"), "{}", one.2);
+    std::fs::remove_file(d).unwrap();
+}

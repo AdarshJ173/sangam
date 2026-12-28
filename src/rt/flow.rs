@@ -153,36 +153,40 @@ impl Ops<'_> {
                 return true;
             }
             Merge::Map(m) => {
-                let T::Map(k, v) = self.t.get(ty) else { unreachable!() };
-                let (dh, sh) = (&mut *(x as *mut Map), &*(y as *const Map));
-                let (kw, ew) = (self.t.words(k), self.entry_words(k, v));
-                let is = k == STR;
-                // A key seen for the first time takes the value as it is, unless the value is a
-                // struct whose untouched fields need their defaults.
-                let plain = !matches!(**m, Merge::Struct(_));
-                for i in 0..sh.used {
-                    let p = sh.entry(i, ew);
-                    if *p == 0 {
-                        continue;
-                    }
-                    let (q, new) = dh.slot(is, *p.add(1) as i64, if is { *p.add(2) as i64 } else { 0 }, ew, true);
-                    let (dv, sv) = (q.add(1 + kw) as *mut i64, p.add(1 + kw) as *const i64);
-                    if new && plain {
-                        self.copy(v, sv, dv, dh.arena, true);
-                        continue;
-                    }
-                    if new {
-                        self.fresh(dh, v, dv);
-                    }
-                    if **m == Merge::Last {
-                        self.copy(v, sv, dv, dh.arena, true);
-                    } else if !self.merge(m, v, dv, sv) {
-                        return false;
-                    }
-                }
-                return true;
+                return self.merge_entries(m, ty, x as *mut Map, y as *const Map, 0, (*(y as *const Map)).used);
             }
         };
+        true
+    }
+    /// Merges entries `lo..hi` of the private map `s` into `d`.
+    unsafe fn merge_entries(&self, m: &Merge, ty: Ty, d: *mut Map, s: *const Map, lo: usize, hi: usize) -> bool {
+        let T::Map(k, v) = self.t.get(ty) else { unreachable!() };
+        let (dh, sh) = (&mut *d, &*s);
+        let (kw, ew) = (self.t.words(k), self.entry_words(k, v));
+        let is = k == STR;
+        // A key seen for the first time takes the value as it is, unless the value is a struct whose
+        // untouched fields need their defaults.
+        let plain = !matches!(m, Merge::Struct(_));
+        for i in lo..hi {
+            let p = sh.entry(i, ew);
+            if *p == 0 {
+                continue;
+            }
+            let (q, new) = dh.slot(is, *p.add(1) as i64, if is { *p.add(2) as i64 } else { 0 }, ew, true);
+            let (dv, sv) = (q.add(1 + kw) as *mut i64, p.add(1 + kw) as *const i64);
+            if new && plain {
+                self.copy(v, sv, dv, dh.arena, true);
+                continue;
+            }
+            if new {
+                self.fresh(dh, v, dv);
+            }
+            if *m == Merge::Last {
+                self.copy(v, sv, dv, dh.arena, true);
+            } else if !self.merge(m, v, dv, sv) {
+                return false;
+            }
+        }
         true
     }
     unsafe fn arena_of(&self, ty: Ty, d: *mut i64) -> *mut Arena {
@@ -269,6 +273,8 @@ struct Slot {
     trap: Option<(u64, i64, i64, i64, Option<String>)>,
     skipped: u64,
     first: usize,
+    /// When a thread's chunks share their result: which entries of each map are new in this one.
+    fresh: Vec<(usize, usize)>,
 }
 
 type FlowFn = extern "C" fn(*mut Ctx, usize, i64, i64, i64, i64) -> u64;
@@ -284,7 +290,7 @@ struct Run {
 
 /// Runs chunks `from..n` and combines their results in order, after those in `start` if there are
 /// any. The outside variables aren't touched yet. None after a trap.
-unsafe fn drive(ctx: &mut Ctx, id: usize, from: usize, n: usize, start: Option<*mut i64>, env: i64, acc: *mut i64, quick: bool, keep: bool, turn: usize, arg: &(dyn Fn(&mut Ctx, usize, &mut Option<Box<Scanner>>) -> Result<(i64, i64), String> + Sync)) -> Option<Run> {
+unsafe fn drive(ctx: &mut Ctx, id: usize, from: usize, n: usize, mut start: Option<*mut i64>, env: i64, acc: *mut i64, quick: bool, keep: bool, turn: usize, total: Option<u64>, arg: &(dyn Fn(&mut Ctx, usize, &mut Option<Box<Scanner>>) -> Result<(i64, i64), String> + Sync)) -> Option<Run> {
     let sh = ctx.shared;
     let fl = &sh.flows[id];
     let ops = Ops { t: &sh.types };
@@ -297,7 +303,26 @@ unsafe fn drive(ctx: &mut Ctx, id: usize, from: usize, n: usize, start: Option<*
     let enter: FlowFn = std::mem::transmute(sh.enter);
     let alone = quick || n - from <= 1 || ctx.worker;
     let me = ctx as *mut Ctx as usize;
+    // Where order doesn't matter, a thread adds all its chunks to one private result, so that fewer
+    // have to be combined. Which chunk a map key first came up in is written down, and the keys end
+    // up in the same order as if every chunk had its own. An overflow might depend on the order; the
+    // additions are watched, and if they get near one everything runs again chunk by chunk.
+    let grouped = !alone && start.is_none() && fl.ventry == 0 && fl.group.is_some() && total.is_some() && n - from > 4;
+    let sums = std::sync::atomic::AtomicU64::new(0);
+    let base = ctx.acc.ptr;
+    // Offsets of the maps among the accumulators' words.
+    let mut tops = vec![];
+    let mut o = 0;
+    for (ty, m) in &fl.accs {
+        if let Merge::Map(_) = m {
+            tops.push(o);
+        }
+        o += ops.t.words(*ty);
+    }
     let work = |c: &mut Ctx| {
+        c.sums = 0;
+        // This thread's shared result, and whether it is from after the wrap to the first chunks.
+        let mut group: Option<(*mut i64, bool)> = None;
         if !alone && c as *mut Ctx as usize != me {
             // Nothing from an earlier flow is needed any more.
             c.acc.reset();
@@ -313,13 +338,27 @@ unsafe fn drive(ctx: &mut Ctx, id: usize, from: usize, n: usize, start: Option<*
             if i > stop.load(Ordering::Relaxed) {
                 continue;
             }
-            let mine = c.acc.alloc(words * 8) as *mut i64;
-            let mut o = 0;
-            for (ty, m) in &fl.accs {
-                ops.identity(m, *ty, (accp as *const i64).add(o), mine.add(o), &mut c.acc);
-                o += ops.t.words(*ty);
-            }
+            let wrapped = i < from + turn;
+            let own = !grouped || keep && i == n - 1;
+            let mine = match group {
+                Some((m, w)) if !own && w == wrapped => m,
+                _ => {
+                    let mine = c.acc.alloc(words * 8) as *mut i64;
+                    let mut o = 0;
+                    for (ty, m) in &fl.accs {
+                        ops.identity(m, *ty, (accp as *const i64).add(o), mine.add(o), &mut c.acc);
+                        o += ops.t.words(*ty);
+                    }
+                    if !own {
+                        group = Some((mine, wrapped));
+                    }
+                    mine
+                }
+            };
             let mut sl = Slot { acc: mine as usize, ..Default::default() };
+            if !own {
+                sl.fresh = tops.iter().map(|o| ((*(*mine.add(*o) as *const Map)).used, 0)).collect();
+            }
             match arg(c, i, &mut sc) {
                 Err(e) => sl.trap = Some((2, fl.site, 0, 0, Some(e))),
                 Ok((a, b)) => {
@@ -354,13 +393,59 @@ unsafe fn drive(ctx: &mut Ctx, id: usize, from: usize, n: usize, start: Option<*
             if sl.trap.is_some() {
                 stop.fetch_min(i, Ordering::Relaxed);
             }
+            for (f, o) in sl.fresh.iter_mut().zip(&tops) {
+                f.1 = (*(*mine.add(*o) as *const Map)).used;
+            }
             *slots[i - from].lock().unwrap() = sl;
         }
+        sums.fetch_or(c.sums as u64, Ordering::Relaxed);
     };
     if alone {
         work(ctx);
     } else {
         everywhere(sh, ctx, &work);
+    }
+    let mut slots = slots;
+    if grouped {
+        let adds = (total.unwrap().max(1) as u128 * fl.group.unwrap().max(1) as u128).next_power_of_two().trailing_zeros();
+        let mut ok = stop.load(Ordering::Relaxed) == usize::MAX && 64 - (sums.load(Ordering::Relaxed) | 1 << 16).leading_zeros() + adds < 62;
+        if ok {
+            let tot = ctx.acc.alloc(words * 8) as *mut i64;
+            let mut o = 0;
+            for (ty, m) in &fl.accs {
+                ops.identity(m, *ty, acc.add(o), tot.add(o), &mut ctx.acc);
+                o += ops.t.words(*ty);
+            }
+            let mut done: Vec<usize> = vec![];
+            for s in slots.iter_mut() {
+                let s = s.get_mut().unwrap();
+                if s.fresh.is_empty() {
+                    continue;
+                }
+                let mine = s.acc as *mut i64;
+                let whole = !done.contains(&s.acc);
+                if whole {
+                    done.push(s.acc);
+                }
+                let (mut o, mut k) = (0, 0);
+                for (ty, m) in &fl.accs {
+                    if let Merge::Map(m) = m {
+                        ok &= ops.merge_entries(m, *ty, *tot.add(o) as *mut Map, *mine.add(o) as *const Map, s.fresh[k].0, s.fresh[k].1);
+                        k += 1;
+                    } else if whole {
+                        ok &= ops.merge(m, *ty, tot.add(o), mine.add(o));
+                    }
+                    o += ops.t.words(*ty);
+                }
+                s.acc = 0;
+            }
+            start = Some(tot);
+        }
+        if !ok {
+            // Exactly as written, then; this also finds the first error if there is one.
+            ctx.acc.ptr = base;
+            return drive(ctx, id, from, n, None, env, acc, quick, keep, turn, None, arg);
+        }
     }
     let mut r = Run { skipped: vec![], tot: start.unwrap_or(std::ptr::null_mut()), packed: [None, None] };
     let last = slots.len().saturating_sub(1);
@@ -378,7 +463,9 @@ unsafe fn drive(ctx: &mut Ctx, id: usize, from: usize, n: usize, start: Option<*
             r.packed[0] = cache::pack(&ops, &fl.accs, r.tot);
         }
         // Everyone else is idle now, so the first chunk's copy can grow where it is.
-        if r.tot.is_null() {
+        if s.acc == 0 {
+            // Already in.
+        } else if r.tot.is_null() {
             r.tot = s.acc as *mut i64;
         } else if !merge_all(ctx, fl, r.tot, s.acc as *const i64) {
             return None;
@@ -446,7 +533,7 @@ pub unsafe extern "C" fn rt_flow_range(ctx: *mut Ctx, id: usize, lo: i64, hi: i6
         key = Some(k);
     }
     let t0 = on.then(std::time::Instant::now);
-    let r = drive(ctx, id, 0, chunks, None, env, acc, n <= 1, false, 0, &|_, i, _| {
+    let r = drive(ctx, id, 0, chunks, None, env, acc, n <= 1, false, 0, None, &|_, i, _| {
         let a = lo + (i as u64 * size) as i64;
         Ok((a, a.saturating_add(size as i64).min(hi)))
     });
@@ -763,7 +850,8 @@ unsafe fn flow_src(ctx: *mut Ctx, id: usize, p: *const u8, len: usize, env: i64,
     let begin: Vec<usize> = (0..files.len()).map(|f| parts.partition_point(|p| p.file < f)).collect();
     // Programs that run at the same time start at different places.
     let turn = if share.is_some() { std::process::id() as usize * 7 % (n - from).max(1) } else { 0 };
-    let r = drive(ctx, id, from, n, start, env, acc, false, on, turn, &|c, i, sc| {
+    let total = parts.iter().map(|p| (p.hi - p.lo) as u64).sum();
+    let r = drive(ctx, id, from, n, start, env, acc, false, on, turn, Some(total), &|c, i, sc| {
         let p = parts[i];
         let s = sc.get_or_insert_with(|| Box::new(Scanner::new(plan, words, fl.rec)));
         s.kept = None;

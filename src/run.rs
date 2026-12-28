@@ -93,7 +93,7 @@ pub fn load(h: &Hir, opt: &Options, src: &str, threads: usize, cache: bool) -> P
     let img = build(&mut u, simd::has_avx512());
     let flows = std::mem::take(&mut u.flows).into_iter().map(|f| FlowRt {
         entry: img.entry[f.func], ventry: f.vfunc.map(|v| img.entry[v]).unwrap_or(0), caps: f.caps, rec: f.src.as_ref().map(|s| s.rec).unwrap_or(VOID),
-        plan: f.src.map(|s| scan::Plan::new(&h.types, &s.kind, s.rec, &s.need, s.skip)), site: 0, code: f.code,
+        plan: f.src.map(|s| scan::Plan::new(&h.types, &s.kind, s.rec, &s.need, s.skip)), site: 0, code: f.code, group: f.group,
         cached: !f.opens && f.accs.iter().all(|a| crate::cache::storable(&a.1)), seen: cache && crate::cache::flow_dir(f.code).is_some_and(|d| d.exists()),
         accs: f.accs,
     }).collect();

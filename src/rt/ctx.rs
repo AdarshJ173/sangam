@@ -23,6 +23,8 @@ pub struct Ctx {
     pub flag: i64,
     pub ret: i64,
     pub tmp: i64,
+    /// Every number that a flow added to an outside int, or-ed together without its sign.
+    pub sums: i64,
     pub args: [i64; 64],
     pub rets: [i64; 64],
     // Only the runtime uses what follows.
@@ -58,6 +60,7 @@ pub const TRAP_B: usize = offset_of!(Ctx, trap_b);
 pub const BAILED: usize = offset_of!(Ctx, bailed);
 pub const FLAG: usize = offset_of!(Ctx, flag);
 pub const RET: usize = offset_of!(Ctx, ret);
+pub const SUMS: usize = offset_of!(Ctx, sums);
 pub const TMP: usize = offset_of!(Ctx, tmp);
 pub const ARGS: usize = offset_of!(Ctx, args);
 pub const RETS: usize = offset_of!(Ctx, rets);
@@ -69,7 +72,7 @@ impl Ctx {
         let here = &shared as *const _ as u64;
         Box::new(Ctx {
             arena: Arena::new(), acc: Arena::new(), entry_rsp: 0, unwind: shared.unwind, stack_limit: here.saturating_sub(shared.stack), trapped: 0, inner_site: 0, trap_site: 0, trap_a: 0, trap_b: 0,
-            bailed: 0, flag: 0, ret: 0, tmp: 0, args: [0; 64], rets: [0; 64], shared, msg: None, notes: vec![], sinks: vec![], out: vec![], to_err: false,
+            bailed: 0, flag: 0, ret: 0, tmp: 0, sums: 0, args: [0; 64], rets: [0; 64], shared, msg: None, notes: vec![], sinks: vec![], out: vec![], to_err: false,
             tail: std::ptr::null_mut(), worker, readers: vec![], regexes: vec![], blanks: vec![], clock: 0, scanners: vec![], pad: 0,
         })
     }

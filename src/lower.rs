@@ -46,6 +46,8 @@ pub struct FlowDesc {
     pub span: Span,
     /// Hash of everything that decides what the body computes, captured values aside.
     pub code: u64,
+    /// See `rt::FlowRt::group`.
+    pub group: Option<u32>,
     /// The body opens files that no key covers.
     pub opens: bool,
     /// Float sums keep one partial per lane so that scalar and vector code agree.
@@ -102,6 +104,8 @@ pub struct Lower<'h> {
     in_flow: bool,
     /// In a vector version, where every trap means "leave it to the scalar version".
     bail: bool,
+    /// Outside ints whose additions are watched, see `ctx::SUMS`.
+    sums: Vec<VarId>,
     sizes: &'h [usize],
     /// Which functions might allocate.
     allocs: &'h [bool],
@@ -146,6 +150,36 @@ fn needed(s: &Source, ix: Option<VarId>, line: VarId, body: &[HS]) -> Vec<u8> {
         _ => None,
     };
     t.filter(|t| !t.contains(['\n', '\r'])).unwrap_or("").as_bytes().to_vec()
+}
+
+/// Do the merges of this flow give the same in any order? Then one thread's chunks can share their
+/// private results. Returns how many additions an iteration makes at most.
+fn order_free(t: &Types, vars: &[Var], f: &Flow) -> Option<u32> {
+    fn exact(t: &Types, ty: Ty, m: &Merge, top: bool) -> bool {
+        match (m, t.get(ty)) {
+            (Merge::Keep, _) => true,
+            (Merge::Add | Merge::Max | Merge::Min | Merge::Or | Merge::And, T::Int) | (Merge::Or | Merge::And, T::Bool) => true,
+            (Merge::Struct(v), T::Struct(s)) => v.iter().zip(&t.structs[s as usize].fields).all(|(m, f)| exact(t, f.ty, m, false)),
+            (Merge::Map(m), T::Map(_, v)) => top && exact(t, v, m, false),
+            _ => false,
+        }
+    }
+    let out = |v: VarId| f.accs.iter().any(|a| a.0 == v);
+    if !f.accs.iter().all(|(v, m)| exact(t, vars[*v as usize].ty, m, true)) || !f.accs.iter().any(|a| matches!(a.1, Merge::Map(_))) {
+        return None;
+    }
+    // Merges inside inner loops can't be counted.
+    fn direct(b: &[HS], out: &impl Fn(VarId) -> bool) -> u32 {
+        b.iter().map(|s| match &s.k {
+            SK::Assign(p, ..) => out(p.root) as u32,
+            SK::If(_, a, b) => direct(a, out) + direct(b, out),
+            _ => 0,
+        }).sum()
+    }
+    let mut all = 0;
+    deep(&f.body, &mut |s| if matches!(&s.k, SK::Assign(p, ..) | SK::Push(p, _) if out(p.root)) { all += 1 }, &mut |_| {});
+    let n = direct(&f.body, &out);
+    (n == all).then_some(n)
 }
 
 /// Rough size of a body, for inlining. Recursive or large functions are never inlined.
@@ -476,7 +510,7 @@ impl<'h> Lower<'h> {
     fn new(h: &'h Hir, u: &'h mut Unit, opt: &'h Options, sizes: &'h [usize], allocs: &'h [bool], src: &'h str) -> Lower<'h> {
         Lower {
             h, u, opt, f: Func::default(), cur: 0, dead: false, env: vec![], frames: vec![], gvn: HashMap::new(), log: vec![], epoch: [0; 6], epochs: 0, depth: 0,
-            loops: vec![], in_flow: false, bail: false, sizes, allocs, src, rems: HashMap::new(),
+            loops: vec![], in_flow: false, bail: false, sums: vec![], sizes, allocs, src, rems: HashMap::new(),
         }
     }
     fn t(&self) -> &'h Types {
@@ -1395,15 +1429,19 @@ impl<'h> Lower<'h> {
             _ => None,
         };
         let is_src = srcd.is_some();
+        let group = if is_src { order_free(self.t(), vars, f) } else { None };
         self.u.flows.push(FlowDesc {
             func: 0, vfunc: None, accs: f.accs.iter().map(|(v, m)| (vars[*v as usize].ty, m.clone())).collect(), caps: cap_tys, src: srcd, span: sp,
-            code: crate::cache::code_hash(self.h, f, vars, sp, self.src), lanes: false,
+            code: crate::cache::code_hash(self.h, f, vars, sp, self.src), group, lanes: false,
             opens: f.opens || f.calls.iter().any(|g| self.h.reads[*g as usize]),
         });
 
         // The body, as a function of (env, lo, hi, acc) or (env, scanner, -, acc).
         let name = format!("{} flow {}", self.f.name, id);
         let (mut l, ps, arr_at) = Lower::new(self.h, self.u, self.opt, self.sizes, self.allocs, self.src).flow_head(fun, name.clone(), &caps, f);
+        if group.is_some() {
+            l.sums = f.accs.iter().map(|a| a.0).collect();
+        }
         let ah = arr.map(|_| l.load(Mem::Own, Cl::I, ps[0], arr_at));
         let mark = if allocates(&f.body, l.allocs) || is_src { Some(l.ctx_load(ctx::ARENA)) } else { None };
         match &f.it {
@@ -1647,6 +1685,14 @@ impl<'h> Lower<'h> {
 
     fn assign(&mut self, p: &Place, op: AssignOp, e: &HExpr, sp: Span) {
         let mut w = self.owned(e);
+        if p.ty == INT && matches!(op, AssignOp::Add | AssignOp::Sub) && self.frames.len() == 1 && self.sums.contains(&p.root) && self.const_of(w[0]).is_none_or(|k| k.abs() > 1 << 16) {
+            let c = self.int(63);
+            let s = self.bin(Op::Sar, w[0], c);
+            let t = self.bin(Op::Xor, w[0], s);
+            let o = self.ctx_load(ctx::SUMS);
+            let o = self.bin(Op::Or, o, t);
+            self.ctx_store(ctx::SUMS, o);
+        }
         if self.in_flow && self.t().has_heap(p.ty) {
             if let Some(h) = self.holder(p) {
                 w = self.promote(w, p.ty, h);
