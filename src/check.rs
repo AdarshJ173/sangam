@@ -611,7 +611,18 @@ impl<'a> Checker<'a> {
         for (v, (at, place)) in copied {
             let name = self.vars[v as usize].name.clone();
             let note = "the copy is made here; in Python both would be the same one and change together";
-            if let Some(ch) = changed.get(&v).map(|c| c[0]) {
+            // A loop variable that the body sorts works on a copy; what it goes over shows the order.
+            let own = name == place;
+            let place = if own {
+                let head = self.src[..at.lo as usize].rsplit(['\n', ';', '{']).next().unwrap_or("").trim_start().to_string() + &self.src[at.lo as usize..].split('\n').next().unwrap_or("");
+                match head.split_once(" in ") {
+                    Some((f, it)) if f.starts_with("for ") => it.split(|c| !word(c)).next().unwrap_or("").to_string(),
+                    _ => continue,
+                }
+            } else {
+                place
+            };
+            if let Some(ch) = changed.get(&v).filter(|_| !own).map(|c| c[0]) {
                 // `groups[k] = g` afterwards makes both the same again.
                 let all = squeezed.get_or_init(|| self.src.split(['\n', ';', '{', '}']).map(|l| l.split('#').next().unwrap().split_whitespace().collect::<String>()).collect::<Vec<_>>());
                 let back = format!("{}={}", place.split_whitespace().collect::<String>(), name);
@@ -627,14 +638,22 @@ impl<'a> Checker<'a> {
                 // Its length and the like don't depend on the order, and neither do its other parts.
                 let seen = |w: &str| rest.match_indices(w).any(|(i, _)| {
                     let (a, b) = (rest[..i].trim_end(), &rest[i + w.len()..]);
-                    !rest[..i].ends_with(|c| word(c) || c == '.') && !b.starts_with(word) && (w == place || !b.starts_with(['.', '[']))
+                    !rest[..i].ends_with(|c| word(c) || c == '.') && !b.starts_with(word) && (w == place && !own || !b.starts_with(['.', '[']))
                         && !["len(", "sum(", "max(", "min(", "for", "\"", "'"].iter().any(|f| a.ends_with(f)) && !(b.trim_start().starts_with('=') && !b.trim_start().starts_with("=="))
                 });
                 if seen(&place) || seen(root) {
+                    if own {
+                        found.push(Diag::new("E034", ch, format!("`{}` is a copy here, so this doesn't change the order in `{}`", name, place))
+                            .note(None, format!("`{}` is used again below; to sort what it holds, go over its keys or places: `for k in {}: {}[k].sort()`", place, place, place)));
+                        continue;
+                    }
                     found.push(Diag::new("E034", ch, format!("`{}` is a copy of `{}`, so this sorts only the copy", name, place)).note(Some(at), note)
                         .note(None, format!("to sort both, sort `{0}` itself; if only `{1}` is meant, `{1} = sorted({0})`", place, name)));
                     continue;
                 }
+            }
+            if own {
+                continue;
             }
             let from = (0..v).rev().find(|x| self.vars[*x as usize].name == place);
             let later = from.and_then(|x| changed.get(&x)).and_then(|c| c.iter().find(|c| c.lo > at.hi));
@@ -1427,7 +1446,9 @@ impl<'a> Checker<'a> {
             StmtKind::Assign(l, op, r) => {
                 if let (ExprKind::Name(n), AssignOp::Set) = (&l.k, op) {
                     // A name that comes up only here and is close to another is a slip.
-                    if self.lookup(n).is_none() && (self.times(n) > 1 || closest(n, self.scopes.iter().flatten().map(|(n, _)| n.as_str())).is_none()) {
+                    let part = |e: &Expr| matches!(&e.k, ExprKind::Name(n) if n.starts_with("part "));
+                    let part = part(r) || matches!(&r.k, ExprKind::Index(a, _) if part(a));
+                    if self.lookup(n).is_none() && (part || self.times(n) > 1 || closest(n, self.scopes.iter().flatten().map(|(n, _)| n.as_str())).is_none()) {
                         return self.first_set(&Name { s: n.clone(), span: l.span }, r, sp, out);
                     }
                 }
@@ -1453,6 +1474,14 @@ impl<'a> Checker<'a> {
                     Err(d) if d.code.is_empty() => {
                         // The variable's type isn't known; perhaps because of a mistake in this value.
                         self.expr(r, None)?;
+                        // Or in a key.
+                        let mut e = l;
+                        while let ExprKind::Index(o, _) | ExprKind::Field(o, _) = &e.k {
+                            if let ExprKind::Index(_, i) = &e.k {
+                                self.expr(i, None)?;
+                            }
+                            e = o;
+                        }
                         return Err(d);
                     }
                     p => p?,
@@ -1553,6 +1582,10 @@ impl<'a> Checker<'a> {
                         put!(k);
                         return Ok(());
                     }
+                }
+                if matches!(e.k, ExprKind::Str(..)) {
+                    // `"""What the function does."""`
+                    return Ok(());
                 }
                 let h = self.expr(e, None)?;
                 if h.ty != VOID && !matches!(h.k, HK::Call(..) | HK::Pop(_)) {
@@ -1697,6 +1730,14 @@ impl<'a> Checker<'a> {
                             let h = self.expr(&list, None)?;
                             let T::Array(e) = self.types.get(h.ty) else { return Err(Diag::new("E022", it.span, "this can't be numbered")) };
                             H::Arr(h, e)
+                        }
+                        // `for month, place in totals` goes over keys that are pairs, as in Python.
+                        T::Map(k, v) if !pairs(it) && self.is_tuple(k).is_some_and(|t| t.len() == names.len()) => {
+                            if v != BOOL && names.len() == 2 {
+                                return Err(Diag::new("E022", it.span, "this could go over the keys, which are pairs, or over keys and values")
+                                    .fix("for keys and values", it.span, format!("{}.items()", self.text(it.span))).note(None, format!("for the keys alone: `{}.keys()`", self.text(it.span))));
+                            }
+                            H::Arr(self.keys(h, k), k)
                         }
                         T::Map(k, v) => H::Map(h, k, v),
                         T::Err => return Err(Diag::new("", it.span, "")),
@@ -2986,6 +3027,12 @@ impl<'a> Checker<'a> {
                 // `print(a, b, sep=", ", end="")`
                 let named = |s: &str| a.iter().find(|x| x.name.as_ref().is_some_and(|n| n.s == s));
                 let (sep, end) = (named("sep"), named("end"));
+                let n = match named("file").map(|x| &x.e) {
+                    None => n,
+                    Some(Expr { k: ExprKind::Field(m, f), .. }) if matches!(&m.k, ExprKind::Name(m) if m == "sys") && f.s == "stderr" => "eprint",
+                    Some(Expr { k: ExprKind::Field(m, f), .. }) if matches!(&m.k, ExprKind::Name(m) if m == "sys") && f.s == "stdout" => n,
+                    Some(e) => return Err(Diag::new("E024", e.span, "there are no open files").note(None, "`append(path, text + \"\\n\")` adds to a file, `write(path, \"\\n\".join(lines))` writes it at once")),
+                };
                 let a: Vec<Arg> = a.iter().filter(|x| !x.name.as_ref().is_some_and(|n| matches!(n.s.as_str(), "sep" | "end" | "file" | "flush"))).cloned().collect();
                 for x in &a {
                     let h = self.expr(&x.e, None)?;
@@ -3024,6 +3071,18 @@ impl<'a> Checker<'a> {
             }
             "int" | "float" | "str" => {
                 one(1)?;
+                // `int(r.year or 0)` with a text: 0 if there is none.
+                if let (ExprKind::Bin(BinOp::Or, x, d), true) = (&a[0].e.k, n != "str") {
+                    let (errs, vars) = (self.errs.len(), self.vars.len());
+                    let text = self.expr(x, None).is_ok_and(|h| h.ty == STR);
+                    self.errs.truncate(errs);
+                    self.vars.truncate(vars);
+                    if text {
+                        let e = |k| Expr { k, span: sp };
+                        let to = |x: &Expr| e(ExprKind::Call(Box::new(e(ExprKind::Name(n.into()))), vec![Arg { name: None, mutable: None, e: x.clone() }]));
+                        return self.expr(&e(ExprKind::If(x.clone(), Box::new(to(x)), Box::new(to(d)))), want);
+                    }
+                }
                 self.cut = n == "int";
                 let h = self.expr(&a[0].e, None)?;
                 let (b, t) = match n {
@@ -3090,6 +3149,59 @@ impl<'a> Checker<'a> {
                     return Err(Diag::new("E022", a[0].e.span, format!("`dict` copies a map, and this is {}", self.types.name(h.ty))).note(None, "to build one: `{k: v for k, v in pairs}`"));
                 }
                 Ok(h)
+            }
+            "exit" | "quit" if a.len() <= 1 => {
+                if !self.flows.is_empty() {
+                    return Err(Diag::new("E030", sp, "a `flow` runs in parallel, so it can't end the program; use `for`"));
+                }
+                let code = match a.first() {
+                    None => HExpr { k: HK::Int(0), ty: INT, span: sp },
+                    Some(x) => self.expr(&x.e, None)?,
+                };
+                match code.ty {
+                    INT => mk(Bi::Exit, vec![code], VOID),
+                    // `sys.exit("no such file")`
+                    STR => mk(Bi::Fail, vec![code], VOID),
+                    t => Err(Diag::new("E022", a[0].e.span, format!("a program ends with a number or a message, not {}", self.types.name(t)))),
+                }
+            }
+            "median" if a.len() == 1 => {
+                let e = |k| Expr { k, span: sp };
+                let arg = |e| Arg { name: None, mutable: None, e };
+                let call = |f: &str, a: Expr| e(ExprKind::Call(Box::new(e(ExprKind::Name(f.into()))), vec![arg(a)]));
+                let xs = || e(ExprKind::Name("sorted list".into()));
+                let at = |k: i64| {
+                    // (n - k) // 2
+                    let n = e(ExprKind::Bin(BinOp::Sub, Box::new(call("len", xs())), Box::new(e(ExprKind::Int(k)))));
+                    let half = e(ExprKind::Call(Box::new(e(ExprKind::Name("floor_div".into()))), vec![arg(n), arg(e(ExprKind::Int(2)))]));
+                    e(ExprKind::Index(Box::new(xs()), Box::new(half)))
+                };
+                let sum = e(ExprKind::Bin(BinOp::Add, Box::new(at(1)), Box::new(at(0))));
+                let h = self.expr(&call("sorted", a[0].e.clone()), None)?;
+                self.scopes.push(vec![]);
+                let v = self.declare(&Name { s: "sorted list".into(), span: sp }, h.ty, false);
+                let s = vec![HS { k: SK::Let(v, h), span: sp }];
+                let r = self.expr(&e(ExprKind::Bin(BinOp::Div, Box::new(sum), Box::new(e(ExprKind::Int(2))))), None);
+                self.scopes.pop();
+                Ok(block(s, r?))
+            }
+            // `Counter(xs)`: how often each comes up.
+            "counts of" if a.len() == 1 => {
+                let h = self.expr(&a[0].e, None)?;
+                let h = if h.ty == STR { let t = self.types.array(STR); HExpr { k: HK::B(Bi::StrChars, vec![h]), ty: t, span: sp } } else { h };
+                let e = match self.types.get(h.ty) {
+                    T::Array(e) if self.is_key(e) => e,
+                    T::Map(_, INT) => return Ok(h),
+                    _ => return Err(Diag::new("E022", a[0].e.span, format!("`Counter` counts what is in a list, and this is {}", self.types.name(h.ty)))),
+                };
+                let t = self.types.map(e, INT);
+                let ex = |k, ty| HExpr { k, ty, span: sp };
+                let (out, x) = (self.temp(t, sp), self.temp(e, sp));
+                let to = self.pack(ex(HK::Var(x), e));
+                let place = Place { root: out, proj: vec![Proj::Key(to)], ty: INT, span: sp };
+                let add = HS { k: SK::Assign(place, AssignOp::Add, ex(HK::Int(1), INT)), span: sp };
+                let s = vec![SK::Let(out, ex(HK::Map(vec![]), t)), SK::For(It::Arr(None, x, h), vec![add])];
+                Ok(ex(HK::Block(s.into_iter().map(|k| HS { k, span: sp }).collect(), Box::new(ex(HK::Var(out), t))), t))
             }
             "list" if a.len() == 1 => {
                 let e = |k| Expr { k, span: sp };

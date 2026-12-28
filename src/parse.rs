@@ -1201,8 +1201,17 @@ impl<'a> Parser<'a> {
             Tok::P("(") => {
                 self.bump();
                 let old = std::mem::replace(&mut self.no_struct, false);
-                let e = self.expr()?;
+                let at = self.p;
+                let mut e = self.expr()?;
                 self.no_struct = old;
+                if self.eat("for") {
+                    // `(x for x in xs)`
+                    let (names, it, c, again) = self.comp_tail(")", at)?;
+                    if let Some((x, _)) = again {
+                        e = x;
+                    }
+                    return Ok(Expr { k: ExprKind::Comp(Box::new(e), names, it, c), span: s.to(self.prev()) });
+                }
                 if self.at(",") {
                     let mut v = vec![e];
                     while self.eat(",") {
@@ -1550,6 +1559,7 @@ fn own(name: &Name, body: &mut Block) {
             if match &s.k {
                 StmtKind::Let { name: n, .. } if n.s == name => return false,
                 StmtKind::Assign(Expr { k: ExprKind::Name(n), .. }, op, _) => n == name && *op == AssignOp::Set,
+                StmtKind::Expr(Expr { k: ExprKind::Method(o, m, _), .. }) => m.s == "sort" && matches!(&o.k, ExprKind::Name(n) if n == name),
                 StmtKind::If(_, a, b) => set(name, a) || b.as_ref().is_some_and(|b| set(name, b)),
                 StmtKind::While(_, b) => set(name, b),
                 StmtKind::For { names, body, .. } => !names.iter().any(|n| n.s == name) && set(name, body),

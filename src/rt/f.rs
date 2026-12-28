@@ -839,7 +839,7 @@ pub unsafe extern "C" fn rt_builtin(c: C, b: i64, ty: Ty, a: *const i64, o: *mut
             let t = if bi == Bi::ToInt { INT } else { FLOAT };
             match super::scan::number(str1(), t) {
                 Some(v) => *o = v,
-                None => c.trap(format!("\"{}\" isn't {}", String::from_utf8_lossy(str1()), if t == INT { "a whole number; use `.int_or(0)` for a fallback" } else { "a number; use `.float_or(0.0)` for a fallback" })),
+                None => c.trap(format!("\"{}\" isn't {}", String::from_utf8_lossy(str1()), if t == INT && str1().len() > 18 && str1().trim_ascii().iter().all(|b| b.is_ascii_digit() || *b == b'-') { "a number that an int can hold (up to 9223372036854775807); use `.int_or(0)`, or `float(x)`" } else if t == INT { "a whole number; use `.int_or(0)` for a fallback" } else { "a number; use `.float_or(0.0)` for a fallback" })),
             }
         }
         Bi::IntOr => *o = super::scan::number(str1(), INT).unwrap_or(*a.add(2)),
@@ -1593,6 +1593,10 @@ pub unsafe extern "C" fn rt_builtin(c: C, b: i64, ty: Ty, a: *const i64, o: *mut
             if let Err(e) = r {
                 c.trap(format!("can't write `{}`: {}", p, super::io_text(&e)));
             }
+        }
+        Bi::Exit => {
+            c.flush();
+            std::process::exit(*a as i32)
         }
         Bi::Fail => c.trap(String::from_utf8_lossy(str1()).to_string()),
         _ => c.trap(format!("internal: {:?} isn't implemented", bi)),

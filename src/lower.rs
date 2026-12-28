@@ -2412,7 +2412,7 @@ impl<'h> Lower<'h> {
         let id = self.int(b as i64);
         let t = self.int(v.first().map(|x| x.ty).unwrap_or(VOID) as i64);
         self.rt(rf::rt_builtin as usize, &[id, t, a, o], Some(e.span));
-        if b == Bi::Fail {
+        if matches!(b, Bi::Fail | Bi::Exit) {
             self.end(Term::Trap(0));
             let d = self.new_block();
             self.start(d);

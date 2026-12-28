@@ -1,0 +1,7 @@
+//! E034 5
+rows = {}
+rows["p"] = [3, 1, 2]
+for name, xs in rows.items():
+    xs.sort()
+    print(name, xs[0])
+print(rows)

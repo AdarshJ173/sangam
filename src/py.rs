@@ -120,8 +120,8 @@ pub fn rewrite(e: Expr, pats: &Patterns) -> Result<Expr, Diag> {
             _ => "sub",
         };
         let p = match n.s.as_str() {
-            "match" => around(p, &format!("{}^(?:", set), ")"),
-            "fullmatch" => around(p, &format!("{}^(?:", set), ")$"),
+            "match" => around(p, &format!("{}\\A(?:", set), ")"),
+            "fullmatch" => around(p, &format!("{}\\A(?:", set), ")\\z"),
             _ => around(p, &set, ""),
         };
         a.insert(0, arg(p));
@@ -142,13 +142,38 @@ pub fn rewrite(e: Expr, pats: &Patterns) -> Result<Expr, Diag> {
         ("gzip", "open", _) => Err(Diag::new("E024", span, "a path that ends in .gz is read as what it holds").note(None, "`for line in lines(\"x.gz\")`; `json`, `csv` and `read` do the same")),
         ("glob", "glob", _) => call("files", a.into_iter().take(1).collect()),
         ("datetime", _, _) => Err(Diag::new("E024", span, "times are whole seconds here").note(None, "`time(text)` or `time(text, \"%d/%m/%Y\")` reads one, `format_time(t, \"%Y-%m-%d\")` writes one, `now()` is the current one")),
+        ("sys", "exit", _) => call("exit", a),
+        ("statistics", "median", 1) => call("median", a),
+        ("statistics", "mean" | "fmean", 1) => {
+            let x = a.remove(0).e;
+            let (s, l) = (call("sum", vec![arg(x.clone())])?, call("len", vec![arg(x)])?);
+            mk(ExprKind::Bin(BinOp::Div, Box::new(s), Box::new(l)))
+        }
+        ("statistics", ..) => Err(Diag::new("E024", span, format!("there is no `statistics.{}`", n.s)).note(None, "`median(xs)`, `sum(xs) / len(xs)`, `xs = sorted(xs)` and `xs[int(0.9 * len(xs))]`")),
+        ("os", "getcwd" | "environ" | "system" | "popen", _) => Err(Diag::new("E024", span, "a program can't see the rest of the system").note(None, "it reads and writes files by their path")),
+        ("os", "listdir" | "walk", 1) => Err(Diag::new("E024", span, "files come from a pattern").note(None, "`files(\"dir/*\")` for one folder, `files(\"dir/**\")` for all below it")),
+        _ if matches!(&o.k, ExprKind::Field(m, p) if name(m) == "os" && p.s == "path") => {
+            let last = |s: Expr, sep: &str| {
+                let v = method(s, "split", vec![arg(text(sep, span))])?;
+                mk(ExprKind::Index(Box::new(v), Box::new(Expr { k: ExprKind::Int(-1), span })))
+            };
+            match (n.s.as_str(), a.len()) {
+                ("basename", 1) => last(a.remove(0).e, "/"),
+                ("join", 2..) => method(text("/", span), "join", vec![arg(Expr { k: ExprKind::Array(a.into_iter().map(|x| x.e).collect()), span })]),
+                ("exists" | "isfile", 1) => {
+                    let n = call("len", vec![arg(call("files", a)?)])?;
+                    mk(ExprKind::Bin(BinOp::Gt, Box::new(n), Box::new(Expr { k: ExprKind::Int(0), span })))
+                }
+                _ => Err(Diag::new("E024", span, format!("there is no `os.path.{}`", n.s)).note(None, "a path is text: `p.split(\"/\")[-1]`, `p.rfind(\".\")`; `files(p)` gives the files that are there")),
+            }
+        }
         _ => mk(ExprKind::Method(o, n, a)),
     }
 }
 /// `Counter()` and `defaultdict(int)`: a map gives a missing key's value by itself.
 pub fn called(f: &str, a: Vec<Arg>, span: Span) -> Result<Expr, Diag> {
     if f == "Counter" && !a.is_empty() {
-        return Err(Diag::new("E023", span, "count in a loop").note(None, "`var c = {}` and `for x in xs { c[x] += 1 }`; `flow` in place of `for` over a file uses all cores"));
+        return Ok(Expr { k: ExprKind::Call(Box::new(Expr { k: ExprKind::Name("counts of".into()), span }), a), span });
     }
     Ok(Expr { k: ExprKind::Map(vec![]), span })
 }
