@@ -1,7 +1,0 @@
-//! E022 5
-//! E022 6
-fn main() {
-    let s = "hello"
-    print(s[-3..])
-    print(s[1..-1])
-}

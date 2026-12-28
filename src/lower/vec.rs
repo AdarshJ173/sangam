@@ -1221,6 +1221,10 @@ impl<'h> Vx<'h> {
             if n == 0 {
                 return if rem { self.si(0) } else { a };
             }
+            if rem {
+                let l = self.si(k - 1);
+                return e(self, Op::And, a, l);
+            }
             // Rounds toward zero: negative numbers get k - 1 added first.
             let bias = if n == 1 {
                 let c = self.si(63);
@@ -1232,12 +1236,7 @@ impl<'h> Vx<'h> {
             };
             let t = e(self, Op::Add, a, bias);
             let n = self.si(n);
-            let q = e(self, Op::Sar, t, n);
-            if !rem {
-                return q;
-            }
-            let p = e(self, Op::Shl, q, n);
-            return e(self, Op::Sub, a, p);
+            return e(self, Op::Sar, t, n);
         }
         // Below 2^52 a rounded double quotient, cut off, is exact.
         let (h, w) = (self.si(1 << 52), self.si(1 << 53));
@@ -1257,7 +1256,12 @@ impl<'h> Vx<'h> {
             return q;
         }
         let p = match k { Some(k) => self.mul_const(q, k, m, false), None => e(self, Op::Mul, q, b) };
-        e(self, Op::Sub, a, p)
+        let r = e(self, Op::Sub, a, p);
+        // The divisor is above zero here, and so is the result.
+        let (s, d) = (self.si(63), match k { Some(k) => self.si(k), None => b });
+        let s = e(self, Op::Sar, r, s);
+        let s = e(self, Op::And, s, d);
+        e(self, Op::Add, r, s)
     }
 
     /// Lanes of the mask whose index is inside; the others are marked for the scalar version.

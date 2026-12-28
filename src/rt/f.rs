@@ -134,18 +134,41 @@ pub unsafe extern "C" fn rt_str_cmp(_: C, a: *const u8, an: usize, b: *const u8,
     s(a, an).cmp(s(b, bn)) as i64
 }
 pub unsafe extern "C" fn rt_str_slice(c: C, p: *const u8, n: usize, lo: i64, hi: i64) -> *const u8 {
-    let hi = if hi == i64::MAX { n as i64 } else { hi };
-    if lo < 0 || hi > n as i64 || lo > hi {
-        (*c).trap(format!("the piece {}..{} is outside the string, which has {} bytes; `.first(n)` and `.last(n)` take at most that many", lo, hi, n));
+    if lo < 0 || hi < 0 {
+        (*c).trap(format!("a piece of a string can't start or end at {}; `s[-3:]` counts from the end when the minus is written out", lo.min(hi)));
         return p;
     }
-    let cut = |i: i64| i == n as i64 || i == 0 || (*p.add(i as usize) as i8) >= -0x40;
-    if !cut(lo) || !cut(hi) {
-        (*c).trap(format!("the piece {}..{} would cut a character in half", lo, hi));
-        return p;
+    // As in Python, what is past the end is left out. A cut inside a character moves to its start.
+    let cut = |i: i64| {
+        let i = (i as usize).min(n);
+        if i == n || (*p.add(i) as i8) >= -0x40 { i } else { inside(std::slice::from_raw_parts(p, n), i).unwrap_or(i) }
+    };
+    let (lo, hi) = (cut(lo), cut(hi));
+    (*c).ret = hi.saturating_sub(lo) as i64;
+    p.add(lo)
+}
+/// Where the character starts that byte `i` is in the middle of. None for a broken one.
+fn inside(h: &[u8], i: usize) -> Option<usize> {
+    (i.saturating_sub(3)..i).rev().find(|k| std::str::from_utf8(&h[*k..h.len().min(*k + 4)]).map_or_else(|e| e.valid_up_to(), str::len) > 0).filter(|k| k + width(h[*k]) > i)
+}
+fn width(b: u8) -> usize {
+    [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 3, 4][b as usize >> 4]
+}
+/// How many bytes the character at `i` has.
+fn char_at(h: &[u8], i: usize) -> usize {
+    let w = width(h[i]).min(h.len() - i);
+    if w > 1 && std::str::from_utf8(&h[i..i + w]).is_ok() { w } else { 1 }
+}
+/// Where the `n`th character from the end starts.
+fn from_end(h: &[u8], n: i64) -> Option<usize> {
+    let mut i = h.len();
+    for _ in 0..n {
+        i = i.checked_sub(1)?;
+        if h[i] & 0xC0 == 0x80 {
+            i = inside(h, i).unwrap_or(i);
+        }
     }
-    (*c).ret = hi - lo;
-    p.add(lo as usize)
+    Some(i)
 }
 
 // ---- arrays and maps ----
@@ -187,11 +210,13 @@ pub unsafe extern "C" fn rt_slice(c: C, ty: Ty, h: *const Arr, lo: i64, hi: i64)
     let o = ops(c);
     let T::Array(e) = o.t.get(ty) else { unreachable!() };
     let n = (*h).len as i64;
-    let hi = if hi == i64::MAX { n } else { hi };
-    if lo < 0 || hi > n || lo > hi {
-        (*c).trap(format!("the slice {}..{} is outside the array, which has {} elements; `.first(n)` and `.last(n)` take at most that many", lo, hi, n));
+    if lo < 0 || hi < 0 {
+        (*c).trap(format!("a slice can't start or end at {}; `xs[-3:]` counts from the end when the minus is written out", lo.min(hi)));
         return std::ptr::null_mut();
     }
+    // As in Python, what is past the end is left out.
+    let hi = hi.min(n);
+    let lo = lo.min(hi);
     slice(&o, c, e, h, lo as usize, hi as usize)
 }
 unsafe fn slice(o: &Ops, c: C, e: Ty, h: *const Arr, lo: usize, hi: usize) -> *mut Arr {
@@ -386,7 +411,10 @@ pub unsafe extern "C" fn rt_sort(c: C, h: *mut Arr, e: Ty, keys: *const i64, id:
 // ---- numbers ----
 
 pub extern "C" fn rt_fmod(_: C, a: u64, b: u64) -> u64 {
-    (f64::from_bits(a) % f64::from_bits(b)).to_bits()
+    let (a, b) = (f64::from_bits(a), f64::from_bits(b));
+    let r = a % b;
+    // As in Python, the result has the divisor's sign.
+    (if r == 0.0 { 0f64.copysign(b) } else if (r < 0.0) != (b < 0.0) { r + b } else { r }).to_bits()
 }
 pub fn math(b: i64, x: f64, y: f64) -> f64 {
     match b {
@@ -663,15 +691,128 @@ pub unsafe extern "C" fn rt_builtin(c: C, b: i64, ty: Ty, a: *const i64, o: *mut
             let h = str1();
             let n = (*a.add(2)).clamp(0, h.len() as i64) as usize;
             // Is `i` inside a character? Broken ones are cut anywhere.
-            let start = |i: usize| (i.saturating_sub(3)..i).rev().find(|k| std::str::from_utf8(&h[*k..h.len().min(*k + 4)]).map_or_else(|e| e.valid_up_to(), str::len) > 0).filter(|k| k + [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 3, 4][h[*k] as usize >> 4] > i);
             let cut = if bi == Bi::StrFirst { n } else { h.len() - n };
             let part = cut < h.len() && h[cut] & 0xC0 == 0x80;
-            let begin = if part { start(cut) } else { None };
+            let begin = if part { inside(h, cut) } else { None };
             if bi == Bi::StrFirst {
                 sub(o, &h[..begin.unwrap_or(cut)]);
             } else {
-                let end = begin.map_or(cut, |k| k + [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 3, 4][h[k] as usize >> 4]);
+                let end = begin.map_or(cut, |k| k + width(h[k]));
                 sub(o, &h[end..]);
+            }
+        }
+        Bi::StrChar => {
+            let (h, i) = (str1(), *a.add(2));
+            let at = if i < 0 { from_end(h, -i) } else { Some(i as usize).filter(|i| *i < h.len()) };
+            match at {
+                Some(k) => sub(o, &h[k..k + char_at(h, k)]),
+                None => c.trap(format!("character {} is outside this string, which has {} bytes", i, h.len())),
+            }
+        }
+        Bi::StrEnd => *o = from_end(str1(), *a.add(2)).unwrap_or(0) as i64,
+        Bi::StrCount => {
+            let (h, x) = (str1(), str2());
+            let (mut n, mut at) = (0, 0);
+            if x.is_empty() {
+                n = String::from_utf8_lossy(h).chars().count() as i64 + 1;
+            } else {
+                loop {
+                    let k = find(&h[at..], x);
+                    if k < 0 {
+                        break;
+                    }
+                    n += 1;
+                    at += k as usize + x.len();
+                }
+            }
+            *o = n;
+        }
+        Bi::StrIs => {
+            let (h, k) = (str1(), *a.add(2));
+            let s = String::from_utf8_lossy(h);
+            let all = |f: fn(char) -> bool| !s.is_empty() && s.chars().all(f);
+            *o = match k {
+                0 => all(|c| c.is_ascii_digit()),
+                1 => all(char::is_alphabetic),
+                2 => all(char::is_alphanumeric),
+                3 => s.chars().any(char::is_uppercase) && !s.chars().any(char::is_lowercase),
+                4 => s.chars().any(char::is_lowercase) && !s.chars().any(char::is_uppercase),
+                _ => all(char::is_whitespace),
+            } as i64;
+        }
+        Bi::StrRFind => {
+            let (h, x) = (str1(), str2());
+            *o = if x.len() > h.len() { -1 } else { (0..=h.len() - x.len()).rev().find(|i| h[*i..].starts_with(x)).map_or(-1, |i| i as i64) };
+        }
+        Bi::StrTitle => out_str!(whole(str1(), |s| {
+            let mut up = true;
+            let mut r = String::with_capacity(s.len());
+            for ch in s.chars() {
+                if up { r.extend(ch.to_uppercase()) } else { r.extend(ch.to_lowercase()) }
+                up = !ch.is_alphabetic();
+            }
+            r
+        })),
+        // Which characters to take off (none: white space), and from which end: 1 left, 2 right, 3 both.
+        Bi::StrStrip => {
+            let (mut h, set, ends) = (str1(), str2(), *a.add(4));
+            let set: Option<Vec<&[u8]>> = if set.is_empty() { None } else {
+                let mut v = vec![];
+                let mut i = 0;
+                while i < set.len() {
+                    let w = char_at(set, i);
+                    v.push(&set[i..i + w]);
+                    i += w;
+                }
+                Some(v)
+            };
+            let has = |c: &[u8]| match &set { Some(s) => s.contains(&c), None => c.len() == 1 && (c[0].is_ascii_whitespace() || c[0] == 11) };
+            while ends & 1 != 0 && !h.is_empty() && has(&h[..char_at(h, 0)]) {
+                h = &h[char_at(h, 0)..];
+            }
+            while ends & 2 != 0 && !h.is_empty() {
+                let k = from_end(h, 1).unwrap_or(0);
+                if !has(&h[k..]) {
+                    break;
+                }
+                h = &h[..k];
+            }
+            sub(o, h)
+        }
+        // At most `n` cuts, from the left or, for a negative `n`, from the right.
+        Bi::StrSplitN => {
+            let (mut h, x, n) = (str1(), str2(), *a.add(4));
+            let mut v: Vec<&[u8]> = vec![];
+            while !x.is_empty() && (v.len() as i64) < n.abs() {
+                let k = if n > 0 { find(h, x) } else if x.len() > h.len() { -1 } else { (0..=h.len() - x.len()).rev().find(|i| h[*i..].starts_with(x)).map_or(-1, |i| i as i64) };
+                if k < 0 {
+                    break;
+                }
+                let k = k as usize;
+                if n > 0 {
+                    v.push(&h[..k]);
+                    h = &h[k + x.len()..];
+                } else {
+                    v.push(&h[k + x.len()..]);
+                    h = &h[..k];
+                }
+            }
+            v.push(h);
+            if n < 0 {
+                v.reverse();
+            }
+            *o = strs(c, &v);
+        }
+        Bi::IntPow => {
+            let (x, y) = (*a, *a.add(1));
+            match u32::try_from(y).ok().and_then(|y| x.checked_pow(y)) {
+                Some(v) => *o = v,
+                None if y < 0 => c.trap(format!("{} ** {} isn't a whole number; write `float(x) ** y`", x, y)),
+                None => match x {
+                    0 | 1 => *o = x,
+                    -1 => *o = 1 - 2 * (y & 1),
+                    _ => c.trap(format!("{} ** {} doesn't fit in a 64-bit int; write `float(x) ** y`", x, y)),
+                },
             }
         }
         Bi::ReMatches => {

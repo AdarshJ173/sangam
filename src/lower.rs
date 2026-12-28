@@ -113,7 +113,7 @@ pub struct Lower<'h> {
     allocs: &'h [bool],
     src: &'h str,
     /// Remainders by powers of two: what was divided, and by what.
-    rems: HashMap<V, (V, i64)>,
+    rems: HashMap<V, V>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -644,20 +644,25 @@ impl<'h> Lower<'h> {
             (Div, _, Some(1)) => Some(a),
             (Div, _, Some(d)) if d > 1 => Some(self.div_const(a, d)),
             (ICmp(CC::Eq | CC::Ne), _, Some(0)) if self.rems.contains_key(&a) => {
-                // Whether a power of two divides a number shows in its low bits.
-                let (x, d) = self.rems[&a];
-                let m = self.int(d - 1);
-                let l = self.emit(And, Cl::I, x, m, NONE, 0);
-                Some(self.emit(op, Cl::I, l, b, NONE, 0))
+                // Whether there is a rest doesn't depend on its sign.
+                let r = self.rems[&a];
+                Some(self.emit(op, Cl::I, r, b, NONE, 0))
             }
             (Rem, _, Some(d)) if d > 1 => {
+                // As in Python, the result has the divisor's sign.
+                if (d as u64).is_power_of_two() {
+                    let m = self.int(d - 1);
+                    return Some(self.emit(And, Cl::I, a, m, NONE, 0));
+                }
                 let q = self.div_const(a, d);
                 let m = self.emit(Mul, Cl::I, q, b, NONE, 0);
                 let r = self.emit(Sub, Cl::I, a, m, NONE, 0);
-                if (d as u64).is_power_of_two() {
-                    self.rems.insert(r, (a, d));
-                }
-                Some(r)
+                let s = self.int(63);
+                let s = self.emit(Sar, Cl::I, r, s, NONE, 0);
+                let s = self.emit(And, Cl::I, s, b, NONE, 0);
+                let v = self.emit(Add, Cl::I, r, s, NONE, 0);
+                self.rems.insert(v, r);
+                Some(v)
             }
             (Select, Some(x), _) => Some(if x != 0 { b } else { c }),
             (I2F, Some(x), _) if imm == 0 => Some(self.float(x as f64)),
@@ -2019,7 +2024,19 @@ impl<'h> Lower<'h> {
             BinOp::Sub => (Op::SubT, TrapKind::Overflow("-")),
             BinOp::Mul => (Op::MulT, TrapKind::Overflow("*")),
             BinOp::Div => (Op::Div, TrapKind::DivZero),
-            BinOp::Rem => (Op::Rem, TrapKind::DivZero),
+            BinOp::Rem => {
+                let t = self.trap(sp, TrapKind::DivZero);
+                let r = self.emit(Op::Rem, Cl::I, a, b, NONE, t);
+                if self.const_of(b).is_some_and(|d| d > 0) {
+                    return vec![r];
+                }
+                // As in Python, the result has the divisor's sign.
+                let (x, s) = (self.bin(Op::Xor, r, b), self.int(63));
+                let s = self.bin(Op::Sar, x, s);
+                let s = self.bin(Op::And, s, b);
+                let t = self.bin(Op::Add, r, s);
+                return vec![self.emit(Op::Select, Cl::I, r, t, r, 0)];
+            }
             BinOp::BitAnd => return vec![self.bin(Op::And, a, b)],
             BinOp::BitOr => return vec![self.bin(Op::Or, a, b)],
             BinOp::BitXor => return vec![self.bin(Op::Xor, a, b)],

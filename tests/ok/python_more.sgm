@@ -1,0 +1,26 @@
+# More of what Python writers write.
+test "from the end" {
+    let xs = [1, 2, 3, 4]
+    assert xs[-1] == 4 and xs[-2:] == [3, 4] and xs[:-1] == [1, 2, 3] and xs[1:-1] == [2, 3] and xs[-9:] == xs
+    assert xs[:9] == xs and xs[7:] == [] and [x * 2 for x in xs][-1] == 8
+    let n = 3
+    assert xs[-n:] == [2, 3, 4]
+    let s = "Jörg Müß"
+    assert s[0] == "J" and s[1] == "ö" and s[-1] == "ß" and s[-3:] == "Müß" and s[:-4] == "Jörg" and s[:99] == s
+    assert s[:2] == "J" and s[2:] == "örg Müß"
+}
+test "whole division and powers" {
+    let a = 125
+    assert a // 60 == 2 and (a + 5) // (60) == 2 and -7 // 2 == -4 and 7 // -2 == -4 and 7.5 // 2 == 3.0
+    assert -7 % 3 == 2 and 7 % -3 == -2 and -7 % 4 == 1 and -6 % 3 == 0 and -5.5 % 2.0 == 0.5
+    assert 2 ** 10 == 1024 and -2 ** 2 == -4 and 2 ** 3 ** 2 == 512 and 0.5 ** 2 == 0.25 and 2 ** -1 == 0.5
+    let b = a // 3 of these is a comment
+    assert b == 125
+}
+test "strings" {
+    assert ",".join(["a", "b"]) == "a,b" and " a  b ".split() == ["a", "b"]
+    assert "a=b=c".split("=", 1) == ["a", "b=c"] and "a=b=c".rsplit("=", 1) == ["a=b", "c"]
+    assert "banana".count("an") == 2 and "a.b.c".rfind(".") == 3 and "hello big world".title() == "Hello Big World"
+    assert "xxabxx".strip("x") == "ab" and "line\n".rstrip("\n") == "line" and "  a ".lstrip() == "a "
+    assert "42".isdigit() and !"4x".isdigit() and !"".isdigit() and "Ab".isalpha() and "ABC1".isupper() and "ab1".isalnum()
+}

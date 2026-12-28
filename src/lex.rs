@@ -27,7 +27,7 @@ pub struct Token {
 }
 
 const PUNCT: &[&str] = &[
-    "..=", "...", "->", "=>", "==", "!=", "<=", ">=", "+=", "-=", "*=", "/=", "%=", "|=", "&=", "&&", "||", "..", "<<", ">>", "(", ")",
+    "..=", "...", "**", "->", "=>", "==", "!=", "<=", ">=", "+=", "-=", "*=", "/=", "%=", "|=", "&=", "&&", "||", "..", "<<", ">>", "(", ")",
     "[", "]", "{", "}", ",", ":", ";", ".", "+", "-", "*", "/", "%", "<", ">", "=", "!", "?", "|", "&", "^", "~",
 ];
 
@@ -54,6 +54,15 @@ pub fn lex_all(src: &str, base: usize, end: usize, errs: &mut Vec<Diag>) -> Resu
                 i += 1;
             }
             b'/' if b.get(i + 1) == Some(&b'/') => {
+                match floor_div(src, i, end, &out) {
+                    Some(true) => {
+                        out.push(Token { tok: Tok::P("//"), span: Span::new(i, i + 2) });
+                        i += 2;
+                        continue;
+                    }
+                    Some(false) => errs.push(Diag::new("E001", Span::new(i, i + 2), "`//` starts a comment here, and this looks like a division").note(None, "write `floor(a / b)` or put the right side in parentheses, `a // (b)`; for a comment, use `#`")),
+                    None => {}
+                }
                 while i < b.len() && b[i] != b'\n' {
                     i += 1;
                 }
@@ -191,6 +200,44 @@ pub fn lex_all(src: &str, base: usize, end: usize, errs: &mut Vec<Diag>) -> Resu
     out.push(Token { tok: Tok::Newline, span: Span::new(end, end) });
     out.push(Token { tok: Tok::Eof, span: Span::new(end, end) });
     Ok(out)
+}
+
+/// `//` starts a comment, but `a // 60` and `(a - b) // n)` are Python's division. Some(false): can't tell.
+fn floor_div(src: &str, i: usize, end: usize, out: &[Token]) -> Option<bool> {
+    let line = src[i + 2..end].split('\n').next().unwrap_or("");
+    let before = src[..i].rsplit('\n').next().unwrap_or("").trim();
+    if before.is_empty() || !matches!(out.last()?.tok, Tok::Ident(_) | Tok::Int(_) | Tok::Float(_) | Tok::P(")" | "]")) {
+        return None;
+    }
+    let t = line.split('#').next().unwrap_or("").trim();
+    let t = t.strip_prefix('-').unwrap_or(t);
+    let t = t.strip_suffix(" {").unwrap_or(t);
+    // A bracket that closes more than was opened after the `//` belongs to the code.
+    let mut deep = 0;
+    let closes = t.bytes().any(|c| {
+        deep += matches!(c, b'(' | b'[' | b'{') as i32 - matches!(c, b')' | b']' | b'}') as i32;
+        deep < 0
+    });
+    // Words that are names of this program, or numbers, are code; other words are prose.
+    let known = |w: &str| out.windows(2).any(|p| matches!(&p[0].tok, Tok::Ident(k) if matches!(k.as_str(), "let" | "var" | "for" | "flow" | "const")) && matches!(&p[1].tok, Tok::Ident(n) if n == w));
+    let number = t.starts_with(|c: char| c.is_ascii_digit());
+    let code = |w: &str| w.starts_with(|c: char| c.is_ascii_digit()) && w.bytes().all(|c| c.is_ascii_digit() || matches!(c, b'_' | b'.')) || matches!(w, "and" | "or" | "if" | "else") || known(w.split('.').next().unwrap_or(""));
+    if let Some((inner, _)) = t.strip_prefix('(').and_then(|t| t.split_once(')')) {
+        let mut w = inner.split(|c: char| !(c.is_alphanumeric() || c == '_' || c == '.')).filter(|w| !w.is_empty()).peekable();
+        return (w.peek().is_some() && w.all(code)).then_some(true);
+    }
+    let mut words = t.split(|c: char| !(c.is_alphanumeric() || c == '_' || c == '.')).filter(|w| !w.is_empty()).peekable();
+    if words.peek().is_none() || !words.clone().all(code) {
+        // `(a // 60, name(x))` and `(a - b) // n)` with a name from elsewhere.
+        let end = t.find(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '.')).unwrap_or(t.len());
+        let op = t[end..].trim_start();
+        if number && ["==", "!=", "<", ">", "%", "*"].iter().any(|o| op.starts_with(o)) {
+            return Some(true);
+        }
+        return (closes && end > 0 && t[end..].trim_start().starts_with([')', ']', '}', ',', '+', '-', '*', '%', ':'])).then_some(true);
+    }
+    let name = t.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_');
+    (number || name).then_some(number || closes)
 }
 
 fn lex_str(src: &str, start: usize, end: usize) -> Result<(Vec<StrPart>, usize), Diag> {

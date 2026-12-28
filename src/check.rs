@@ -117,6 +117,16 @@ pub fn closest<'b>(name: &str, options: impl Iterator<Item = &'b str>) -> Option
     options.map(|o| (dist(name, o), o)).filter(|(d, o)| *d <= 1 + o.len().min(name.len()) / 4).min_by_key(|(d, _)| *d).map(|(_, o)| o.to_string())
 }
 
+fn block(s: Vec<HS>, e: HExpr) -> HExpr {
+    if s.is_empty() {
+        return e;
+    }
+    let (ty, span) = (e.ty, e.span);
+    HExpr { k: HK::Block(s, Box::new(e)), ty, span }
+}
+fn from_the_end(e: &Expr) -> bool {
+    matches!(&e.k, ExprKind::Neg(_)) || matches!(e.k, ExprKind::Int(n) if n < 0)
+}
 fn is_place(e: &Expr) -> bool {
     match &e.k {
         ExprKind::Name(_) => true,
@@ -138,6 +148,9 @@ fn same_expr(a: &Expr, b: &Expr) -> bool {
 fn same_method(n: &str, args: usize) -> Option<&'static str> {
     Some(match (n, args) {
         ("strip", 0) => "trim",
+        ("split", 0) => "words",
+        ("trim_start", _) => "lstrip",
+        ("trim_end", _) => "rstrip",
         ("startswith" | "startsWith", 1) => "starts_with",
         ("endswith" | "endsWith", 1) => "ends_with",
         ("to_lower" | "toLowerCase" | "to_lowercase", 0) => "lower",
@@ -468,6 +481,38 @@ impl<'a> Checker<'a> {
         self.vars.push(Var { name: "(temporary)".into(), ty, mutable: true, span, depth: self.flows.len() });
         self.vars.len() as VarId - 1
     }
+    /// An expression that will be written twice: kept in a variable unless that changes nothing.
+    fn twice(&mut self, h: HExpr, s: &mut Vec<HS>) -> HExpr {
+        fn plain(h: &HExpr) -> bool {
+            match &h.k {
+                HK::Var(_) | HK::Int(_) | HK::Float(_) => true,
+                HK::Field(a, _) => plain(a),
+                HK::Index(a, b) => plain(a) && plain(b),
+                _ => false,
+            }
+        }
+        if plain(&h) {
+            return h;
+        }
+        let (ty, span) = (h.ty, h.span);
+        let t = self.temp(ty, span);
+        s.push(HS { k: SK::Let(t, h), span });
+        HExpr { k: HK::Var(t), ty, span }
+    }
+    /// The place `-e` of `h`, from the end: what `h[-1]` and `h[:-1]` mean by it.
+    fn from_end(&mut self, h: &HExpr, e: &Expr) -> R<Option<HExpr>> {
+        let n = match &e.k {
+            ExprKind::Int(n) if *n < 0 => HExpr { k: HK::Int(n.wrapping_neg()), ty: INT, span: e.span },
+            ExprKind::Neg(x) => self.index(x, INT)?,
+            _ => return Ok(None),
+        };
+        let mk = |k| HExpr { k, ty: INT, span: e.span };
+        if h.ty == STR {
+            return Ok(Some(mk(HK::B(Bi::StrEnd, vec![h.clone(), n]))));
+        }
+        let len = mk(HK::B(Bi::Len, vec![h.clone()]));
+        Ok(Some(mk(HK::Bin(BinOp::Sub, Box::new(len), Box::new(n)))))
+    }
     fn lookup(&self, n: &str) -> Option<VarId> {
         self.scopes.iter().rev().find_map(|s| s.iter().rev().find(|(m, _)| m == n).map(|(_, v)| *v))
     }
@@ -663,6 +708,10 @@ impl<'a> Checker<'a> {
                 let mut p = self.place(a)?;
                 match self.types.get(p.ty) {
                     T::Array(t) => {
+                        if from_the_end(i) {
+                            let o = self.text(a.span);
+                            return Err(Diag::new("E026", i.span, "a place that changes can't be counted from the end").fix("write it out", i.span, format!("{}.len() {}", o, self.text(i.span))));
+                        }
                         p.proj.push(Proj::Index(self.index(i, INT)?));
                         p.ty = t;
                     }
@@ -1691,20 +1740,19 @@ impl<'a> Checker<'a> {
                 let h = self.expr(a, None)?;
                 match self.types.get(h.ty) {
                     T::Array(t) => {
-                        if let ExprKind::Int(n) = i.k {
-                            if n < 0 {
-                                let o = self.text(a.span);
-                                return Err(Diag::new("E022", i.span, "an index can't be negative").fix("count from the end", i.span, format!("{}.len() - {}", o, -n)));
-                            }
-                        }
-                        let i = self.index(i, INT)?;
-                        mk(HK::Index(Box::new(h), Box::new(i)), t)
+                        let mut s = vec![];
+                        let h = if from_the_end(i) { self.twice(h, &mut s) } else { h };
+                        let i = match self.from_end(&h, i)? { Some(i) => i, None => self.index(i, INT)? };
+                        Ok(block(s, HExpr { k: HK::Index(Box::new(h), Box::new(i)), ty: t, span: sp }))
                     }
                     T::Map(k, v) => {
                         let i = self.index(i, k)?;
                         mk(HK::MapGet(Box::new(h), Box::new(i)), v)
                     }
-                    T::Str => Err(Diag::new("E022", sp, "a string can't be indexed: `s[i..j]` cuts a piece and `s.byte(i)` gives one byte as an int")),
+                    T::Str => {
+                        let i = self.index(i, INT)?;
+                        mk(HK::B(Bi::StrChar, vec![h, i]), STR)
+                    }
                     T::Err => Err(Diag::new("", sp, "")),
                     _ => Err(Diag::new("E022", sp, format!("{} can't be indexed", self.types.name(h.ty)))),
                 }
@@ -1718,19 +1766,21 @@ impl<'a> Checker<'a> {
                 if !matches!(self.types.get(h.ty), T::Array(_) | T::Str) {
                     return Err(Diag::new("E022", sp, format!("{} can't be sliced", self.types.name(h.ty))));
                 }
-                for (x, open) in [(lo, hi.is_none()), (hi, lo.is_none())] {
-                    if let Some(ExprKind::Int(n)) = x.as_ref().map(|x| &x.k) {
-                        if *n < 0 {
-                            let (o, x) = (self.text(a.span).to_string(), x.as_ref().unwrap());
-                            let d = Diag::new("E022", x.span, "a slice can't count from the end with a negative number");
-                            return Err(if open && x.span.lo < sp.hi && lo.is_some() && hi.is_none() { d.fix("take the last ones", sp, format!("{}.last({})", o, -n)) } else { d.fix("count from the end", x.span, format!("{}.len() - {}", o, -n)) });
-                        }
-                    }
-                }
-                let lo = match lo { Some(x) => Some(Box::new(self.index(x, INT)?)), None => None };
-                let hi = match hi { Some(x) => Some(Box::new(self.index(x, INT)?)), None => None };
+                let mut s = vec![];
+                let h = if [lo, hi].into_iter().flatten().any(|x| from_the_end(x)) { self.twice(h, &mut s) } else { h };
+                let mut end = |x: &Option<Box<Expr>>| -> R<Option<Box<HExpr>>> {
+                    let Some(x) = x else { return Ok(None) };
+                    let v = match self.from_end(&h, x)? {
+                        // Fewer elements than that: from the first one.
+                        Some(v) if h.ty != STR => HExpr { k: HK::B(Bi::Max, vec![v, HExpr { k: HK::Int(0), ty: INT, span: sp }]), ty: INT, span: sp },
+                        Some(v) => v,
+                        None => self.index(x, INT)?,
+                    };
+                    Ok(Some(Box::new(v)))
+                };
+                let (lo, hi) = (end(lo)?, end(hi)?);
                 let t = h.ty;
-                mk(HK::Slice(Box::new(h), lo, hi), t)
+                Ok(block(s, HExpr { k: HK::Slice(Box::new(h), lo, hi), ty: t, span: sp }))
             }
             ExprKind::Struct(n, fs) => {
                 let Some(&s) = self.struct_ids.get(&n.s) else {
@@ -2210,6 +2260,47 @@ impl<'a> Checker<'a> {
                 }
                 Ok(acc)
             }
+            "floor_div" => {
+                let (mut x, mut y) = (self.expr(&a[0].e, None)?, self.expr(&a[1].e, None)?);
+                if !matches!((x.ty, y.ty), (INT | FLOAT, INT | FLOAT)) {
+                    return Err(self.op_err(sp, "//", if matches!(x.ty, INT | FLOAT) { y.ty } else { x.ty }));
+                }
+                let bin = |op, a, b, ty| HExpr { k: HK::Bin(op, Box::new(a), Box::new(b)), ty, span: sp };
+                if (x.ty, y.ty) != (INT, INT) {
+                    (x, y) = (to_float(x), to_float(y));
+                    return mk(Bi::Floor, vec![bin(BinOp::Div, x, y, FLOAT)], FLOAT);
+                }
+                if let HK::Int(0) = y.k {
+                    return Err(Diag::new("E022", sp, "this always divides by zero"));
+                }
+                // The machine's division cuts toward zero: one less when there is a rest and the signs differ.
+                let mut s = vec![];
+                let (x, y) = (self.twice(x, &mut s), self.twice(y, &mut s));
+                let n = |i| HExpr { k: HK::Int(i), ty: INT, span: sp };
+                let rest = bin(BinOp::Ne, bin(BinOp::Rem, x.clone(), y.clone(), INT), n(0), BOOL);
+                let signs = bin(BinOp::Lt, bin(BinOp::BitXor, x.clone(), y.clone(), INT), n(0), BOOL);
+                let q = bin(BinOp::Div, x, y, INT);
+                let less = bin(BinOp::Sub, q.clone(), n(1), INT);
+                let e = HK::If(Box::new(bin(BinOp::And, signs, rest, BOOL)), Box::new(less), Box::new(q));
+                Ok(block(s, HExpr { k: e, ty: INT, span: sp }))
+            }
+            "pow" if a.len() == 2 => {
+                let (x, y) = (self.expr(&a[0].e, None)?, self.expr(&a[1].e, None)?);
+                if !matches!((x.ty, y.ty), (INT | FLOAT, INT | FLOAT)) {
+                    return Err(self.op_err(sp, "**", if matches!(x.ty, INT | FLOAT) { y.ty } else { x.ty }));
+                }
+                let t = x.ty;
+                if let HK::Int(2) = y.k {
+                    let mut s = vec![];
+                    let x = self.twice(x, &mut s);
+                    return Ok(block(s, HExpr { k: HK::Bin(BinOp::Mul, Box::new(x.clone()), Box::new(x)), ty: t, span: sp }));
+                }
+                let below = matches!(y.k, HK::Int(n) if n < 0) || matches!(&y.k, HK::Neg(_));
+                if (t, y.ty) == (INT, INT) && !below {
+                    return mk(Bi::IntPow, vec![x, y], INT);
+                }
+                mk(Bi::Pow, vec![to_float(x), to_float(y)], FLOAT)
+            }
             "pow" | "atan2" => {
                 let v = self.args(n, a, &[FLOAT, FLOAT], sp)?;
                 mk(if n == "pow" { Bi::Pow } else { Bi::Atan2 }, v, FLOAT)
@@ -2377,7 +2468,34 @@ impl<'a> Checker<'a> {
                     "starts_with" => with(self, Bi::StrStarts, &[STR], BOOL),
                     "ends_with" => with(self, Bi::StrEnds, &[STR], BOOL),
                     "find" => with(self, Bi::StrFind, &[STR], INT),
-                    "split" => with(self, Bi::StrSplit, &[STR], strs),
+                    "split" | "rsplit" if a.len() == 2 => {
+                        let x = self.expr_as(&a[0].e, STR)?;
+                        let ExprKind::Int(n @ 1..) = a[1].e.k else { return Err(Diag::new("E023", a[1].e.span, "write the number of cuts out, as in `s.split(\" \", 1)`")) };
+                        let n = HExpr { k: HK::Int(if m == "split" { n } else { -n }), ty: INT, span: sp };
+                        mk(Bi::StrSplitN, vec![h, x, n], strs)
+                    }
+                    "split" | "rsplit" => with(self, Bi::StrSplit, &[STR], strs),
+                    "count" => with(self, Bi::StrCount, &[STR], INT),
+                    "rfind" => with(self, Bi::StrRFind, &[STR], INT),
+                    "title" => with(self, Bi::StrTitle, &[], STR),
+                    "strip" | "lstrip" | "rstrip" => {
+                        let set = if a.is_empty() { HExpr { k: HK::Str(String::new()), ty: STR, span: sp } } else { self.args(m, a, &[STR], sp)?.remove(0) };
+                        let ends = HExpr { k: HK::Int(match m { "strip" => 3, "lstrip" => 1, _ => 2 }), ty: INT, span: sp };
+                        mk(Bi::StrStrip, vec![h, set, ends], STR)
+                    }
+                    "isdigit" | "isnumeric" | "isdecimal" | "isalpha" | "isalnum" | "isupper" | "islower" | "isspace" => {
+                        self.args(m, a, &[], sp)?;
+                        let k = match m { "isalpha" => 1, "isalnum" => 2, "isupper" => 3, "islower" => 4, "isspace" => 5, _ => 0 };
+                        mk(Bi::StrIs, vec![h, HExpr { k: HK::Int(k), ty: INT, span: sp }], BOOL)
+                    }
+                    // `", ".join(xs)`
+                    "join" if a.len() == 1 => {
+                        let xs = self.expr(&a[0].e, None)?;
+                        if xs.ty == strs {
+                            return mk(Bi::ArrJoin, vec![xs, h], STR);
+                        }
+                        Err(Diag::new("E024", n.span, format!("`join` needs an array of str, not {}", self.types.name(xs.ty))).note(None, "`\", \".join([str(x) for x in xs])`"))
+                    }
                     "lines" => with(self, Bi::StrLines, &[], strs),
                     "words" => with(self, Bi::StrWords, &[], strs),
                     "trim" => with(self, Bi::StrTrim, &[], STR),

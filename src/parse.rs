@@ -606,6 +606,7 @@ impl<'a> Parser<'a> {
                 "*" => (Mul, 9),
                 "/" => (Div, 9),
                 "%" => (Rem, 9),
+                "//" => (Div, 9),
                 _ => return None,
             },
             Tok::Ident(i) => match i.as_str() {
@@ -637,9 +638,15 @@ impl<'a> Parser<'a> {
                 break;
             }
             // `best max= x` and `x += 1` are statements, not operators.
+            let floor = self.at("//");
             self.bump();
             self.nl_in_expr();
             let b = self.bin(pr)?;
+            if floor {
+                let sp = a.span.to(b.span);
+                a = builtin("floor_div", a, b, sp);
+                continue;
+            }
             if pr == 3 {
                 if let ExprKind::Bin(o2, ..) = &a.k {
                     if matches!(o2, BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge) && self.src.as_bytes()[a.span.hi as usize - 1] != b')' {
@@ -678,7 +685,14 @@ impl<'a> Parser<'a> {
             let sp = s.to(e.span);
             return Ok(Expr { k: ExprKind::Not(Box::new(e)), span: sp });
         }
-        self.postfix()
+        let a = self.postfix()?;
+        if self.eat("**") {
+            // Binds tighter than a minus on its left, and to the right first.
+            let b = self.unary()?;
+            let sp = s.to(b.span);
+            return Ok(builtin("pow", a, b, sp));
+        }
+        Ok(a)
     }
     /// Is there a comma between the parentheses that start here?
     fn tuple_ahead(&self) -> bool {
@@ -1085,4 +1099,10 @@ fn format_spec(t: &str) -> Option<(usize, Fmt)> {
         f.dec = Some(d.trim_end_matches('f').parse().ok().filter(|d| *d <= 100)?);
     }
     Some((c, f))
+}
+
+/// A call that an operator stands for.
+fn builtin(f: &str, a: Expr, b: Expr, span: Span) -> Expr {
+    let arg = |e| Arg { name: None, mutable: None, e };
+    Expr { k: ExprKind::Call(Box::new(Expr { k: ExprKind::Name(f.into()), span }), vec![arg(a), arg(b)]), span }
 }
