@@ -1,0 +1,903 @@
+{
+ "when": "2026-12-28T12:38:14Z",
+ "compiler": "a8ad1bb",
+ "cores": 4,
+ "rows": [
+  {
+   "job": "table",
+   "n": 1,
+   "cores": 0.0,
+   "tool": "DuckDB, loaded first",
+   "samples": [
+    {
+     "total": 0.0641,
+     "median": 0.0638,
+     "cpu": 0.072,
+     "mb": 43,
+     "read_mb": 3,
+     "agrees": 1
+    },
+    {
+     "total": 0.0631,
+     "median": 0.0629,
+     "cpu": 0.07,
+     "mb": 44,
+     "read_mb": 3,
+     "agrees": 1
+    },
+    {
+     "total": 0.0639,
+     "median": 0.0636,
+     "cpu": 0.07,
+     "mb": 43,
+     "read_mb": 3,
+     "agrees": 1
+    }
+   ]
+  },
+  {
+   "job": "table",
+   "n": 1,
+   "cores": 0.0,
+   "tool": "Sangam",
+   "samples": [
+    {
+     "total": 0.0721,
+     "median": 0.0717,
+     "cpu": 0.256,
+     "mb": 97,
+     "read_mb": 0,
+     "agrees": 1
+    },
+    {
+     "total": 0.0669,
+     "median": 0.0665,
+     "cpu": 0.245,
+     "mb": 97,
+     "read_mb": 0,
+     "agrees": 1
+    },
+    {
+     "total": 0.0726,
+     "median": 0.0723,
+     "cpu": 0.258,
+     "mb": 97,
+     "read_mb": 0,
+     "agrees": 1
+    }
+   ]
+  },
+  {
+   "job": "table",
+   "n": 1,
+   "cores": 0.0,
+   "tool": "Polars",
+   "samples": [
+    {
+     "total": 0.2254,
+     "median": 0.225,
+     "cpu": 0.32,
+     "mb": 164,
+     "read_mb": 108,
+     "agrees": 1
+    },
+    {
+     "total": 0.2132,
+     "median": 0.2129,
+     "cpu": 0.333,
+     "mb": 165,
+     "read_mb": 108,
+     "agrees": 1
+    },
+    {
+     "total": 0.2257,
+     "median": 0.2254,
+     "cpu": 0.346,
+     "mb": 165,
+     "read_mb": 108,
+     "agrees": 1
+    }
+   ]
+  },
+  {
+   "job": "table",
+   "n": 1,
+   "cores": 0.0,
+   "tool": "DuckDB",
+   "samples": [
+    {
+     "total": 0.2851,
+     "median": 0.2844,
+     "cpu": 0.551,
+     "mb": 142,
+     "read_mb": 100,
+     "agrees": 1
+    },
+    {
+     "total": 0.2817,
+     "median": 0.2813,
+     "cpu": 0.488,
+     "mb": 140,
+     "read_mb": 102,
+     "agrees": 1
+    },
+    {
+     "total": 0.2773,
+     "median": 0.2774,
+     "cpu": 0.478,
+     "mb": 142,
+     "read_mb": 102,
+     "agrees": 1
+    }
+   ]
+  },
+  {
+   "job": "table",
+   "n": 1,
+   "cores": 0.0,
+   "tool": "mawk",
+   "samples": [
+    {
+     "total": 0.3236,
+     "median": 0.3233,
+     "cpu": 0.326,
+     "mb": 15,
+     "read_mb": 98,
+     "agrees": 1
+    },
+    {
+     "total": 0.324,
+     "median": 0.3237,
+     "cpu": 0.326,
+     "mb": 15,
+     "read_mb": 98,
+     "agrees": 1
+    },
+    {
+     "total": 0.3218,
+     "median": 0.3215,
+     "cpu": 0.324,
+     "mb": 15,
+     "read_mb": 98,
+     "agrees": 1
+    }
+   ]
+  },
+  {
+   "job": "table",
+   "n": 1,
+   "cores": 0.0,
+   "tool": "Blood, dev build",
+   "samples": [
+    {
+     "total": 1.3283,
+     "median": 1.3279,
+     "cpu": 1.841,
+     "mb": 274,
+     "read_mb": 211,
+     "agrees": 1
+    },
+    {
+     "total": 1.0365,
+     "median": 1.036,
+     "cpu": 1.741,
+     "mb": 273,
+     "read_mb": 211,
+     "agrees": 1
+    },
+    {
+     "total": 1.024,
+     "median": 1.0239,
+     "cpu": 1.724,
+     "mb": 272,
+     "read_mb": 211,
+     "agrees": 1
+    }
+   ]
+  },
+  {
+   "job": "table",
+   "n": 1,
+   "cores": 0.0,
+   "tool": "Blood",
+   "samples": [
+    {
+     "total": 1.8461,
+     "median": 1.8457,
+     "cpu": 2.993,
+     "mb": 274,
+     "read_mb": 195,
+     "agrees": 1
+    },
+    {
+     "total": 1.7406,
+     "median": 1.7402,
+     "cpu": 2.708,
+     "mb": 272,
+     "read_mb": 195,
+     "agrees": 1
+    },
+    {
+     "total": 1.7806,
+     "median": 1.7802,
+     "cpu": 2.78,
+     "mb": 271,
+     "read_mb": 195,
+     "agrees": 1
+    }
+   ]
+  },
+  {
+   "job": "table",
+   "n": 1,
+   "cores": 0.0,
+   "tool": "Python",
+   "samples": [
+    {
+     "total": 2.1709,
+     "median": 2.1705,
+     "cpu": 2.168,
+     "mb": 15,
+     "read_mb": 99,
+     "agrees": 1
+    },
+    {
+     "total": 2.1337,
+     "median": 2.1333,
+     "cpu": 2.133,
+     "mb": 15,
+     "read_mb": 99,
+     "agrees": 1
+    },
+    {
+     "total": 2.3577,
+     "median": 2.3572,
+     "cpu": 2.342,
+     "mb": 15,
+     "read_mb": 99,
+     "agrees": 1
+    }
+   ]
+  },
+  {
+   "job": "table",
+   "n": 4,
+   "cores": 0.0,
+   "tool": "DuckDB, loaded first",
+   "samples": [
+    {
+     "total": 0.0871,
+     "median": 0.0667,
+     "cpu": 0.261,
+     "mb": 44,
+     "read_mb": 12,
+     "agrees": 4
+    },
+    {
+     "total": 0.0931,
+     "median": 0.0801,
+     "cpu": 0.294,
+     "mb": 44,
+     "read_mb": 12,
+     "agrees": 4
+    },
+    {
+     "total": 0.0957,
+     "median": 0.0865,
+     "cpu": 0.3,
+     "mb": 44,
+     "read_mb": 12,
+     "agrees": 4
+    }
+   ]
+  },
+  {
+   "job": "table",
+   "n": 4,
+   "cores": 0.0,
+   "tool": "Sangam",
+   "samples": [
+    {
+     "total": 0.2617,
+     "median": 0.2352,
+     "cpu": 0.966,
+     "mb": 97,
+     "read_mb": 0,
+     "agrees": 4
+    },
+    {
+     "total": 0.2589,
+     "median": 0.2503,
+     "cpu": 1.004,
+     "mb": 97,
+     "read_mb": 0,
+     "agrees": 4
+    },
+    {
+     "total": 0.2564,
+     "median": 0.243,
+     "cpu": 0.996,
+     "mb": 97,
+     "read_mb": 0,
+     "agrees": 4
+    }
+   ]
+  },
+  {
+   "job": "table",
+   "n": 4,
+   "cores": 0.0,
+   "tool": "Polars",
+   "samples": [
+    {
+     "total": 0.4218,
+     "median": 0.3997,
+     "cpu": 1.493,
+     "mb": 166,
+     "read_mb": 430,
+     "agrees": 4
+    },
+    {
+     "total": 0.4146,
+     "median": 0.4029,
+     "cpu": 1.528,
+     "mb": 166,
+     "read_mb": 430,
+     "agrees": 4
+    },
+    {
+     "total": 0.4173,
+     "median": 0.3957,
+     "cpu": 1.498,
+     "mb": 165,
+     "read_mb": 430,
+     "agrees": 4
+    }
+   ]
+  },
+  {
+   "job": "table",
+   "n": 4,
+   "cores": 0.0,
+   "tool": "DuckDB",
+   "samples": [
+    {
+     "total": 0.5262,
+     "median": 0.5153,
+     "cpu": 2.029,
+     "mb": 144,
+     "read_mb": 409,
+     "agrees": 4
+    },
+    {
+     "total": 0.7201,
+     "median": 0.6742,
+     "cpu": 2.746,
+     "mb": 142,
+     "read_mb": 406,
+     "agrees": 4
+    },
+    {
+     "total": 0.5038,
+     "median": 0.4835,
+     "cpu": 1.906,
+     "mb": 145,
+     "read_mb": 404,
+     "agrees": 4
+    }
+   ]
+  },
+  {
+   "job": "table",
+   "n": 4,
+   "cores": 0.0,
+   "tool": "mawk",
+   "samples": [
+    {
+     "total": 0.5537,
+     "median": 0.5466,
+     "cpu": 2.152,
+     "mb": 15,
+     "read_mb": 394,
+     "agrees": 4
+    },
+    {
+     "total": 0.34,
+     "median": 0.3265,
+     "cpu": 1.304,
+     "mb": 15,
+     "read_mb": 394,
+     "agrees": 4
+    },
+    {
+     "total": 0.5622,
+     "median": 0.5555,
+     "cpu": 2.205,
+     "mb": 15,
+     "read_mb": 394,
+     "agrees": 4
+    }
+   ]
+  },
+  {
+   "job": "table",
+   "n": 4,
+   "cores": 0.0,
+   "tool": "Blood, dev build",
+   "samples": [
+    {
+     "total": 1.6798,
+     "median": 1.6319,
+     "cpu": 6.414,
+     "mb": 275,
+     "read_mb": 815,
+     "agrees": 4
+    },
+    {
+     "total": 1.9216,
+     "median": 1.8712,
+     "cpu": 7.297,
+     "mb": 280,
+     "read_mb": 846,
+     "agrees": 4
+    },
+    {
+     "total": 1.7841,
+     "median": 1.7593,
+     "cpu": 6.877,
+     "mb": 277,
+     "read_mb": 845,
+     "agrees": 4
+    }
+   ]
+  },
+  {
+   "job": "table",
+   "n": 4,
+   "cores": 0.0,
+   "tool": "Blood",
+   "samples": [
+    {
+     "total": 3.3225,
+     "median": 3.0006,
+     "cpu": 12.273,
+     "mb": 277,
+     "read_mb": 782,
+     "agrees": 4
+    },
+    {
+     "total": 3.1413,
+     "median": 3.0613,
+     "cpu": 12.028,
+     "mb": 277,
+     "read_mb": 782,
+     "agrees": 4
+    },
+    {
+     "total": 2.924,
+     "median": 2.7724,
+     "cpu": 11.076,
+     "mb": 277,
+     "read_mb": 773,
+     "agrees": 4
+    }
+   ]
+  },
+  {
+   "job": "table",
+   "n": 4,
+   "cores": 0.0,
+   "tool": "Python",
+   "samples": [
+    {
+     "total": 3.4614,
+     "median": 3.4352,
+     "cpu": 13.69,
+     "mb": 15,
+     "read_mb": 397,
+     "agrees": 4
+    },
+    {
+     "total": 3.5107,
+     "median": 3.4252,
+     "cpu": 13.685,
+     "mb": 15,
+     "read_mb": 397,
+     "agrees": 4
+    },
+    {
+     "total": 3.4094,
+     "median": 3.0628,
+     "cpu": 12.084,
+     "mb": 15,
+     "read_mb": 397,
+     "agrees": 4
+    }
+   ]
+  },
+  {
+   "job": "table",
+   "n": 16,
+   "cores": 0.0,
+   "tool": "DuckDB, loaded first",
+   "samples": [
+    {
+     "total": 0.3494,
+     "median": 0.3144,
+     "cpu": 1.374,
+     "mb": 44,
+     "read_mb": 47,
+     "agrees": 16
+    },
+    {
+     "total": 0.3942,
+     "median": 0.3591,
+     "cpu": 1.524,
+     "mb": 44,
+     "read_mb": 47,
+     "agrees": 16
+    },
+    {
+     "total": 0.365,
+     "median": 0.3028,
+     "cpu": 1.383,
+     "mb": 44,
+     "read_mb": 47,
+     "agrees": 16
+    }
+   ]
+  },
+  {
+   "job": "table",
+   "n": 16,
+   "cores": 0.0,
+   "tool": "Sangam",
+   "samples": [
+    {
+     "total": 0.9464,
+     "median": 0.9191,
+     "cpu": 3.721,
+     "mb": 97,
+     "read_mb": 0,
+     "agrees": 16
+    },
+    {
+     "total": 0.9063,
+     "median": 0.911,
+     "cpu": 3.669,
+     "mb": 97,
+     "read_mb": 0,
+     "agrees": 16
+    },
+    {
+     "total": 0.9835,
+     "median": 0.9643,
+     "cpu": 3.882,
+     "mb": 98,
+     "read_mb": 0,
+     "agrees": 16
+    }
+   ]
+  },
+  {
+   "job": "table",
+   "n": 16,
+   "cores": 0.0,
+   "tool": "mawk",
+   "samples": [
+    {
+     "total": 2.0721,
+     "median": 1.9578,
+     "cpu": 8.182,
+     "mb": 17,
+     "read_mb": 1575,
+     "agrees": 16
+    },
+    {
+     "total": 1.327,
+     "median": 1.2891,
+     "cpu": 5.241,
+     "mb": 18,
+     "read_mb": 1575,
+     "agrees": 16
+    },
+    {
+     "total": 1.5375,
+     "median": 1.5047,
+     "cpu": 6.096,
+     "mb": 18,
+     "read_mb": 1575,
+     "agrees": 16
+    }
+   ]
+  },
+  {
+   "job": "table",
+   "n": 16,
+   "cores": 0.0,
+   "tool": "Polars",
+   "samples": [
+    {
+     "total": 1.5094,
+     "median": 1.4249,
+     "cpu": 6.078,
+     "mb": 167,
+     "read_mb": 1721,
+     "agrees": 16
+    },
+    {
+     "total": 1.5499,
+     "median": 1.4492,
+     "cpu": 6.157,
+     "mb": 166,
+     "read_mb": 1721,
+     "agrees": 16
+    },
+    {
+     "total": 1.8697,
+     "median": 1.8266,
+     "cpu": 7.364,
+     "mb": 166,
+     "read_mb": 1721,
+     "agrees": 16
+    }
+   ]
+  },
+  {
+   "job": "table",
+   "n": 16,
+   "cores": 0.0,
+   "tool": "DuckDB",
+   "samples": [
+    {
+     "total": 2.53,
+     "median": 2.4021,
+     "cpu": 10.022,
+     "mb": 142,
+     "read_mb": 1625,
+     "agrees": 16
+    },
+    {
+     "total": 2.4829,
+     "median": 2.3757,
+     "cpu": 9.826,
+     "mb": 142,
+     "read_mb": 1623,
+     "agrees": 16
+    },
+    {
+     "total": 2.8901,
+     "median": 2.7992,
+     "cpu": 11.448,
+     "mb": 142,
+     "read_mb": 1633,
+     "agrees": 16
+    }
+   ]
+  },
+  {
+   "job": "table",
+   "n": 16,
+   "cores": 0.0,
+   "tool": "Blood, dev build",
+   "samples": [
+    {
+     "total": 9.2856,
+     "median": 9.2085,
+     "cpu": 36.548,
+     "mb": 282,
+     "read_mb": 3488,
+     "agrees": 16
+    },
+    {
+     "total": 7.1158,
+     "median": 6.8386,
+     "cpu": 28.209,
+     "mb": 279,
+     "read_mb": 3371,
+     "agrees": 16
+    },
+    {
+     "total": 7.0695,
+     "median": 6.779,
+     "cpu": 28.076,
+     "mb": 281,
+     "read_mb": 3267,
+     "agrees": 16
+    }
+   ]
+  },
+  {
+   "job": "table",
+   "n": 16,
+   "cores": 0.0,
+   "tool": "Python",
+   "samples": [
+    {
+     "total": 10.727,
+     "median": 10.2291,
+     "cpu": 42.604,
+     "mb": 18,
+     "read_mb": 1587,
+     "agrees": 16
+    }
+   ]
+  },
+  {
+   "job": "table",
+   "n": 16,
+   "cores": 0.0,
+   "tool": "Blood",
+   "samples": [
+    {
+     "total": 16.0494,
+     "median": 15.8466,
+     "cpu": 63.684,
+     "mb": 279,
+     "read_mb": 2993,
+     "agrees": 16
+    }
+   ]
+  },
+  {
+   "job": "table",
+   "n": 64,
+   "cores": 0.0,
+   "tool": "DuckDB, loaded first",
+   "samples": [
+    {
+     "total": 1.6455,
+     "median": 1.4638,
+     "cpu": 6.595,
+     "mb": 44,
+     "read_mb": 192,
+     "agrees": 64
+    },
+    {
+     "total": 1.541,
+     "median": 1.4085,
+     "cpu": 6.503,
+     "mb": 44,
+     "read_mb": 192,
+     "agrees": 64
+    },
+    {
+     "total": 1.4019,
+     "median": 1.2667,
+     "cpu": 5.66,
+     "mb": 44,
+     "read_mb": 192,
+     "agrees": 64
+    }
+   ]
+  },
+  {
+   "job": "table",
+   "n": 64,
+   "cores": 0.0,
+   "tool": "Sangam",
+   "samples": [
+    {
+     "total": 3.7204,
+     "median": 3.6916,
+     "cpu": 14.832,
+     "mb": 98,
+     "read_mb": 1,
+     "agrees": 64
+    },
+    {
+     "total": 3.9531,
+     "median": 3.8804,
+     "cpu": 15.69,
+     "mb": 98,
+     "read_mb": 1,
+     "agrees": 64
+    },
+    {
+     "total": 3.9482,
+     "median": 4.0651,
+     "cpu": 16.552,
+     "mb": 98,
+     "read_mb": 1,
+     "agrees": 64
+    }
+   ]
+  },
+  {
+   "job": "table",
+   "n": 64,
+   "cores": 0.0,
+   "tool": "Polars",
+   "samples": [
+    {
+     "total": 6.6569,
+     "median": 6.3463,
+     "cpu": 26.459,
+     "mb": 166,
+     "read_mb": 6884,
+     "agrees": 64
+    },
+    {
+     "total": 7.0285,
+     "median": 6.656,
+     "cpu": 28.138,
+     "mb": 166,
+     "read_mb": 6884,
+     "agrees": 64
+    },
+    {
+     "total": 8.0488,
+     "median": 7.8988,
+     "cpu": 32.486,
+     "mb": 163,
+     "read_mb": 6884,
+     "agrees": 64
+    }
+   ]
+  },
+  {
+   "job": "table",
+   "n": 64,
+   "cores": 0.0,
+   "tool": "mawk",
+   "samples": [
+    {
+     "total": 6.2311,
+     "median": 5.7224,
+     "cpu": 25.133,
+     "mb": 23,
+     "read_mb": 6299,
+     "agrees": 64
+    },
+    {
+     "total": 8.1766,
+     "median": 7.6946,
+     "cpu": 32.216,
+     "mb": 24,
+     "read_mb": 6299,
+     "agrees": 64
+    },
+    {
+     "total": 8.9621,
+     "median": 8.6242,
+     "cpu": 35.851,
+     "mb": 24,
+     "read_mb": 6299,
+     "agrees": 64
+    }
+   ]
+  },
+  {
+   "job": "table",
+   "n": 64,
+   "cores": 0.0,
+   "tool": "DuckDB",
+   "samples": [
+    {
+     "total": 10.5214,
+     "median": 10.0768,
+     "cpu": 41.94,
+     "mb": 142,
+     "read_mb": 6531,
+     "agrees": 64
+    }
+   ]
+  },
+  {
+   "job": "table",
+   "n": 64,
+   "cores": 0.0,
+   "tool": "Python",
+   "samples": [
+    {
+     "total": 45.1312,
+     "median": 43.7923,
+     "cpu": 179.457,
+     "mb": 23,
+     "read_mb": 6348,
+     "agrees": 64
+    }
+   ]
+  }
+ ]
+}
