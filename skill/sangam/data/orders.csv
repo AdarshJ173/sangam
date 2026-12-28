@@ -1,0 +1,31 @@
+order id,customer,region,qty,price
+1000,Ann,south,3,6.21
+1001,"Lee, Kim",south,4,17.85
+1002,Ann,north,2,39.75
+1003,Ann,north,5,36.48
+1004,"Lee, Kim",north,5,33.58
+1005,Bo,south,2,23.30
+1006,Ann,north,1,32.58
+1007,"Lee, Kim",north,5,30.73
+1008,Ann,south,2,33.57
+1009,Ann,north,3,10.87
+1010,"Lee, Kim",north,5,15.06
+1011,"Lee, Kim",south,2,5.25
+1012,"Lee, Kim",south,4,27.51
+1013,"Lee, Kim",south,5,7.84
+1014,Ann,north,4,31.73
+1015,"Lee, Kim",north,2,9.38
+1016,Bo,north,5,5.28
+1017,"Lee, Kim",south,1,35.68
+1018,Ann,north,2,13.25
+1019,Ann,south,5,4.03
+1020,Ann,south,3,25.66
+1021,"Lee, Kim",north,3,19.74
+1022,"Lee, Kim",south,5,37.84
+1023,"Lee, Kim",south,5,36.03
+1024,Ann,south,2,18.42
+1025,Bo,south,3,5.68
+1026,Ann,south,1,10.87
+1027,Bo,north,2,37.76
+1028,"Lee, Kim",south,2,12.36
+1029,Ann,south,2,30.63
