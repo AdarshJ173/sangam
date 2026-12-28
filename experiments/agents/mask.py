@@ -12,7 +12,7 @@ CREDIT = re.compile(r"(\"credits\":\s*)\[.*?\](?=\s*[,}])", re.S)
 # What is left: `Name <name at host>`, two names before one address, and addresses hidden in other ways.
 HID = r"[\w-]+(?:\.[\w-]+){2,}|[\w.+\- ]+ (?:at|\(\)) [\w.\-! ]+|[\w.+-]+ [\w-]+ com|at [\w.-]+|\(address hidden\)|\[address\](?:, \[address\])*"
 LOOSE = re.compile(r"((?:^|[|\"])[ \t]*(?:" + WHO + r":[ \t]+)?)([^|<>\n\"'(){}=;]{3,70}?)([ \t]*<)(?:" + HID + r")(?=>)", re.M)
-CELL = re.compile(r"(?<=\| )(?:[\w.+-]+ (?:at|\(\)) [\w.-]+(?: ! \w+)?|\(address hidden\))(?= \|)")
+CELL = re.compile(r"(?<=<\[address\]> \| )\S*\.\S*(?= \|)|(?<=\| )(?:[\w.+-]+ (?:at|\(\)) [\w.-]+(?: ! \w+)?|\(address hidden\))(?= \|)")
 # `sangam look` shows examples of a CVE record's credits; `ps` shows how the harness starts a shell.
 SEEN = re.compile(r"^([ \t]+(?:value|reporter)[ \t]+str[ \t]+(?:in [\d.]+%, )?)\".*$", re.M)
 SHELL = re.compile(r"^(\S+ +\d+ .*?/bin/bash -c ).*shell-snapshots.*$", re.M)
