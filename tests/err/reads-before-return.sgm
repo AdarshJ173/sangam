@@ -1,0 +1,3 @@
+//! E040 2
+fn count(p: str) reads p -> int { return read(p).len() }
+fn main() reads "README.md" { print(count("README.md")) }

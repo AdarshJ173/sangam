@@ -1714,6 +1714,12 @@ impl<'a> Checker<'a> {
                 let num = matches!(e, INT | FLOAT);
                 return match m {
                     "len" => with(self, Bi::Len, &[], INT),
+                    // Without a count it is the element itself, checked like an index.
+                    "first" | "last" if a.is_empty() => {
+                        let n = |i| HExpr { k: HK::Int(i), ty: INT, span: sp };
+                        let one = HExpr { k: HK::B(if m == "last" { Bi::ArrLast } else { Bi::ArrFirst }, vec![h, n(1)]), ty: t, span: sp };
+                        Ok(HExpr { k: HK::Index(Box::new(one), Box::new(n(0))), ty: e, span: sp })
+                    }
                     "first" => with(self, Bi::ArrFirst, &[INT], t),
                     "last" => with(self, Bi::ArrLast, &[INT], t),
                     "contains" => with(self, Bi::ArrContains, &[e], BOOL),

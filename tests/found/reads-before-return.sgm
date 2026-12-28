@@ -1,4 +1,0 @@
-// Expected: E040, only `main` declares what it reads.
-// Got: error[E010]: expected `{` to start the function's body, found `->`, fix: add `{`
-fn count(p: str) reads p -> int { return read(p).len() }
-fn main() reads "README.md" { print(count("README.md")) }

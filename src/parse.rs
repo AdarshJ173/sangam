@@ -187,7 +187,7 @@ impl<'a> Parser<'a> {
                     break;
                 }
             }
-            let ret = if self.eat("->") { Some(self.ty()?) } else { None };
+            let mut ret = if self.eat("->") { Some(self.ty()?) } else { None };
             let sig_end = self.prev().hi;
             let (mut reads, mut writes) = (vec![], vec![]);
             loop {
@@ -210,6 +210,10 @@ impl<'a> Parser<'a> {
                     self.nl();
                 }
                 v.extend(tmp);
+            }
+            if ret.is_none() && self.eat("->") {
+                // `reads` may stand on either side of the result's type.
+                ret = Some(self.ty()?);
             }
             let body = self.block("the function's body")?;
             pr.fns.push(Fn { name, params, ret, reads, writes, body, sig_end, whole: sp.to(self.prev()) });
@@ -303,7 +307,8 @@ impl<'a> Parser<'a> {
             let start = self.p;
             match self.stmt() {
                 Ok(st) => {
-                    if !matches!(self.cur(), Tok::Newline | Tok::Eof) && !self.at("}") && !self.at(";") {
+                    // Two statements on one line need nothing between them, as in `{ a += 1  b += 1 }`.
+                    if !matches!(self.cur(), Tok::Newline | Tok::Eof | Tok::Ident(_)) && !self.at("}") && !self.at(";") {
                         self.errs.push(Diag::new("E010", self.span(), format!("expected the end of the statement, found {}", self.found())));
                         self.skip_line();
                     }

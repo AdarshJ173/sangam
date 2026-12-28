@@ -1,0 +1,11 @@
+test "what agents write" {
+    var a = 0
+    var b = 0
+    if a == 0 { a += 1  b += 1 }
+    if a == 1 { a += 1 } b += 1
+    assert a == 2 and b == 2
+    let xs = "a b c".split(" ")
+    assert xs.last() == "c" and xs.first() == "a"
+    assert xs.last(2) == ["b", "c"]
+    assert [[1, 2], [3]].last().first() == 3
+}
