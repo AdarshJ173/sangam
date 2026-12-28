@@ -5,19 +5,21 @@ made for coding agents, and for people who would otherwise write a throwaway scr
 
 *Sangam* (संगम, సంగమం) is the place where rivers merge.
 
-```rust
-var by = {}
-flow r in json("crates.jsonl", {name, yanked = false}) {
+```python
+by = {}
+flow r in json("crates.jsonl", {name, yanked = false}):
     by[r.name].versions += 1
-    if r.yanked { by[r.name].yanked += 1 }
-}
-for name, v in by.sorted(by: -it.yanked, key).first(10) { print(name, v.yanked, v.versions) }
+    if r.yanked:
+        by[r.name].yanked += 1
+for name, v in sorted(by.items(), key=lambda kv: (-kv[1].yanked, kv[0]))[:10]:
+    print(name, v.yanked, v.versions)
 ```
 
 `flow` runs its body on all cores. It may only *merge* into what is outside (`+=`, `max=`, `push`, `m[key].n += 1`),
 and the compiler rejects anything else. So the answer is the same on any number of threads, and results can be kept
 and used again piece by piece.
 
+- **It reads like Python**, so that people and agents can write it at once. Braces work too.
 - **An unknown file takes one command.** `sangam look FILE` reads all of it and shows its fields, types, gaps and values,
   and the loop that reads it: 936 MB of JSON in about a second. It is itself [written in Sangam](tools/look_json.sgm).
 - **Nothing to build or load.** Our own compiler turns a program into x86-64 code in about a millisecond.

@@ -2795,7 +2795,13 @@ impl<'a> Checker<'a> {
                 mk(Bi::Read, v, STR)
             }
             "files" => {
-                let v = self.args(n, a, &[STR], sp)?;
+                // `files("dir/**", hidden: true)`
+                let last = a.last().filter(|x| x.name.as_ref().is_some_and(|n| n.s == "hidden"));
+                let mut v = self.args(n, &a[..a.len() - last.is_some() as usize], &[STR], sp)?;
+                v.push(match last {
+                    Some(x) => self.expr_as(&x.e, BOOL)?,
+                    None => HExpr { k: HK::Bool(false), ty: BOOL, span: sp },
+                });
                 self.effects.push((self.cur, 'r', sp, Some(self.text(a[0].e.span).to_string()), inflow));
                 self.flows.iter_mut().for_each(|f| f.opens = true);
                 let t = self.types.intern(T::Array(STR));

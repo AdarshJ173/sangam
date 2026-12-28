@@ -1242,11 +1242,12 @@ pub unsafe extern "C" fn rt_builtin(c: C, b: i64, ty: Ty, a: *const i64, o: *mut
         }
         Bi::Files => {
             let p = super::file::name(str1());
+            let hidden = *a.add(2) != 0;
             if let Err(e) = c.shared.access.read().unwrap().check(&p, false) {
                 return c.trap(e);
             }
             let v = if p.contains(['*', '?', '[', '{']) && (p.contains('*') || !super::file::os(&p).exists()) {
-                super::walk::find(Some(c), &p)
+                super::walk::find(Some(c), &p, hidden)
             } else if super::file::os(&p).exists() {
                 super::walk::Paths { ends: vec![p.len()], text: p.into_bytes() }
             } else {

@@ -123,7 +123,13 @@ pub fn room(n: usize) -> &'static mut [u8] {
 impl Map {
     /// Does the text need work before it can be read as it is?
     pub fn odd(b: &[u8]) -> bool {
-        super::gzip::is(b) || matches!(b, [0xFF, 0xFE, ..] | [0xFE, 0xFF, ..] | [0xEF, 0xBB, 0xBF, ..])
+        super::gzip::is(b) || matches!(b, [0xFF, 0xFE, ..] | [0xFE, 0xFF, ..] | [0xEF, 0xBB, 0xBF, ..]) || Self::returns(b)
+    }
+    /// Lines that end in a carriage return alone, as on old Macs and in what some tools still write.
+    fn returns(b: &[u8]) -> bool {
+        let e = &b[..b.len().min(1 << 16)];
+        let i = e.iter().position(|c| matches!(c, b'\n' | b'\r'));
+        i.is_some_and(|i| e[i] == b'\r' && !e[i..].contains(&b'\n')) && !b.contains(&b'\n')
     }
     /// Reads or maps a file. A gzip file is unpacked, UTF-16 becomes UTF-8, and a mark in front that says
     /// how the text is written isn't part of it.
@@ -142,6 +148,7 @@ impl Map {
             [0xEF, 0xBB, 0xBF, ..] => Map { ptr: unsafe { m.ptr.add(3) }, len: m.len - 3 },
             [0xFF, 0xFE, ..] => wide(u16::from_le_bytes),
             [0xFE, 0xFF, ..] => wide(u16::from_be_bytes),
+            b if Self::returns(b) => hold(b.iter().map(|c| if *c == b'\r' { b'\n' } else { *c }).collect()),
             _ => m,
         }, md))
     }

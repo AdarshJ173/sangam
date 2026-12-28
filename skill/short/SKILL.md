@@ -48,7 +48,7 @@ flow p in files("src/**/*.{c,h}"): ..               # and inside it `for i, line
 
 - A bare name is `str`. A field that may be missing, null or empty needs a default, which also gives the type.
 - A column `order id` or `dev-deps` is `order_id`, `dev_deps`. Keys keep their capitals.
-- `path` may hold `*`, `**` and `{a,b}`, may end in `.gz`, and `-` is standard input. JSON may be lines, one array or one document.
+- `path` may hold `*`, `**` and `{a,b}` (`files(p, hidden=True)` also gives names that start with a dot), may end in `.gz`, and `-` is standard input. JSON may be lines, one array or one document.
 - `, skip: true` after the fields passes over records that don't fit. `json_parts(text)` gives a JSON object's fields as text by name.
 - `write("out/{region}.csv", text)`, `append(..)`, `read(path)`.
 

@@ -597,7 +597,7 @@ pub fn expand(ctx: Option<&mut Ctx>, path: &str) -> std::io::Result<Vec<String>>
     if !path.contains(['*', '?', '[', '{']) || !path.contains('*') && super::file::os(path).exists() {
         return Ok(vec![path.to_string()]);
     }
-    let v: Vec<String> = super::walk::find(ctx, path).iter().map(|p| super::file::name(p)).collect();
+    let v: Vec<String> = super::walk::find(ctx, path, false).iter().map(|p| super::file::name(p)).collect();
     if v.is_empty() {
         return Err(std::io::Error::new(std::io::ErrorKind::NotFound, "no file matches"));
     }

@@ -300,6 +300,11 @@ fn odd_bytes() {
         let p = "for r in csv(\"@/F\", {Name, n: int}) { print(r.Name, r.n) }\nfor l in lines(\"@/F\") { if l.starts_with(\"Name\") { print(l) } }".replace('F', &f);
         assert_eq!(ask(&f, b, &p), "J\u{f6}rg 1\nName,n\n".as_bytes());
     }
+    // Lines may end in a carriage return alone, and hidden files are found when asked for.
+    assert_eq!(ask("m.csv", b"a,b\r1,x\r2,y\r", "for r in csv(\"@/m.csv\", {a: int, b}): print(r.a, r.b)"), b"1 x\n2 y\n");
+    std::fs::create_dir_all(format!("{}/h/.d", d)).unwrap();
+    std::fs::write(format!("{}/h/.d/y", d), "").unwrap();
+    assert_eq!(ask("h/x", b"", "print(files(\"@/h/**\").len(), files(\"@/h/**\", hidden: true).len(), files(\"@/h/*\", hidden=True).len())"), b"1 2 1\n");
     // A file name can hold any bytes too.
     use std::os::unix::ffi::OsStrExt;
     std::fs::create_dir(format!("{}/n", d)).unwrap();

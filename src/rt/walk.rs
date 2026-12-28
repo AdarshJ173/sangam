@@ -46,10 +46,10 @@ impl Part {
             Part::Glob(p.into())
         }
     }
-    fn fits(&self, n: &[u8]) -> bool {
-        let dot = |p: &str| p.starts_with('.') || n[0] != b'.';
+    fn fits(&self, n: &[u8], hidden: bool) -> bool {
+        let dot = |p: &str| hidden || p.starts_with('.') || n[0] != b'.';
         match self {
-            Part::Deep => n[0] != b'.',
+            Part::Deep => dot(""),
             Part::Name(p) => p.as_bytes() == n,
             Part::Star(a, b) => dot(a) && n.len() >= a.len() + b.len() && n.starts_with(a.as_bytes()) && n.ends_with(b.as_bytes()),
             Part::Glob(p) => dot(p) && super::glob(p, &String::from_utf8_lossy(n)),
@@ -84,6 +84,8 @@ struct Work {
 
 struct Walk {
     pat: Vec<Part>,
+    /// Names that start with a dot fit `*` and `**` too.
+    hidden: bool,
     /// A plain name after a `*` leads to a directory without its parent being listed, so the parts of
     /// the result can overlap.
     mixed: std::sync::atomic::AtomicBool,
@@ -166,7 +168,7 @@ impl Walk {
         let mut hit = false;
         for (i, deep) in at.iter().copied() {
             let p = &self.pat[i];
-            if !p.fits(name) {
+            if !p.fits(name, self.hidden) {
                 continue;
             }
             let last = i + 1 == self.pat.len();
@@ -251,8 +253,8 @@ impl Walk {
 }
 
 /// The files that fit a pattern, sorted. `*` matches within a name and `**` any directories. Hidden
-/// names are skipped unless the pattern spells out the dot.
-pub fn find(ctx: Option<&mut Ctx>, path: &str) -> Paths {
+/// names are skipped unless the pattern spells out the dot, or `hidden` is set.
+pub fn find(ctx: Option<&mut Ctx>, path: &str, hidden: bool) -> Paths {
     let (root, rel) = match path.strip_prefix('/') { Some(r) => ("/", r), None => ("", path) };
     let mut all = Paths::default();
     let pats = super::braces(rel);
@@ -270,7 +272,7 @@ pub fn find(ctx: Option<&mut Ctx>, path: &str) -> Paths {
             dir += "/";
             rest = b;
         }
-        let walk = Walk { pat: rest.split('/').map(Part::new).collect(), mixed: false.into() };
+        let walk = Walk { pat: rest.split('/').map(Part::new).collect(), hidden, mixed: false.into() };
         let w = Mutex::new(Work { todo: vec![Dir { path: dir.into(), at: vec![(0, false)], id: 0 }], busy: 0, dirs: 0 });
         let (more, lists) = (Condvar::new(), Mutex::new(vec![]));
         walk.work(&w, &more, &lists, if ctx.is_some() { 8 } else { 0 });
