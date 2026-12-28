@@ -78,4 +78,4 @@ were attempts to load it. After that its follow-ups were quick. On the index alo
   The seconds in the run were taken while a second agent worked on the other file.
 
 **Found in Sangam.** In a regex, `.` doesn't match a byte that isn't valid UTF-8, so 97 of 1.5 million authors went missing
-without an error for two of three agents. They noticed and used `split`. See `tests/found/regex-dot-bad-utf8.sgm`.
+without an error for two of three agents. They noticed and used `split`. Fixed since (`odd_bytes` in `tests/suite.rs`).

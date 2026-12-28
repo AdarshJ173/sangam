@@ -286,7 +286,7 @@ pub unsafe extern "C" fn rt_map_get(c: C, t: i64, m: *const Map, k0: i64, k1: i6
     let T::Map(k, _) = ops(c).t.get(t as u32 & 0x7fff_ffff) else { unreachable!() };
     let p = seek(t, m, k0, k1, k == STR);
     if p.is_null() {
-        let t = if k == STR { format!("\"{}\"", text(k0 as *const u8, k1 as usize)) } else if k == BOOL { (k0 != 0).to_string() } else { k0.to_string() };
+        let t = if k == STR { format!("\"{}\"", text(k0 as *const u8, k1 as usize)) } else if k == BOOL { (k0 != 0).to_string() } else if k == FLOAT { f64::from_bits(k0 as u64).to_string() } else { k0.to_string() };
         (*c).trap(format!("the map has no key {}; `m.get(key, 0)` gives another value for a missing key, and `m.has(key)` asks", t));
     }
     p

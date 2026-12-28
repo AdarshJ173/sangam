@@ -246,7 +246,7 @@ use `for`. Every `flow` above works with `for` too.
 ## Everything built in
 
 - Types: `int` (64-bit), `float`, `bool`, `str`, `[T]`, `{K: V}`, `struct`. No null, tuples, closures, classes,
-  `match` or imports. A set is a map to `true`: `seen.add(x)`, `x in seen`, `seen.len()`.
+  `match` or imports. Map keys are `int`, `float`, `str` or `bool`. A set is a map to `true`: `seen.add(x)`, `x in seen`, `seen.len()`.
 - `let` is fixed, `var` can change, and both come before the first use: `n = 0` alone is an error. `var by = {}`
   and `var xs = []` get their type from what goes in: `by[k] += 1`, `by[k].n += 1`, `by[a][b] += x`,
   `by[k].push(x)`, `xs.push({name: k, n: 3})`. One statement a line, or `;` between them.

@@ -460,8 +460,8 @@ impl<'a> Checker<'a> {
             }
             TyKind::Map(k, v) => {
                 let kt = self.ty(k)?;
-                if !matches!(self.types.get(kt), T::Int | T::Str | T::Bool) {
-                    return Err(Diag::new("E022", k.span, format!("a map key must be int, str or bool, not {}", self.types.name(kt))));
+                if !matches!(self.types.get(kt), T::Int | T::Float | T::Str | T::Bool) {
+                    return Err(Diag::new("E022", k.span, format!("a map key must be int, float, str or bool, not {}", self.types.name(kt))));
                 }
                 let v = self.ty(v)?;
                 self.types.map(kt, v)
@@ -1876,8 +1876,8 @@ impl<'a> Checker<'a> {
                     Some(x) => x,
                     None => (self.expr(&v[0].0, None)?.ty, self.expr(&v[0].1, None)?.ty),
                 };
-                if !matches!(kt, INT | STR | BOOL) {
-                    return Err(Diag::new("E022", v[0].0.span, format!("a map key must be int, str or bool, not {}", self.types.name(kt))));
+                if !matches!(kt, INT | FLOAT | STR | BOOL) {
+                    return Err(Diag::new("E022", v[0].0.span, format!("a map key must be int, float, str or bool, not {}", self.types.name(kt))));
                 }
                 let mut out = vec![];
                 for (k, x) in v {
@@ -1953,8 +1953,8 @@ impl<'a> Checker<'a> {
                         let k = me.expr(&kv.0, hint.0)?;
                         let v = me.expr(&kv.1, hint.1)?;
                         let v = match hint.1 { Some(t) => me.want(v, t)?, None => v };
-                        if !matches!(k.ty, INT | STR | BOOL) {
-                            return Err(Diag::new("E022", kv.0.span, format!("a map key must be int, str or bool, not {}", me.types.name(k.ty))));
+                        if !matches!(k.ty, INT | FLOAT | STR | BOOL) {
+                            return Err(Diag::new("E022", kv.0.span, format!("a map key must be int, float, str or bool, not {}", me.types.name(k.ty))));
                         }
                         if v.ty == VOID {
                             return Err(Diag::new("E022", kv.1.span, "this has no value"));

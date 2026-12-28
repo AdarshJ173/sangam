@@ -24,3 +24,10 @@ test "strings" {
     assert "xxabxx".strip("x") == "ab" and "line\n".rstrip("\n") == "line" and "  a ".lstrip() == "a "
     assert "42".isdigit() and !"4x".isdigit() and !"".isdigit() and "Ab".isalpha() and "ABC1".isupper() and "ab1".isalnum()
 }
+test "floats as keys" {
+    var m = {}
+    for x in [2.5, -0.0, 0.0, 1e300, -3.25, 2.5] { m[x] += 1 }
+    assert m == {2.5: 2, 0.0: 2, 1e300: 1, -3.25: 1} and 2.5 in m and !(7.5 in m) and m[0.0] == 2
+    assert [k for k, n in m.sorted()] == [-3.25, 0.0, 2.5, 1e300]
+    assert to_json(m.top(1)) == r#"{"0.0":2}"#
+}

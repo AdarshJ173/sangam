@@ -1634,7 +1634,13 @@ impl<'h> Lower<'h> {
         p
     }
     fn key(&mut self, k: &HExpr) -> (V, V) {
-        let w = self.expr(k);
+        let mut w = self.expr(k);
+        if k.ty == FLOAT {
+            // By its bits; adding 0 makes -0 the same key as 0.
+            let z = self.emit(Op::ConstF, Cl::F, NONE, NONE, NONE, 0);
+            let v = self.emit(Op::FAdd, Cl::F, w[0], z, NONE, 0);
+            w[0] = self.emit(Op::BitsI, Cl::I, v, NONE, NONE, 0);
+        }
         (w[0], if w.len() > 1 { w[1] } else { self.int(0) })
     }
     /// Walks to a place that will be written. Map entries are created on the way.
