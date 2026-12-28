@@ -2171,12 +2171,18 @@ impl<'h> Lower<'h> {
                     self.rt(rf::rt_put_str as usize, &[a, n], None);
                 }
                 Piece::Val(e, f) => {
-                    let pad = f.filter(|f| f.width > 0);
+                    let pad = f.filter(|f| f.width > 0 || f.comma);
                     if pad.is_some() {
                         self.rt(rf::rt_pad_from as usize, &[], None);
                     }
                     self.put(e.ty, w, f.and_then(|f| f.dec));
-                    if let Some(f) = pad {
+                    if f.is_some_and(|f| f.percent) {
+                        self.rt(rf::rt_put_percent as usize, &[], None);
+                    }
+                    if f.is_some_and(|f| f.comma) {
+                        self.rt(rf::rt_commas as usize, &[], None);
+                    }
+                    if let Some(f) = pad.filter(|f| f.width > 0) {
                         let right = matches!(e.ty, INT | FLOAT);
                         let a = match f.align { b'<' => 0, b'>' => 1, b'^' => 2, b'0' => 3, _ => right as i64 };
                         let (w, a) = (self.int(f.width as i64), self.int(a));

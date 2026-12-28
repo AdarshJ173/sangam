@@ -486,18 +486,22 @@ impl Ops<'_> {
                 o.push(b'}');
             }
             T::Struct(s) => {
-                o.push(b'{');
+                // A tuple is written as an array.
+                let tuple = self.t.structs[s as usize].name.starts_with('(');
+                o.push(if tuple { b'[' } else { b'{' });
                 let mut at = 0;
                 for (i, f) in self.t.structs[s as usize].fields.iter().enumerate() {
                     if i > 0 {
                         o.push(b',');
                     }
-                    o.extend_from_slice(json_str(&f.name).as_bytes());
-                    o.push(b':');
+                    if !tuple {
+                        o.extend_from_slice(json_str(&f.name).as_bytes());
+                        o.push(b':');
+                    }
                     self.show(f.ty, w.add(at), o);
                     at += self.t.words(f.ty);
                 }
-                o.push(b'}');
+                o.push(if tuple { b']' } else { b'}' });
             }
             _ => {}
         }

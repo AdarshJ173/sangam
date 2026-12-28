@@ -325,8 +325,7 @@ impl<'a> Parser<'a> {
             if self.at("}") {
                 self.bump();
                 let sp = s.to(self.prev());
-                let new = format!("{{{}: bool}}", &self.src[k.span.lo as usize..k.span.hi as usize]);
-                self.errs.push(Diag::new("E012", sp, "there is no set type; a map to `bool` does the same job").fix("use a map", sp, new).note(None, "add with `seen[x] = true`, ask with `seen.has(x)`"));
+                // `{str}` is a set: a map to `bool`.
                 let b = TyX { k: TyKind::Named("bool".into()), span: sp };
                 return Ok(TyX { k: TyKind::Map(Box::new(k), Box::new(b)), span: sp });
             }
@@ -334,6 +333,14 @@ impl<'a> Parser<'a> {
             let v = self.ty()?;
             self.expect("}", "after a map's value type")?;
             return Ok(TyX { k: TyKind::Map(Box::new(k), Box::new(v)), span: s.to(self.prev()) });
+        }
+        if self.eat("(") {
+            let mut v = vec![self.ty()?];
+            while self.eat(",") {
+                v.push(self.ty()?);
+            }
+            self.expect(")", "after a tuple's types")?;
+            return Ok(TyX { k: TyKind::Tuple(v), span: s.to(self.prev()) });
         }
         let n = self.name("a type")?;
         let alias = match n.s.as_str() {
@@ -437,10 +444,21 @@ impl<'a> Parser<'a> {
                 self.bump();
                 mutable = true;
             }
-            if self.at("(") || self.at("[") || self.at("{") {
-                return Err(Diag::new("E010", self.span(), "a `let` names one variable; values can't be taken apart here").note(None, "there are no tuples: write one `let` for each value, or return a struct and use its fields"));
-            }
+            let close = if self.eat("(") { Some(")") } else if self.eat("[") { Some("]") } else { None };
             let name = self.name("a variable")?;
+            if close.is_some() || self.at(",") {
+                let mut names = vec![name];
+                while self.eat(",") {
+                    names.push(self.name("a variable")?);
+                }
+                if let Some(c) = close {
+                    self.expect(c, "after the variables")?;
+                }
+                self.expect("=", "after the variables")?;
+                let e = self.values()?;
+                let to = names.into_iter().map(|n| (n.s != "_").then_some(Expr { span: n.span, k: ExprKind::Name(n.s) })).collect();
+                return Ok(take_apart(s.to(self.prev()), to, e, Some(mutable)));
+            }
             let ty = if self.eat(":") { Some(self.ty()?) } else { None };
             self.expect("=", "after the variable's name")?;
             let e = self.expr()?;
@@ -475,7 +493,7 @@ impl<'a> Parser<'a> {
             return Ok(mk(StmtKind::For { flow, names, it, body }, self.prev()));
         }
         if self.eat("return") {
-            let e = if matches!(self.cur(), Tok::Newline) || self.at("}") || self.at(";") { None } else { Some(self.expr()?) };
+            let e = if matches!(self.cur(), Tok::Newline) || self.at("}") || self.at(";") { None } else { Some(self.values()?) };
             return Ok(mk(StmtKind::Return(e), self.prev()));
         }
         if self.eat("break") {
@@ -488,7 +506,13 @@ impl<'a> Parser<'a> {
             let e = self.expr()?;
             return Ok(mk(StmtKind::Assert(e), self.prev()));
         }
-        let e = self.expr()?;
+        let e = self.values()?;
+        if let (ExprKind::Tuple(v), true) = (&e.k, self.at("=")) {
+            self.bump();
+            let r = self.values()?;
+            let to = v.iter().map(|e| (!matches!(&e.k, ExprKind::Name(n) if n == "_")).then(|| e.clone())).collect();
+            return Ok(take_apart(s.to(self.prev()), to, r, None));
+        }
         for (t, op) in [("=", AssignOp::Set), ("+=", AssignOp::Add), ("-=", AssignOp::Sub), ("*=", AssignOp::Mul), ("/=", AssignOp::Div), ("%=", AssignOp::Rem), ("|=", AssignOp::Or), ("&=", AssignOp::And)] {
             if self.at(t) {
                 self.bump();
@@ -511,6 +535,19 @@ impl<'a> Parser<'a> {
             return Ok(mk(StmtKind::Assign(e, AssignOp::Add, one), self.prev()));
         }
         Ok(mk(StmtKind::Expr(e), self.prev()))
+    }
+    /// `a, b` is a tuple; one value is itself.
+    fn values(&mut self) -> R<Expr> {
+        let e = self.expr()?;
+        if !self.at(",") {
+            return Ok(e);
+        }
+        let s = e.span;
+        let mut v = vec![e];
+        while self.eat(",") {
+            v.push(self.expr()?);
+        }
+        Ok(Expr { k: ExprKind::Tuple(v), span: s.to(self.prev()) })
     }
     fn if_stmt(&mut self) -> R<Stmt> {
         let s = self.span();
@@ -750,6 +787,23 @@ impl<'a> Parser<'a> {
                 None
             };
             let ms = self.span();
+            if name.is_none() && self.eat("*") {
+                // `print("a", *xs)`: the elements as `print` would put them.
+                let xs = self.expr()?;
+                let sp = ms.to(self.prev());
+                let e = |k| Expr { k, span: sp };
+                let x = Name { s: "x".into(), span: sp };
+                let one = e(ExprKind::Call(Box::new(e(ExprKind::Name("str".into()))), vec![Arg { name: None, mutable: None, e: e(ExprKind::Name("x".into())) }]));
+                let list = e(ExprKind::Comp(Box::new(one), vec![x], Box::new(xs), None));
+                let e = e(ExprKind::Method(Box::new(list), Name { s: "join".into(), span: sp }, vec![Arg { name: None, mutable: None, e: e(ExprKind::Str(vec![StrPieceX::Text(" ".into())], " ".into())) }]));
+                v.push(Arg { name: None, mutable: None, e });
+                self.nl();
+                if !self.eat(",") {
+                    self.expect(")", "or `,` after an argument")?;
+                    break;
+                }
+                continue;
+            }
             let mutable = if self.eat("mut") { Some(ms) } else { None };
             let e = if reads && v.len() == 1 && name.is_none() && (self.at("{") || self.at("[")) {
                 let t = self.ty()?;
@@ -757,6 +811,13 @@ impl<'a> Parser<'a> {
             } else {
                 self.expr()?
             };
+            if v.is_empty() && name.is_none() && self.eat("for") {
+                // `sum(r.n for r in rows)`
+                let (names, it, c) = self.comp_tail(")")?;
+                let span = e.span.to(self.prev());
+                v.push(Arg { name, mutable, e: Expr { k: ExprKind::Comp(Box::new(e), names, it, c), span } });
+                break;
+            }
             v.push(Arg { name, mutable, e });
             self.nl();
             if !self.eat(",") {
@@ -905,7 +966,17 @@ impl<'a> Parser<'a> {
                 let e = self.expr()?;
                 self.no_struct = old;
                 if self.at(",") {
-                    return Err(Diag::new("E011", self.span(), "there are no tuples; use a struct with named fields, or two variables"));
+                    let mut v = vec![e];
+                    while self.eat(",") {
+                        self.nl();
+                        if self.at(")") {
+                            break;
+                        }
+                        v.push(self.expr()?);
+                        self.nl();
+                    }
+                    self.expect(")", "to close the parenthesis")?;
+                    return Ok(Expr { k: ExprKind::Tuple(v), span: s.to(self.prev()) });
                 }
                 self.expect(")", "to close the parenthesis")?;
                 Ok(Expr { k: e.k, span: s.to(self.prev()) })
@@ -1071,22 +1142,31 @@ fn format_spec(t: &str) -> Option<(usize, Fmt)> {
     if s.is_empty() || t[c + 1..].starts_with(':') {
         return None;
     }
-    let mut f = Fmt { dec: None, width: 0, align: 0 };
+    let mut f = Fmt { dec: None, width: 0, align: 0, comma: false, percent: false };
     if let Some(a) = s.chars().next().filter(|a| "<>^".contains(*a)) {
         f.align = a as u8;
         s = &s[1..];
     }
+    // Python's letter for the type says nothing new.
+    let kind = s.chars().last().filter(|c| "sdf%".contains(*c));
+    if kind.is_some() {
+        s = &s[..s.len() - 1];
+        f.percent = kind == Some('%');
+    }
     let (w, d) = match s.split_once('.') { Some((w, d)) => (w, Some(d)), None => (s, None) };
+    let w = match w.strip_suffix(',') { Some(w) => { f.comma = true; w } None => w };
     if !w.is_empty() {
         f.width = w.parse().ok().filter(|w| *w <= 10_000)?;
         if w.starts_with('0') && f.width > 0 {
             f.align = b'0';
         }
-    } else if f.align != 0 || d.is_none() {
+    } else if f.align != 0 || d.is_none() && !f.comma && kind.is_none() {
         return None;
     }
     if let Some(d) = d {
-        f.dec = Some(d.trim_end_matches('f').parse().ok().filter(|d| *d <= 100)?);
+        f.dec = Some(d.parse().ok().filter(|d| *d <= 100)?);
+    } else if matches!(kind, Some('f' | '%')) {
+        f.dec = Some(6);
     }
     Some((c, f))
 }
@@ -1095,4 +1175,36 @@ fn format_spec(t: &str) -> Option<(usize, Fmt)> {
 fn builtin(f: &str, a: Expr, b: Expr, span: Span) -> Expr {
     let arg = |e| Arg { name: None, mutable: None, e };
     Expr { k: ExprKind::Call(Box::new(Expr { k: ExprKind::Name(f.into()), span }), vec![arg(a), arg(b)]), span }
+}
+
+/// `a, b = e`: a statement for each part. `new` declares them, as `var` if it is true.
+fn take_apart(span: Span, to: Vec<Option<Expr>>, e: Expr, new: Option<bool>) -> Stmt {
+    let ex = |k| Expr { k, span: e.span };
+    let st = |k| Stmt { k, span };
+    let name = |i: usize| format!("part {} of {}", i, span.lo);
+    let var = |s: String, e: Expr| st(StmtKind::Let { mutable: false, name: Name { s, span }, ty: None, e });
+    let mut out = vec![];
+    let parts: Vec<Expr> = match &e.k {
+        ExprKind::Tuple(v) if v.len() == to.len() => {
+            // All values first, so that `a, b = b, a` swaps.
+            v.iter().enumerate().map(|(i, x)| {
+                out.push(var(name(i), x.clone()));
+                ex(ExprKind::Name(name(i)))
+            }).collect()
+        }
+        _ => {
+            let arg = |e| Arg { name: None, mutable: None, e };
+            let n = ex(ExprKind::Int(to.len() as i64));
+            out.push(var(name(0), ex(ExprKind::Call(Box::new(ex(ExprKind::Name("parts of".into()))), vec![arg(e.clone()), arg(n)]))));
+            (0..to.len()).map(|i| ex(ExprKind::Index(Box::new(ex(ExprKind::Name(name(0)))), Box::new(ex(ExprKind::Int(i as i64)))))).collect()
+        }
+    };
+    for (t, x) in to.into_iter().zip(parts) {
+        let Some(t) = t else { continue };
+        out.push(match (new, &t.k) {
+            (Some(mutable), ExprKind::Name(n)) => st(StmtKind::Let { mutable, name: Name { s: n.clone(), span: t.span }, ty: None, e: x }),
+            _ => st(StmtKind::Assign(t, AssignOp::Set, x)),
+        });
+    }
+    st(StmtKind::Group(out))
 }

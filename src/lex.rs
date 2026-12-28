@@ -120,7 +120,19 @@ pub fn lex_all(src: &str, base: usize, end: usize, errs: &mut Vec<Diag>) -> Resu
                 }
             }
             // `f"..{x}.."` is how Python writes what every string does here.
-            b'f' if b.get(i + 1) == Some(&b'"') => i += 1,
+            b'f' if matches!(b.get(i + 1), Some(b'"' | b'\'')) => i += 1,
+            b'r' if b.get(i + 1) == Some(&b'\'') => {
+                let s = i + 2;
+                let mut e = s;
+                while e < b.len() && b[e] != b'\'' && b[e] != b'\n' {
+                    e += 1 + (b[e] == b'\\') as usize;
+                }
+                if b.get(e) != Some(&b'\'') {
+                    return Err(Diag::new("E002", Span::new(i, s), "this string has no closing quote"));
+                }
+                out.push(Token { tok: Tok::Str(vec![StrPart::Text(src[s..e].to_string())]), span: Span::new(i, e + 1) });
+                i = e + 1;
+            }
             b'r' if src[i + 1..end].trim_start_matches('#').starts_with('"') && b.get(i + 1).is_some_and(|c| matches!(c, b'#' | b'"')) => {
                 // `r"..."` and `r#"..."#`: no escapes, no `{values}`, and new lines are allowed.
                 let n = src[i + 1..end].bytes().take_while(|c| *c == b'#').count();
@@ -151,7 +163,7 @@ pub fn lex_all(src: &str, base: usize, end: usize, errs: &mut Vec<Diag>) -> Resu
                 }
                 out.push(Token { tok: Tok::Ident(src[s..i].to_string()), span: Span::new(s, i) });
             }
-            b'"' => {
+            b'"' | b'\'' => {
                 let (parts, e) = lex_str(src, i, b.len())?;
                 out.push(Token { tok: Tok::Str(parts), span: Span::new(i, e) });
                 i = e;
@@ -160,23 +172,6 @@ pub fn lex_all(src: &str, base: usize, end: usize, errs: &mut Vec<Diag>) -> Resu
                 let rest = &src[i..b.len()];
                 let Some(p) = PUNCT.iter().find(|p| rest.starts_with(**p)) else {
                     let ch = rest.chars().next().unwrap();
-                    if ch == '\'' {
-                        // Read it as a string and go on, so that other mistakes show in the same run.
-                        let line = rest.find('\n').unwrap_or(rest.len());
-                        let mut e = 1;
-                        while e < line && rest.as_bytes()[e] != b'\'' {
-                            e += if rest.as_bytes()[e] == b'\\' { 2 } else { 1 };
-                        }
-                        if e < line {
-                            let sp = Span::new(i, i + e + 1);
-                            let inner = &rest[1..e];
-                            let new = format!("\"{}\"", inner.replace("\\'", "'").replace('"', "\\\""));
-                            errs.push(Diag::new("E001", sp, "strings use double quotes").fix("use double quotes", sp, new));
-                            out.push(Token { tok: Tok::Str(vec![StrPart::Text(inner.to_string())]), span: sp });
-                            i += e + 1;
-                            continue;
-                        }
-                    }
                     return Err(Diag::new("E001", Span::new(i, i + ch.len_utf8()), format!("unexpected character `{}`", ch)));
                 };
                 match *p {
@@ -245,12 +240,13 @@ fn lex_str(src: &str, start: usize, end: usize) -> Result<(Vec<StrPart>, usize),
     let mut parts = vec![];
     let mut cur: Vec<u8> = vec![];
     let mut i = start + 1;
+    let quote = b[start];
     loop {
         if i >= b.len() || b[i] == b'\n' {
             return Err(Diag::new("E002", Span::new(start, i), "this string has no closing quote"));
         }
         match b[i] {
-            b'"' => {
+            q if q == quote => {
                 i += 1;
                 break;
             }
@@ -303,9 +299,9 @@ fn lex_str(src: &str, start: usize, end: usize) -> Result<(Vec<StrPart>, usize),
                     match b[i] {
                         b'{' => d += 1,
                         b'}' => d -= 1,
-                        b'"' => {
+                        q @ (b'"' | b'\'') => {
                             i += 1;
-                            while i < b.len() && b[i] != b'"' && b[i] != b'\n' {
+                            while i < b.len() && b[i] != q && b[i] != b'\n' {
                                 i += 1;
                             }
                         }

@@ -468,6 +468,10 @@ impl<'a> Checker<'a> {
                     }
                 },
             },
+            TyKind::Tuple(v) => {
+                let v = v.iter().map(|t| self.ty(t)).collect::<R<Vec<_>>>()?;
+                self.anon(None, &v, t.span)
+            }
             TyKind::Array(e) => {
                 let e = self.ty(e)?;
                 self.types.array(e)
@@ -568,6 +572,41 @@ impl<'a> Checker<'a> {
         let d = self.vars[v as usize].depth;
         for f in self.flows.iter_mut().skip(d) {
             f.reads.push((v, s));
+        }
+    }
+
+    /// The struct behind a tuple, or behind a record that is written without a type: `{name: k, n: 3}`.
+    fn anon(&mut self, names: Option<&[Name]>, ts: &[Ty], span: Span) -> Ty {
+        let name = match names {
+            None => format!("({})", ts.iter().map(|t| self.types.name(*t)).collect::<Vec<_>>().join(", ")),
+            Some(n) => format!("{{{}}}", n.iter().zip(ts).map(|(n, t)| format!("{}: {}", n.s, self.types.name(*t))).collect::<Vec<_>>().join(", ")),
+        };
+        if let Some(i) = self.struct_ids.get(&name) {
+            return self.types.intern(T::Struct(*i));
+        }
+        let field = |i: usize| names.map_or(i.to_string(), |n| n[i].s.clone());
+        // A variable may need it before this place is reached.
+        let fields = ts.iter().enumerate().map(|(i, t)| Param { name: Name { s: field(i), span }, mutable: false, ty: self.written(*t, span), default: None }).collect();
+        self.scans.push(Struct { name: Name { s: name.clone(), span }, fields });
+        let id = self.types.structs.len() as u32;
+        let fields = ts.iter().enumerate().map(|(i, t)| FieldDef { name: field(i), ty: *t, default: None, span }).collect();
+        self.types.structs.push(StructDef { name: name.clone(), fields, span });
+        self.struct_ids.insert(name, id);
+        self.types.intern(T::Struct(id))
+    }
+    /// A type as it would be written.
+    fn written(&self, t: Ty, span: Span) -> TyX {
+        let b = |t| Box::new(self.written(t, span));
+        TyX { span, k: match self.types.get(t) {
+            T::Array(e) => TyKind::Array(b(e)),
+            T::Map(k, v) => TyKind::Map(b(k), b(v)),
+            _ => TyKind::Named(self.types.name(t)),
+        } }
+    }
+    fn is_tuple(&self, t: Ty) -> Option<Vec<Ty>> {
+        match self.types.get(t) {
+            T::Struct(s) if self.types.structs[s as usize].name.starts_with('(') => Some(self.types.structs[s as usize].fields.iter().map(|f| f.ty).collect()),
+            _ => None,
         }
     }
 
@@ -999,6 +1038,18 @@ impl<'a> Checker<'a> {
             };
         }
         match &s.k {
+            StmtKind::Group(v) => {
+                for s in v {
+                    let r = self.stmt(s, out);
+                    if self.err(r).is_none() {
+                        if let StmtKind::Let { name, .. } = &s.k {
+                            if self.scopes.last().unwrap().last().map(|x| &x.0) != Some(&name.s) {
+                                self.declare(name, ERR, true);
+                            }
+                        }
+                    }
+                }
+            }
             StmtKind::Let { mutable: true, name, ty: None, e } if matches!(&e.k, ExprKind::Map(v) if v.is_empty()) || matches!(&e.k, ExprKind::Array(v) if v.is_empty()) => {
                 let at = e.span.lo;
                 let i = self.shapes.iter().position(|s| s.0 == at).unwrap_or_else(|| {
@@ -1237,6 +1288,7 @@ impl<'a> Checker<'a> {
         // Python's ways to say it: `enumerate(xs)`, `range(a, b)`, `m.items()`.
         let plain = |e: &Expr, n: &str| matches!(&e.k, ExprKind::Name(x) if x == n);
         let other;
+        let counted = matches!(&it.k, ExprKind::Call(f, a) if a.len() == 1 && plain(f, "enumerate"));
         let it = match &it.k {
             ExprKind::Call(f, a) if names.len() == 2 && a.len() == 1 && plain(f, "enumerate") && !self.fn_ids.contains_key("enumerate") => &a[0].e,
             ExprKind::Call(f, a) if matches!(a.len(), 1 | 2) && plain(f, "range") && !self.fn_ids.contains_key("range") => {
@@ -1278,6 +1330,13 @@ impl<'a> Checker<'a> {
                 }
             }
         };
+        let apart = match &head {
+            H::Arr(_, e) if names.len() > 1 && !counted => self.is_tuple(*e).filter(|t| t.len() == names.len()),
+            _ => None,
+        };
+        let whole = [Name { s: "the tuple".into(), span: names[0].span }];
+        let parts = names;
+        let names = if apart.is_some() { &whole[..] } else { names };
         let want = match head {
             H::Range(..) => 1..=1,
             H::Map(..) => 2..=2,
@@ -1303,6 +1362,7 @@ impl<'a> Checker<'a> {
         let mut pushed = false;
         let two = names.len() == 2;
         let mut idx = None;
+        let mut lets = vec![];
         let hit = match head {
             H::Range(a, b) => {
                 let v = self.declare(&names[0], INT, false);
@@ -1317,6 +1377,13 @@ impl<'a> Checker<'a> {
                 let i = if two { Some(self.declare(&names[0], INT, false)) } else { None };
                 idx = i;
                 let v = self.declare(&names[two as usize], e, false);
+                if let Some(ts) = &apart {
+                    for (i, (n, t)) in parts.iter().zip(ts).enumerate() {
+                        let x = self.declare(n, *t, false);
+                        let whole = HExpr { k: HK::Var(v), ty: e, span: n.span };
+                        lets.push(HS { k: SK::Let(x, HExpr { k: HK::Field(Box::new(whole), i), ty: *t, span: n.span }), span: n.span });
+                    }
+                }
                 It::Arr(i, v, h)
             }
             H::Map(h, k, v) => {
@@ -1341,7 +1408,11 @@ impl<'a> Checker<'a> {
         if flow {
             self.flows.last_mut().unwrap().index = idx;
         }
-        let b = body(self);
+        let mut b = body(self);
+        if !lets.is_empty() {
+            lets.append(&mut b);
+            b = lets;
+        }
         self.scopes.pop();
         if pushed {
             self.looping.pop();
@@ -1627,6 +1698,13 @@ impl<'a> Checker<'a> {
             }
             keys = keys.into_iter().map(|k| HExpr { ty: k.ty, span: k.span, k: HK::Neg(Box::new(k)) }).collect();
         }
+        if let (true, Some(ts)) = (keys.is_empty(), self.is_tuple(e)) {
+            // By the first part, then the second, and so on.
+            if let Some(t) = ts.iter().find(|t| !matches!(**t, INT | FLOAT | STR | BOOL)) {
+                return Err(Diag::new("E022", sp, format!("{} has no order; say what to sort by, as in `by: it[0]`", self.types.name(*t))));
+            }
+            keys = ts.iter().enumerate().map(|(i, t)| HExpr { k: HK::Field(Box::new(HExpr { k: HK::Var(it), ty: e, span: sp }), i), ty: *t, span: sp }).collect();
+        }
         if keys.is_empty() && !matches!(e, INT | FLOAT | STR | BOOL) {
             return Err(Diag::new("E023", sp, format!("{} has no order of its own; say what to sort by", self.types.name(e))).note(None, "example: `rows.sort(by: -it.count, it.name)`"));
         }
@@ -1731,12 +1809,29 @@ impl<'a> Checker<'a> {
                                     return Err(Diag::new("E010", x.span, format!("`{}` isn't a valid expression", t)).note(None, "formats are `{x:.2}`, `{n:>6}`, `{name:<20}` and `{x:>8.2}`; for a plain brace write `{{` or `}}`"));
                                 }
                             }
-                            let h = self.expr(x, None)?;
+                            let mut h = self.expr(x, None)?;
                             if h.ty == VOID {
                                 return Err(Diag::new("E022", x.span, "this has no value"));
                             }
-                            if dec.is_some_and(|f| f.dec.is_some()) && h.ty != FLOAT {
+                            if dec.is_some_and(|f| f.dec.is_some()) && h.ty == INT {
+                                h = to_float(h);
+                            }
+                            if dec.is_some_and(|f| f.dec.is_some()) && !matches!(h.ty, FLOAT | STR) {
                                 return Err(Diag::new("E022", x.span, format!("`.n` rounds a float, and this is {}", self.types.name(h.ty))));
+                            }
+                            if let Some(f) = dec {
+                                if f.percent || f.comma && h.ty != INT && h.ty != FLOAT {
+                                    if !matches!(h.ty, INT | FLOAT) {
+                                        return Err(Diag::new("E022", x.span, format!("this format is for numbers, and this is {}", self.types.name(h.ty))));
+                                    }
+                                    let (ty, span) = (FLOAT, h.span);
+                                    h = HExpr { k: HK::Bin(BinOp::Mul, Box::new(to_float(h)), Box::new(HExpr { k: HK::Float(100.0), ty, span })), ty, span };
+                                }
+                                if let (STR, Some(n)) = (h.ty, f.dec) {
+                                    // At most so many characters.
+                                    let span = h.span;
+                                    h = HExpr { k: HK::B(Bi::StrFirst, vec![h, HExpr { k: HK::Int(n as i64), ty: INT, span }]), ty: STR, span };
+                                }
                             }
                             out.push(Piece::Val(h, *dec));
                         }
@@ -1791,6 +1886,15 @@ impl<'a> Checker<'a> {
             ExprKind::Index(a, i) => {
                 let h = self.expr(a, None)?;
                 match self.types.get(h.ty) {
+                    T::Struct(_) if self.is_tuple(h.ty).is_some() => {
+                        let ts = self.is_tuple(h.ty).unwrap();
+                        let ExprKind::Int(n) = i.k else { return Err(Diag::new("E022", i.span, "write out which part of the tuple, as in `t[0]`")) };
+                        let k = if n < 0 { n + ts.len() as i64 } else { n } as usize;
+                        if k >= ts.len() {
+                            return Err(Diag::new("E022", i.span, format!("this tuple has {} parts", ts.len())));
+                        }
+                        mk(HK::Field(Box::new(h), k), ts[k])
+                    }
                     T::Array(t) => {
                         let mut s = vec![];
                         let h = if from_the_end(i) { self.twice(h, &mut s) } else { h };
@@ -1833,6 +1937,22 @@ impl<'a> Checker<'a> {
                 let (lo, hi) = (end(lo)?, end(hi)?);
                 let t = h.ty;
                 Ok(block(s, HExpr { k: HK::Slice(Box::new(h), lo, hi), ty: t, span: sp }))
+            }
+            ExprKind::Tuple(v) => {
+                let to = want.and_then(|t| self.is_tuple(t)).filter(|t| t.len() == v.len());
+                let mut out = vec![];
+                for (i, x) in v.iter().enumerate() {
+                    out.push(match &to {
+                        Some(t) => self.expr_as(x, t[i])?,
+                        None => self.expr(x, None)?,
+                    });
+                }
+                let ts: Vec<Ty> = out.iter().map(|x| x.ty).collect();
+                if ts.contains(&VOID) || ts.contains(&ERR) {
+                    return Err(Diag::new("", sp, ""));
+                }
+                let t = self.anon(None, &ts, sp);
+                mk(HK::Struct(out), t)
             }
             ExprKind::Struct(n, fs) => {
                 let Some(&s) = self.struct_ids.get(&n.s) else {
@@ -1914,6 +2034,20 @@ impl<'a> Checker<'a> {
                 let s = Name { s: self.types.name(want.unwrap()), span: Span { lo: sp.lo, hi: sp.lo + 1 } };
                 let f = v.iter().map(|(k, x)| (field_name(k).unwrap(), x.clone())).collect();
                 self.expr(&Expr { k: ExprKind::Struct(s, f), span: sp }, want)
+            }
+            // `{name: k, n: 3}` with names that aren't variables is a record.
+            ExprKind::Map(v) if want.is_none() && !v.is_empty() && v.iter().all(|x| matches!(&x.0.k, ExprKind::Name(n) if self.lookup(n).is_none() && !self.consts.contains_key(n))) => {
+                let names: Vec<Name> = v.iter().map(|x| field_name(&x.0).unwrap()).collect();
+                let mut out = vec![];
+                for (_, x) in v {
+                    out.push(self.expr(x, None)?);
+                }
+                let ts: Vec<Ty> = out.iter().map(|x| x.ty).collect();
+                if ts.contains(&VOID) || ts.contains(&ERR) {
+                    return Err(Diag::new("", sp, ""));
+                }
+                let t = self.anon(Some(&names), &ts, sp);
+                mk(HK::Struct(out), t)
             }
             ExprKind::Map(v) => {
                 let kv = match want.map(|t| self.types.get(t)) {
@@ -2105,6 +2239,16 @@ impl<'a> Checker<'a> {
             x = to_float(x);
             y = to_float(y);
         }
+        if x.ty == y.ty {
+            let ty = x.ty;
+            let set = matches!(self.types.get(ty), T::Map(_, BOOL));
+            if op == Add && matches!(self.types.get(ty), T::Array(_)) {
+                return mk(HK::B(Bi::ArrConcat, vec![x, y]), ty);
+            }
+            if set && matches!(op, BitAnd | BitOr | Sub) {
+                return mk(HK::B(Bi::SetOp, vec![x, y, HExpr { k: HK::Int(match op { BitAnd => 0, Sub => 1, _ => 2 }), ty: INT, span: sp }]), ty);
+            }
+        }
         // An all-literal side such as `(1 + 2)` may still be int; the hint handles the common cases.
         let t = x.ty;
         if t != y.ty {
@@ -2291,6 +2435,78 @@ impl<'a> Checker<'a> {
                 let t = h.ty;
                 mk(Bi::Abs, vec![h], t)
             }
+            "parts of" => {
+                // The right side of `a, b = e`.
+                let h = self.expr(&a[0].e, None)?;
+                let ExprKind::Int(n) = a[1].e.k else { unreachable!() };
+                match self.is_tuple(h.ty) {
+                    Some(t) if t.len() == n as usize => return Ok(h),
+                    Some(t) => return Err(Diag::new("E022", sp, format!("this tuple has {} parts, and {} variables take them", t.len(), n))),
+                    None => {}
+                }
+                if !matches!(self.types.get(h.ty), T::Array(_)) {
+                    return Err(Diag::new("E022", sp, format!("{} can't be taken apart into {} variables", self.types.name(h.ty), n)));
+                }
+                let t = h.ty;
+                mk(Bi::Parts, vec![h, HExpr { k: HK::Int(n), ty: INT, span: sp }], t)
+            }
+            "zip" if a.len() == 2 => {
+                let e = |k| Expr { k, span: sp };
+                let (mut s, mut names) = (vec![], vec![]);
+                self.scopes.push(vec![]);
+                for (i, x) in a.iter().enumerate() {
+                    let h = self.expr(&x.e, None)?;
+                    let n = format!("zip {}", i);
+                    let v = self.declare(&Name { s: n.clone(), span: sp }, h.ty, false);
+                    s.push(HS { k: SK::Let(v, h), span: sp });
+                    names.push(e(ExprKind::Name(n)));
+                }
+                let arg = |e| Arg { name: None, mutable: None, e };
+                let call = |f: &str, a: Vec<Arg>| e(ExprKind::Call(Box::new(e(ExprKind::Name(f.into()))), a));
+                let at = |x: &Expr| e(ExprKind::Index(Box::new(x.clone()), Box::new(e(ExprKind::Name("zip at".into())))));
+                let n = call("min", names.iter().map(|x| arg(call("len", vec![arg(x.clone())]))).collect());
+                let all = ExprKind::Comp(Box::new(e(ExprKind::Tuple(names.iter().map(at).collect()))), vec![Name { s: "zip at".into(), span: sp }], Box::new(e(ExprKind::Range(Box::new(e(ExprKind::Int(0))), Box::new(n), false))), None);
+                let r = self.expr(&e(all), None);
+                self.scopes.pop();
+                Ok(block(s, r?))
+            }
+            "list" if a.len() == 1 => {
+                let e = |k| Expr { k, span: sp };
+                let x = || e(ExprKind::Name("x".into()));
+                let k = ExprKind::Comp(Box::new(x()), vec![Name { s: "x".into(), span: sp }], Box::new(a[0].e.clone()), None);
+                self.expr(&e(k), want)
+            }
+            "enumerate" if matches!(a.len(), 1 | 2) => {
+                let e = |k| Expr { k, span: sp };
+                let name = |s: &str| e(ExprKind::Name(s.into()));
+                let i = match a.get(1) {
+                    Some(n) => e(ExprKind::Bin(BinOp::Add, Box::new(name("at")), Box::new(n.e.clone()))),
+                    None => name("at"),
+                };
+                let names = ["at", "x"].map(|s| Name { s: s.into(), span: sp }).to_vec();
+                self.expr(&e(ExprKind::Comp(Box::new(e(ExprKind::Tuple(vec![i, name("x")]))), names, Box::new(a[0].e.clone()), None)), want)
+            }
+            "set" if a.len() == 1 => {
+                let e = |k| Expr { k, span: sp };
+                let x = || e(ExprKind::Name("x".into()));
+                self.expr(&e(ExprKind::MapComp(Box::new((x(), e(ExprKind::Bool(true)))), vec![Name { s: "x".into(), span: sp }], Box::new(a[0].e.clone()), None)), want)
+            }
+            "any" | "all" if a.len() == 1 => {
+                let h = self.expr(&a[0].e, None)?;
+                if self.types.get(h.ty) != T::Array(BOOL) {
+                    return Err(Diag::new("E022", sp, format!("`{}` needs an array of bool, not {}", n, self.types.name(h.ty))).note(None, format!("`{}(x > 3 for x in xs)`", n)));
+                }
+                let has = HExpr { k: HK::B(Bi::ArrContains, vec![h, HExpr { k: HK::Bool(n == "any"), ty: BOOL, span: sp }]), ty: BOOL, span: sp };
+                Ok(if n == "any" { has } else { HExpr { k: HK::Not(Box::new(has)), ty: BOOL, span: sp } })
+            }
+            "min" | "max" if a.len() > 1 && a[1].name.as_ref().is_some_and(|x| x.s == "by") => {
+                // `max(rows, key=lambda r: r.n)`: the first in that order.
+                let e = |k, span| Expr { k, span };
+                let by = a[1..].iter().map(|x| Arg { name: x.name.clone(), mutable: None, e: if n == "min" { x.e.clone() } else { e(ExprKind::Neg(Box::new(x.e.clone())), x.e.span) } }).collect();
+                let m = |s: &str| Name { s: s.into(), span: ns };
+                let sorted = e(ExprKind::Method(Box::new(a[0].e.clone()), m("sorted"), by), sp);
+                self.expr(&e(ExprKind::Method(Box::new(sorted), m("first"), vec![]), sp), want)
+            }
             "min" | "max" => {
                 if a.len() < 2 {
                     if let Some(x) = a.first() {
@@ -2461,9 +2677,14 @@ impl<'a> Checker<'a> {
             "println" => Err(Diag::new("E020", ns, "there is no `println`; `print` ends the line").fix("use `print`", ns, "print")),
             "sorted" | "sum" if !a.is_empty() => {
                 let rest: Vec<Arg> = a[1..].to_vec();
-                self.method(&a[0].e, &Name { s: n.into(), span: ns }, &rest, sp)
+                let r = self.method(&a[0].e, &Name { s: n.into(), span: ns }, &rest, sp)?;
+                if let T::Map(k, BOOL) = self.types.get(r.ty) {
+                    // A sorted set is an array.
+                    let t = self.types.array(k);
+                    return mk(Bi::MapKeys, vec![r], t);
+                }
+                Ok(r)
             }
-            "any" | "all" if a.len() == 1 => Err(Diag::new("E020", ns, format!("there is no `{}`", n)).note(None, "merge a bool in a loop: `found |= cond`, or ask `[x for x in xs if cond].len() > 0`")),
             "open" => Err(Diag::new("E020", ns, "there is no `open`").note(None, "`for line in lines(path)` goes over the lines, `read(path)` gives the whole text, `write(path, text)` makes a file")),
             _ => {
                 let d = Diag::new("E020", ns, format!("there is no function `{}`", n));

@@ -75,6 +75,21 @@ pub unsafe extern "C" fn rt_sink_line(c: C) {
 pub unsafe extern "C" fn rt_pad_from(c: C) {
     (*c).pad = (*c).sink().len();
 }
+pub unsafe extern "C" fn rt_put_percent(c: C) {
+    (*c).sink().push(b'%');
+}
+/// Commas between the thousands of the number written since `rt_pad_from`.
+pub unsafe extern "C" fn rt_commas(c: C) {
+    let from = (*c).pad;
+    let v = (*c).sink();
+    let s = from + v[from..].starts_with(b"-") as usize;
+    let n = v[s..].iter().take_while(|b| b.is_ascii_digit()).count();
+    let mut i = n;
+    while i > 3 {
+        i -= 3;
+        v.insert(s + i, b',');
+    }
+}
 /// Fills what was written since `rt_pad_from` up to `w` characters.
 pub unsafe extern "C" fn rt_pad(c: C, w: usize, align: i64) {
     let from = (*c).pad;
@@ -1045,6 +1060,57 @@ pub unsafe extern "C" fn rt_builtin(c: C, b: i64, ty: Ty, a: *const i64, o: *mut
                 v.extend_from_slice(str_of((h.data as *const i64).add(i * 2)));
             }
             out_str!(v)
+        }
+        Bi::Parts => {
+            let n = (*(*a as *const Arr)).len as i64;
+            if n != *a.add(1) {
+                return c.trap(format!("{} variables take these apart, and there {} {}", *a.add(1), if n == 1 { "is" } else { "are" }, n));
+            }
+            *o = *a;
+        }
+        Bi::ArrConcat => {
+            let T::Array(e) = op.t.get(ty) else { unreachable!() };
+            let (x, y) = (&*(*a as *const Arr), &*(*a.add(1) as *const Arr));
+            let st = op.t.stride(e);
+            let ar: *mut _ = &mut c.arena;
+            let r = new_arr(ar, x.len + y.len, x.len + y.len, st);
+            for (h, at) in [(x, 0), (y, x.len)] {
+                let to = (*r).data.add(at * st);
+                if op.t.has_container(e) {
+                    for i in 0..h.len {
+                        op.copy(e, h.data.add(i * st) as _, to.add(i * st) as _, ar, false);
+                    }
+                } else {
+                    std::ptr::copy_nonoverlapping(h.data, to, h.len * st);
+                }
+            }
+            *o = r as i64;
+        }
+        // `a & b`, `a - b` and `a | b` of two sets, in the order of `a` and then `b`.
+        Bi::SetOp => {
+            let (k, _, kw, ew) = map_shape(&op, ty);
+            let (x, y) = (&*(*a as *const Map), &*(*a.add(1) as *const Map));
+            let r = new_map(&mut c.arena);
+            let is = k == STR;
+            let how = *a.add(2);
+            for (h, second) in [(x, false), (y, true)] {
+                if second && how != 2 {
+                    break;
+                }
+                for i in 0..h.used {
+                    let p = h.entry(i, ew);
+                    if *p == 0 || *p.add(1 + kw) == 0 {
+                        continue;
+                    }
+                    let (k0, k1) = (*p.add(1) as i64, if is { *p.add(2) as i64 } else { 0 });
+                    let has = how != 2 && y.find(is, k0, k1, ew).is_some_and(|j| *y.entry(j, ew).add(1 + kw) != 0);
+                    if how == 2 || has == (how == 0) {
+                        let (q, _) = (*r).slot(is, k0, k1, ew, false);
+                        *q.add(1 + kw) = 1;
+                    }
+                }
+            }
+            *o = r as i64;
         }
         Bi::ArrFirst | Bi::ArrLast => {
             let T::Array(e) = op.t.get(ty) else { unreachable!() };

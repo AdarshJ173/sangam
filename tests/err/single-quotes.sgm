@@ -1,7 +1,0 @@
-//! E001 4
-//! E022 5
-fn main() {
-    let s = 'it\'s "x"'
-    let y: int = "z"
-    print("{s} {y}")
-}

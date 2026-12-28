@@ -13,6 +13,7 @@ pub enum TyKind {
     Named(String),
     Array(Box<TyX>),
     Map(Box<TyX>, Box<TyX>),
+    Tuple(Vec<TyX>),
 }
 #[derive(Clone, Debug)]
 pub struct TyX {
@@ -45,6 +46,10 @@ pub struct Fmt {
     pub width: u32,
     /// `<`, `>`, `^`, `0` for zeros in front, or 0: numbers to the right, everything else to the left.
     pub align: u8,
+    /// `{n:,}`: commas between thousands.
+    pub comma: bool,
+    /// `{x:.1%}`: a share as a percentage.
+    pub percent: bool,
 }
 #[derive(Clone, Debug)]
 pub enum StrPieceX {
@@ -64,6 +69,7 @@ pub enum ExprKind {
     Neg(Box<Expr>),
     Not(Box<Expr>),
     Call(Box<Expr>, Vec<Arg>),
+    Tuple(Vec<Expr>),
     Method(Box<Expr>, Name, Vec<Arg>),
     Index(Box<Expr>, Box<Expr>),
     Slice(Box<Expr>, Option<Box<Expr>>, Option<Box<Expr>>),
@@ -111,6 +117,8 @@ pub enum StmtKind {
     Break,
     Continue,
     Assert(Expr),
+    /// Several that stand for one, as `let a, b = f()` does.
+    Group(Vec<Stmt>),
 }
 #[derive(Clone, Debug)]
 pub struct Stmt {

@@ -62,3 +62,48 @@ test "largest and smallest text" {
     }
     assert all == "c9"
 }
+fn both(x: int) -> (int, str) { return x + 1, 'q' }
+fn pick(xs: [(str, int)]) -> str { return max(xs, key=lambda p: p[1])[0] }
+test "tuples" {
+    let a, b = both(3)
+    let (c, _) = both(a)
+    var x = 1
+    var y = 2
+    x, y = y, x
+    assert a == 4 and b == "q" and c == 5 and x == 2 and y == 1
+    var rows = []
+    for i, w in enumerate(["b", "a", "c"], 1) { rows.append((w, i * i)) }
+    assert sorted(rows) == [("a", 4), ("b", 1), ("c", 9)] and rows[-1][1] == 9 and pick(rows) == "c"
+    var n = 0
+    for w, k in rows { n += k * len(w) }
+    flow w, k in rows { n += k }
+    assert n == 28 and to_json(rows[0]) == r'["b",1]'
+    let k, v = "a=b".split('=')
+    assert k + v == "ab"
+    assert [p + q for p, q in zip([1, 2, 3], [10, 20])] == [11, 22]
+    var by = {}
+    for w, i in rows { by[w].push((i, w)) }
+    assert by["c"] == [(9, "c")]
+}
+test "records without a type" {
+    let rows = [{name: w, n: len(w)} for w in ["bb", "a"]]
+    var more = []
+    more.push({name: "ccc", n: 3})
+    assert rows[1].name == "a" and sorted(rows, key=lambda r: r.n)[0].n == 1 and more[0].name == "ccc"
+    let all = rows + more
+    assert len(all) == 3 and sum(r.n for r in all) == 6 and [1] + [2, 3] == [1, 2, 3]
+}
+test "sets" {
+    let a = set(['x', "y", 'x'])
+    let b = set(["y", "z"])
+    assert sorted(a & b) == ["y"] and sorted(a | b) == ["x", "y", "z"] and sorted(a - b) == ["x"] and len(a) == 2
+    assert any(x > 2 for x in [1, 3]) and !any([false]) and all(x > 0 for x in [1, 3]) and !all([true, false])
+    var seen: {str} = {}
+    seen.add('it\'s "x"')
+    assert 'it\'s "x"' in seen and 'a{1 + 1}' == "a2" and r'\d{2}"' == "\\d\{2}\"" and "{'a' + 'b'}" == "ab"
+}
+test "formats" {
+    let x = 1234567.891
+    assert "{x:,.2f}|{x:>15,.1f}|{1234567:,}|{-1234:,}|{-123:,}" == "1,234,567.89|    1,234,567.9|1,234,567|-1,234|-123"
+    assert "{0.1234:.1%}|{0.5:8.0%}|{'abcdef':.3}|{12:5d}|{'q':>4s}|{x:f}|{5:.2f}" == "12.3%|     50%|abc|   12|   q|1234567.891000|5.00"
+}
