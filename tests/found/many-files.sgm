@@ -1,0 +1,18 @@
+// Found by bench/jobs/tree, which searches the Linux kernel (98,264 files). To make a small input:
+//
+//     mkdir /tmp/many && python3 -c "for i in range(70000): open(f'/tmp/many/{i}.txt', 'w').write('x\n')"
+//     sangam run tests/found/many-files.sgm /tmp/many
+//
+// Expected: 70000
+// Got: error[R004]: can't read `/tmp/many/39465.txt`: Cannot allocate memory (os error 12)
+// Every file read stays mapped until the program ends, with two maps each, and Linux allows a process 65,530.
+//
+// It is also slow before it stops: 3.3 s of CPU for 32,000 one-line files, and the time per file grows with the
+// number already read. There are four `statx` calls for each file.
+fn main(dir: str) reads dir {
+    var n = 0
+    for path in files(dir + "/*") {
+        for l in lines(path) { n += 1 }
+    }
+    print(n)
+}
