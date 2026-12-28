@@ -110,7 +110,7 @@ Sangam, run again unchanged: 241 (230–247) ms. The program and then five edits
 
 ## Many agents at once
 
-Compiler at commit `80a560c`, on the real data. `swarm.py` has the questions and programs.
+Compiler at commit `484e065`, on the real data. `swarm.py` has the questions and programs.
 
 ### Each process asks for the ten highest places by a different column of the 98 MB CSV, all 4 cores
 
@@ -118,14 +118,30 @@ Seconds until the last answer, and in brackets the processor seconds of all proc
 
 | Tool | 1 at once | 4 at once | 16 at once | 64 at once |
 |---|--:|--:|--:|--:|
-| **Sangam** | 0.02 (0.0) | 0.06 (0.2) | 0.17 (0.7) | 0.83 (3.5) |
-| DuckDB, loaded first | 0.06 (0.1) | 0.09 (0.3) | 0.27 (1.0) | 1.10 (5.2) |
-| Polars | 0.22 (0.3) | 0.41 (1.4) | 1.31 (5.2) | 7.38 (29.5) |
-| DuckDB | 0.20 (0.5) | 0.41 (1.6) | 1.50 (6.0) | 7.81 (31.2) |
-| mawk | 0.32 (0.3) | 0.48 (1.6) | 1.32 (5.3) | 7.10 (28.1) |
-| Python | 2.36 (2.3) | 2.59 (9.6) | 9.00 (35.7) | 40.39 (161.4) |
-| Blood, dev build | 1.05 (1.8) | 1.58 (6.0) | 7.36 (29.2) |  |
-| Blood | 1.87 (3.0) | 3.26 (12.1) | 14.47 (57.4) |  |
+| **Sangam** | 0.02 (0.0) | 0.07 (0.2) | 0.21 (0.9) | 0.78 (3.4) |
+| DuckDB, loaded first | 0.07 (0.1) | 0.10 (0.4) | 0.38 (1.5) | 1.39 (6.0) |
+| mawk | 0.33 (0.3) | 0.57 (2.1) | 1.87 (7.3) | 7.52 (30.1) |
+| Polars | 0.23 (0.3) | 0.45 (1.6) | 1.79 (7.1) | 7.59 (30.1) |
+| DuckDB | 0.20 (0.5) | 0.56 (2.1) | 1.97 (7.9) | 8.40 (33.4) |
+| Python | 2.13 (2.1) | 3.42 (12.4) | 13.39 (53.4) | 49.48 (197.6) |
+| Blood | 1.86 (3.0) | 3.62 (13.9) | 17.20 (68.4) |  |
+| Blood, dev build | 1.09 (1.8) | 1.93 (7.3) | 9.03 (35.6) |  |
+
+## Many agents at once
+
+Compiler at commit `484e065`, on the real data. `swarm.py` has the questions and programs.
+
+### Each process counts a different word in the Linux kernel source, all 4 cores
+
+Seconds until the last answer, and in brackets the processor seconds of all processes together.
+
+| Tool | 1 at once | 4 at once | 16 at once | 64 at once |
+|---|--:|--:|--:|--:|
+| **Sangam** | 0.24 (0.9) | 0.77 (3.0) | 3.28 (13.2) | 13.15 (54.1) |
+| ripgrep | 0.25 (1.0) | 0.90 (3.6) | 3.84 (15.3) | 14.61 (58.8) |
+| GNU grep | 0.74 (0.7) | 1.23 (4.4) | 4.78 (18.9) | 19.00 (75.6) |
+| git grep | 0.60 (1.4) | 1.33 (5.0) | 5.46 (21.5) | 25.69 (102.1) |
+| Python | 1.92 (1.9) | 6.43 (15.3) | 14.15 (47.9) | 46.65 (179.1) |
 
 ## Versions
 

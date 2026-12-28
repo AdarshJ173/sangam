@@ -1,0 +1,795 @@
+{
+ "kind": "swarm",
+ "when": "2026-12-28T14:07:11Z",
+ "commit": "9165e35",
+ "compiler": "484e065",
+ "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+ "cores": 4,
+ "memory_mb": 16087,
+ "kernel": "6.18.44-fc-v5796",
+ "machine": "bench-1",
+ "versions": {
+  "rust": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "gcc": "13.3.0",
+  "go": "go version go1.27.5 linux/amd64",
+  "blood": "blood 0.0.25 (store vintage #e480e909)",
+  "python": "Python 3.13.18",
+  "node": "v22.24.0",
+  "bun": "1.4.5",
+  "duckdb, polars, numpy, pandas": "2.0.1 2.2.0 2.5.3 3.0.5",
+  "jq": "jq-1.7",
+  "ripgrep": "ripgrep 14.1.0",
+  "grep": "grep (GNU grep) 3.11",
+  "git": "git version 2.43.0"
+ },
+ "rows": [
+  {
+   "job": "tree",
+   "n": 1,
+   "cores": 0.0,
+   "tool": "Sangam",
+   "samples": [
+    {
+     "total": 0.2422,
+     "median": 0.2423,
+     "cpu": 0.878,
+     "mb": 60,
+     "read_mb": 1099,
+     "agrees": 1
+    },
+    {
+     "total": 0.2392,
+     "median": 0.2389,
+     "cpu": 0.869,
+     "mb": 53,
+     "read_mb": 1099,
+     "agrees": 1
+    },
+    {
+     "total": 0.2153,
+     "median": 0.2152,
+     "cpu": 0.777,
+     "mb": 52,
+     "read_mb": 1099,
+     "agrees": 1
+    },
+    {
+     "total": 0.2106,
+     "median": 0.2104,
+     "cpu": 0.755,
+     "mb": 60,
+     "read_mb": 1099,
+     "agrees": 1
+    },
+    {
+     "total": 0.2495,
+     "median": 0.2492,
+     "cpu": 0.903,
+     "mb": 64,
+     "read_mb": 1099,
+     "agrees": 1
+    }
+   ]
+  },
+  {
+   "job": "tree",
+   "n": 1,
+   "cores": 0.0,
+   "tool": "ripgrep",
+   "samples": [
+    {
+     "total": 0.2514,
+     "median": 0.2508,
+     "cpu": 0.968,
+     "mb": 18,
+     "read_mb": 1703,
+     "agrees": 1
+    },
+    {
+     "total": 0.2486,
+     "median": 0.2482,
+     "cpu": 0.952,
+     "mb": 18,
+     "read_mb": 1703,
+     "agrees": 1
+    },
+    {
+     "total": 0.2622,
+     "median": 0.2619,
+     "cpu": 1.003,
+     "mb": 18,
+     "read_mb": 1703,
+     "agrees": 1
+    },
+    {
+     "total": 0.261,
+     "median": 0.2605,
+     "cpu": 1.007,
+     "mb": 18,
+     "read_mb": 1703,
+     "agrees": 1
+    },
+    {
+     "total": 0.2414,
+     "median": 0.2411,
+     "cpu": 0.906,
+     "mb": 18,
+     "read_mb": 1703,
+     "agrees": 1
+    }
+   ]
+  },
+  {
+   "job": "tree",
+   "n": 1,
+   "cores": 0.0,
+   "tool": "git grep",
+   "samples": [
+    {
+     "total": 0.5913,
+     "median": 0.5914,
+     "cpu": 1.4,
+     "mb": 95,
+     "read_mb": 1735,
+     "agrees": 1
+    },
+    {
+     "total": 0.6028,
+     "median": 0.6025,
+     "cpu": 1.436,
+     "mb": 99,
+     "read_mb": 1735,
+     "agrees": 1
+    },
+    {
+     "total": 0.6904,
+     "median": 0.6901,
+     "cpu": 1.551,
+     "mb": 96,
+     "read_mb": 1735,
+     "agrees": 1
+    },
+    {
+     "total": 0.6099,
+     "median": 0.6095,
+     "cpu": 1.441,
+     "mb": 102,
+     "read_mb": 1735,
+     "agrees": 1
+    },
+    {
+     "total": 0.5972,
+     "median": 0.5968,
+     "cpu": 1.404,
+     "mb": 101,
+     "read_mb": 1735,
+     "agrees": 1
+    }
+   ]
+  },
+  {
+   "job": "tree",
+   "n": 1,
+   "cores": 0.0,
+   "tool": "GNU grep",
+   "samples": [
+    {
+     "total": 0.7467,
+     "median": 0.7462,
+     "cpu": 0.747,
+     "mb": 18,
+     "read_mb": 1703,
+     "agrees": 1
+    },
+    {
+     "total": 0.7036,
+     "median": 0.7034,
+     "cpu": 0.703,
+     "mb": 18,
+     "read_mb": 1703,
+     "agrees": 1
+    },
+    {
+     "total": 0.8394,
+     "median": 0.839,
+     "cpu": 0.837,
+     "mb": 18,
+     "read_mb": 1703,
+     "agrees": 1
+    },
+    {
+     "total": 0.7395,
+     "median": 0.7392,
+     "cpu": 0.74,
+     "mb": 18,
+     "read_mb": 1703,
+     "agrees": 1
+    },
+    {
+     "total": 0.7388,
+     "median": 0.7387,
+     "cpu": 0.737,
+     "mb": 18,
+     "read_mb": 1703,
+     "agrees": 1
+    }
+   ]
+  },
+  {
+   "job": "tree",
+   "n": 1,
+   "cores": 0.0,
+   "tool": "Python",
+   "samples": [
+    {
+     "total": 1.9723,
+     "median": 1.9715,
+     "cpu": 1.968,
+     "mb": 57,
+     "read_mb": 1703,
+     "agrees": 1
+    },
+    {
+     "total": 1.7905,
+     "median": 1.7901,
+     "cpu": 1.786,
+     "mb": 57,
+     "read_mb": 1703,
+     "agrees": 1
+    },
+    {
+     "total": 1.8965,
+     "median": 1.8958,
+     "cpu": 1.893,
+     "mb": 57,
+     "read_mb": 1703,
+     "agrees": 1
+    },
+    {
+     "total": 2.0097,
+     "median": 2.0092,
+     "cpu": 2.0,
+     "mb": 57,
+     "read_mb": 1703,
+     "agrees": 1
+    },
+    {
+     "total": 1.9159,
+     "median": 1.9151,
+     "cpu": 1.906,
+     "mb": 57,
+     "read_mb": 1703,
+     "agrees": 1
+    }
+   ]
+  },
+  {
+   "job": "tree",
+   "n": 4,
+   "cores": 0.0,
+   "tool": "Sangam",
+   "samples": [
+    {
+     "total": 0.8465,
+     "median": 0.7442,
+     "cpu": 3.29,
+     "mb": 79,
+     "read_mb": 4396,
+     "agrees": 4
+    },
+    {
+     "total": 0.7531,
+     "median": 0.702,
+     "cpu": 2.95,
+     "mb": 70,
+     "read_mb": 4396,
+     "agrees": 4
+    },
+    {
+     "total": 0.8133,
+     "median": 0.7992,
+     "cpu": 3.227,
+     "mb": 62,
+     "read_mb": 4396,
+     "agrees": 4
+    },
+    {
+     "total": 0.7342,
+     "median": 0.7124,
+     "cpu": 2.911,
+     "mb": 75,
+     "read_mb": 4396,
+     "agrees": 4
+    },
+    {
+     "total": 0.7728,
+     "median": 0.7584,
+     "cpu": 3.041,
+     "mb": 63,
+     "read_mb": 4396,
+     "agrees": 4
+    }
+   ]
+  },
+  {
+   "job": "tree",
+   "n": 4,
+   "cores": 0.0,
+   "tool": "ripgrep",
+   "samples": [
+    {
+     "total": 0.8246,
+     "median": 0.7758,
+     "cpu": 3.272,
+     "mb": 19,
+     "read_mb": 6813,
+     "agrees": 4
+    },
+    {
+     "total": 1.018,
+     "median": 0.9597,
+     "cpu": 4.043,
+     "mb": 19,
+     "read_mb": 6813,
+     "agrees": 4
+    },
+    {
+     "total": 0.9043,
+     "median": 0.8693,
+     "cpu": 3.586,
+     "mb": 19,
+     "read_mb": 6813,
+     "agrees": 4
+    },
+    {
+     "total": 1.0335,
+     "median": 0.9922,
+     "cpu": 4.1,
+     "mb": 19,
+     "read_mb": 6813,
+     "agrees": 4
+    },
+    {
+     "total": 0.8925,
+     "median": 0.8746,
+     "cpu": 3.526,
+     "mb": 19,
+     "read_mb": 6813,
+     "agrees": 4
+    }
+   ]
+  },
+  {
+   "job": "tree",
+   "n": 4,
+   "cores": 0.0,
+   "tool": "GNU grep",
+   "samples": [
+    {
+     "total": 1.229,
+     "median": 1.1596,
+     "cpu": 4.383,
+     "mb": 19,
+     "read_mb": 6814,
+     "agrees": 4
+    },
+    {
+     "total": 1.2932,
+     "median": 1.1698,
+     "cpu": 4.47,
+     "mb": 19,
+     "read_mb": 6814,
+     "agrees": 4
+    },
+    {
+     "total": 1.2928,
+     "median": 1.1301,
+     "cpu": 4.447,
+     "mb": 19,
+     "read_mb": 6814,
+     "agrees": 4
+    },
+    {
+     "total": 1.1373,
+     "median": 1.0412,
+     "cpu": 4.041,
+     "mb": 19,
+     "read_mb": 6814,
+     "agrees": 4
+    },
+    {
+     "total": 1.0338,
+     "median": 0.9323,
+     "cpu": 3.548,
+     "mb": 19,
+     "read_mb": 6814,
+     "agrees": 4
+    }
+   ]
+  },
+  {
+   "job": "tree",
+   "n": 4,
+   "cores": 0.0,
+   "tool": "git grep",
+   "samples": [
+    {
+     "total": 1.3969,
+     "median": 1.3733,
+     "cpu": 5.033,
+     "mb": 97,
+     "read_mb": 6943,
+     "agrees": 4
+    },
+    {
+     "total": 1.3269,
+     "median": 1.263,
+     "cpu": 5.064,
+     "mb": 94,
+     "read_mb": 6943,
+     "agrees": 4
+    },
+    {
+     "total": 1.5398,
+     "median": 1.5077,
+     "cpu": 5.626,
+     "mb": 95,
+     "read_mb": 6943,
+     "agrees": 4
+    },
+    {
+     "total": 1.2435,
+     "median": 1.164,
+     "cpu": 4.599,
+     "mb": 100,
+     "read_mb": 6943,
+     "agrees": 4
+    },
+    {
+     "total": 1.3056,
+     "median": 1.2572,
+     "cpu": 5.04,
+     "mb": 98,
+     "read_mb": 6943,
+     "agrees": 4
+    }
+   ]
+  },
+  {
+   "job": "tree",
+   "n": 4,
+   "cores": 0.0,
+   "tool": "Python",
+   "samples": [
+    {
+     "total": 7.4952,
+     "median": 3.335,
+     "cpu": 16.478,
+     "mb": 57,
+     "read_mb": 6812,
+     "agrees": 4
+    },
+    {
+     "total": 7.012,
+     "median": 3.2824,
+     "cpu": 15.635,
+     "mb": 57,
+     "read_mb": 6812,
+     "agrees": 4
+    },
+    {
+     "total": 6.4297,
+     "median": 3.4233,
+     "cpu": 15.288,
+     "mb": 57,
+     "read_mb": 6812,
+     "agrees": 4
+    },
+    {
+     "total": 5.9167,
+     "median": 3.2361,
+     "cpu": 14.557,
+     "mb": 57,
+     "read_mb": 6812,
+     "agrees": 4
+    },
+    {
+     "total": 6.3051,
+     "median": 3.1695,
+     "cpu": 14.682,
+     "mb": 57,
+     "read_mb": 6812,
+     "agrees": 4
+    }
+   ]
+  },
+  {
+   "job": "tree",
+   "n": 16,
+   "cores": 0.0,
+   "tool": "Sangam",
+   "samples": [
+    {
+     "total": 3.0114,
+     "median": 2.9107,
+     "cpu": 11.982,
+     "mb": 68,
+     "read_mb": 17583,
+     "agrees": 16
+    },
+    {
+     "total": 3.281,
+     "median": 3.2505,
+     "cpu": 13.18,
+     "mb": 70,
+     "read_mb": 17583,
+     "agrees": 16
+    },
+    {
+     "total": 3.4351,
+     "median": 3.3854,
+     "cpu": 13.706,
+     "mb": 73,
+     "read_mb": 17583,
+     "agrees": 16
+    },
+    {
+     "total": 3.4143,
+     "median": 3.3736,
+     "cpu": 13.636,
+     "mb": 71,
+     "read_mb": 17583,
+     "agrees": 16
+    },
+    {
+     "total": 3.2419,
+     "median": 3.1547,
+     "cpu": 12.873,
+     "mb": 80,
+     "read_mb": 17583,
+     "agrees": 16
+    }
+   ]
+  },
+  {
+   "job": "tree",
+   "n": 16,
+   "cores": 0.0,
+   "tool": "ripgrep",
+   "samples": [
+    {
+     "total": 3.5083,
+     "median": 3.4635,
+     "cpu": 14.092,
+     "mb": 21,
+     "read_mb": 27248,
+     "agrees": 16
+    },
+    {
+     "total": 3.8424,
+     "median": 3.7989,
+     "cpu": 15.262,
+     "mb": 22,
+     "read_mb": 27248,
+     "agrees": 16
+    },
+    {
+     "total": 3.9706,
+     "median": 3.8737,
+     "cpu": 15.799,
+     "mb": 22,
+     "read_mb": 27248,
+     "agrees": 16
+    },
+    {
+     "total": 3.89,
+     "median": 3.838,
+     "cpu": 15.466,
+     "mb": 22,
+     "read_mb": 27248,
+     "agrees": 16
+    },
+    {
+     "total": 3.5905,
+     "median": 3.5229,
+     "cpu": 14.285,
+     "mb": 22,
+     "read_mb": 27248,
+     "agrees": 16
+    }
+   ]
+  },
+  {
+   "job": "tree",
+   "n": 16,
+   "cores": 0.0,
+   "tool": "GNU grep",
+   "samples": [
+    {
+     "total": 4.4812,
+     "median": 4.1961,
+     "cpu": 17.831,
+     "mb": 21,
+     "read_mb": 27251,
+     "agrees": 16
+    },
+    {
+     "total": 4.7746,
+     "median": 4.5529,
+     "cpu": 18.698,
+     "mb": 22,
+     "read_mb": 27251,
+     "agrees": 16
+    },
+    {
+     "total": 4.777,
+     "median": 4.4745,
+     "cpu": 18.914,
+     "mb": 22,
+     "read_mb": 27251,
+     "agrees": 16
+    },
+    {
+     "total": 4.826,
+     "median": 4.532,
+     "cpu": 19.034,
+     "mb": 22,
+     "read_mb": 27251,
+     "agrees": 16
+    },
+    {
+     "total": 4.7981,
+     "median": 4.5886,
+     "cpu": 18.925,
+     "mb": 22,
+     "read_mb": 27251,
+     "agrees": 16
+    }
+   ]
+  },
+  {
+   "job": "tree",
+   "n": 16,
+   "cores": 0.0,
+   "tool": "git grep",
+   "samples": [
+    {
+     "total": 4.1912,
+     "median": 4.1116,
+     "cpu": 16.713,
+     "mb": 106,
+     "read_mb": 27765,
+     "agrees": 16
+    },
+    {
+     "total": 5.2635,
+     "median": 4.9708,
+     "cpu": 20.821,
+     "mb": 105,
+     "read_mb": 27765,
+     "agrees": 16
+    },
+    {
+     "total": 5.9802,
+     "median": 5.8087,
+     "cpu": 23.695,
+     "mb": 102,
+     "read_mb": 27765,
+     "agrees": 16
+    },
+    {
+     "total": 5.5321,
+     "median": 5.3114,
+     "cpu": 21.849,
+     "mb": 103,
+     "read_mb": 27765,
+     "agrees": 16
+    },
+    {
+     "total": 5.4557,
+     "median": 5.2138,
+     "cpu": 21.534,
+     "mb": 102,
+     "read_mb": 27765,
+     "agrees": 16
+    }
+   ]
+  },
+  {
+   "job": "tree",
+   "n": 16,
+   "cores": 0.0,
+   "tool": "Python",
+   "samples": [
+    {
+     "total": 14.1512,
+     "median": 10.7203,
+     "cpu": 47.875,
+     "mb": 57,
+     "read_mb": 27249,
+     "agrees": 16
+    }
+   ]
+  },
+  {
+   "job": "tree",
+   "n": 64,
+   "cores": 0.0,
+   "tool": "Sangam",
+   "samples": [
+    {
+     "total": 13.1532,
+     "median": 13.2086,
+     "cpu": 54.109,
+     "mb": 73,
+     "read_mb": 70334,
+     "agrees": 64
+    }
+   ]
+  },
+  {
+   "job": "tree",
+   "n": 64,
+   "cores": 0.0,
+   "tool": "ripgrep",
+   "samples": [
+    {
+     "total": 14.6065,
+     "median": 13.9953,
+     "cpu": 58.826,
+     "mb": 26,
+     "read_mb": 108990,
+     "agrees": 64
+    }
+   ]
+  },
+  {
+   "job": "tree",
+   "n": 64,
+   "cores": 0.0,
+   "tool": "GNU grep",
+   "samples": [
+    {
+     "total": 19.0004,
+     "median": 18.0053,
+     "cpu": 75.586,
+     "mb": 26,
+     "read_mb": 108999,
+     "agrees": 64
+    }
+   ]
+  },
+  {
+   "job": "tree",
+   "n": 64,
+   "cores": 0.0,
+   "tool": "git grep",
+   "samples": [
+    {
+     "total": 25.6894,
+     "median": 25.0255,
+     "cpu": 102.126,
+     "mb": 105,
+     "read_mb": 111053,
+     "agrees": 64
+    }
+   ]
+  },
+  {
+   "job": "tree",
+   "n": 64,
+   "cores": 0.0,
+   "tool": "Python",
+   "samples": [
+    {
+     "total": 46.6527,
+     "median": 41.2546,
+     "cpu": 179.085,
+     "mb": 57,
+     "read_mb": 108995,
+     "agrees": 64
+    }
+   ]
+  }
+ ]
+}
