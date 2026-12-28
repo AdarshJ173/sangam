@@ -1,0 +1,5 @@
+// Expected: 07 and 07, as in Python and Rust: months, hours and minutes need it.
+// Got: ` 7` and ` 7`. The 0 is accepted and ignored, so a date comes out as 2026- 1-05 with no error.
+fn main() {
+    print("{7:02} {7:>02}")
+}
