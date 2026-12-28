@@ -160,9 +160,17 @@ fn fuzz_csv() {
 fn fuzz_scan() {
     fuzz("fuzz_scan.py")
 }
+/// Different programs over files that change, with stored results and without.
+#[test]
+fn fuzz_store() {
+    fuzz_some("fuzz_store.py", "40")
+}
 fn fuzz(f: &str) {
+    fuzz_some(f, "300")
+}
+fn fuzz_some(f: &str, count: &str) {
     let f = format!("{}/tests/{}", env!("CARGO_MANIFEST_DIR"), f);
-    let Ok(o) = Command::new("python3").args(["-I", &f, "300"]).env("SANGAM", env!("CARGO_BIN_EXE_sangam")).output() else { return };
+    let Ok(o) = Command::new("python3").args(["-I", &f, count]).env("SANGAM", env!("CARGO_BIN_EXE_sangam")).output() else { return };
     assert!(o.status.success(), "{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
 }
 
