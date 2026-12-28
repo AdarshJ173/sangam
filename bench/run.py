@@ -223,6 +223,8 @@ def bench(job, args, a, only):
                 if os.path.exists(t.run[0]):
                     os.remove(t.run[0])  # Go skips linking when the old program is still right
                 build(t, "cold")
+            elif t.build and not os.path.exists(t.run[0]):
+                build(t, None)  # untimed: cleaning up for another Rust program's first build took this one along
             if t.name == "sangam":
                 shutil.rmtree(t.cache, ignore_errors=True)
             r, out = execute(t.run + given[t.name], a.limit, t.env)

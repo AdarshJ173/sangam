@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """35 different questions about one real file, one after another, repeated, in a new order each time.
 
-    python3 bench/followups.py [--files crates,covid] [--rounds 6] [--save experiments/followups/results.jsonl]
+    python3 bench/followups.py [--set followups|harder] [--files crates,covid] [--rounds 6] [--save experiments/followups/results.jsonl]
 
-The questions are those of experiments/followups/run.py, and each repeat adds one line to its result file, with the
+The questions are those of experiments/followups/run.py, or with `--set harder` those of experiments/harder, and each repeat adds one line to its result file, with the
 same fields and a few more. In each repeat every contender gets the questions in the same order (the first two
 repeats keep the original order, the others shuffle it), and the contenders take turns in a new order too:
 
@@ -26,11 +26,14 @@ import duckdb
 
 from run import ENV, HERE, ROOT, SGM, machine, quiet
 
-spec = importlib.util.spec_from_file_location("questions", f"{ROOT}/experiments/followups/run.py")
+SETS = {"followups": "experiments/followups/run.py", "harder": "experiments/harder/questions.py"}
+SET = next((a.split("=")[-1] if "=" in a else sys.argv[i + 1] for i, a in enumerate(sys.argv) if a.startswith("--set")), "followups")
+spec = importlib.util.spec_from_file_location("questions", f"{ROOT}/{SETS[SET]}")
 Q = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(Q)
 DATA = f"{HERE}/data/real"
 FILES = {"crates": (f"{DATA}/crates.jsonl", "read_json", Q.crates), "covid": (f"{DATA}/covid.csv", "read_csv", Q.covid)}
+DEPS = getattr(Q, "DEPS", "STRUCT(name VARCHAR)[]")  # only the parts of this field that the questions use
 
 
 def clock(cmd, env=ENV):
@@ -50,7 +53,7 @@ def source(path, reader, sql):
     used = set(re.findall(r"\w+", sql))
     names = [n for n, _ in TYPES[path] if n in used]
     if reader == "read_json":
-        cols = {n: "STRUCT(name VARCHAR)[]" if n == "deps" else t for n, t in TYPES[path] if n in used}
+        cols = {n: DEPS if n == "deps" else t for n, t in TYPES[path] if n in used}
         more = "format='newline_delimited', records=true"  # without it, a query of one field takes three times as long
     else:
         cols, more = dict(TYPES[path]), "auto_detect=false, header=true, delim=',', quote='\"', escape='\"'"
@@ -58,6 +61,11 @@ def source(path, reader, sql):
 
 
 TYPES = {}
+
+
+def raw_sql(q, src):
+    """The query with the file in place of the table, which it may name several times."""
+    return re.sub(r"\bfrom t\b", lambda _: f"from {src}", q)
 
 
 def ask(who, qs, path, reader, tmp):
@@ -78,7 +86,7 @@ def ask(who, qs, path, reader, tmp):
         return load, times, outs, kept
     if who == "duckdb_raw":
         for _, q in qs:
-            t, o = clock([*cli, "-c", q.replace(" from t ", f" from {source(path, reader, q)[1]} ", 1)])
+            t, o = clock([*cli, "-c", raw_sql(q, source(path, reader, q)[1])])
             times.append(t)
             outs.append(o)
         return load, times, outs, kept
@@ -100,7 +108,7 @@ def ask(who, qs, path, reader, tmp):
             t = time.perf_counter()
             r = c.execute(q).fetchall()
             times.append(time.perf_counter() - t)
-            outs.append("".join(f"{k} {n}\n" for k, n in r))
+            outs.append("".join(" ".join(map(str, x)) + "\n" for x in r))
         c.close()
         return load, times, outs, kept
     for _, q in qs:
@@ -116,6 +124,7 @@ WHO = ("sangam", "duckdb", "duckdb_kept_open", "duckdb_cli", "duckdb_columns", "
 
 def main():
     a = argparse.ArgumentParser()
+    a.add_argument("--set", choices=SETS, default="followups", help="the 35 questions of one kind, or the 20 harder ones")
     a.add_argument("--files", default="crates,covid")
     a.add_argument("--rounds", type=int, default=6)
     a.add_argument("--save", default="")
@@ -124,7 +133,7 @@ def main():
     ms = lambda x: round(x * 1000, 1)
     for name in a.files.split(","):
         path, reader, make = FILES[name]
-        qs = make(path)
+        qs = [q[-2:] for q in make(path)]
         with open(path, "rb") as f:  # into the page cache
             while f.read(1 << 24):
                 pass
@@ -143,7 +152,7 @@ def main():
                 for j, x, y in zip(order, R["sangam"][2], R[w][2]):
                     if not Q.same(x, y):
                         differ += 1
-                        print("differs from", w, qs[j][0], x, y, sep="\n")
+                        print("differs from", w, qs[j][0], x, y, sep="\n", flush=True)
             alone = []
             for j in order[:5]:
                 open(f"{tmp}/q.sgm", "w").write(qs[j][0])
@@ -151,7 +160,7 @@ def main():
             size = lambda p: round(os.path.getsize(p) / 1e6, 1)
             store = sum(os.path.getsize(os.path.join(d, f)) for d, _, fs in os.walk(f"{tmp}/store") for f in fs)
             each = lambda w: [ms(x) for x in R[w][1]]
-            r = {"file": name, "bytes": os.path.getsize(path), "answers_that_differ": differ, "questions_from_kept_fields": R["sangam"][3], "sangam_disk_mb": round(store / 1e6, 1), "duckdb_disk_mb": size(f"{tmp}/duckdb.db"),
+            r = {"file": name, "bytes": os.path.getsize(path), "questions": SET, "answers_that_differ": differ, "questions_from_kept_fields": R["sangam"][3], "sangam_disk_mb": round(store / 1e6, 1), "duckdb_disk_mb": size(f"{tmp}/duckdb.db"),
                  "duckdb_load_ms": ms(R["duckdb"][0]), "sangam_each_ms": each("sangam"), "sangam_no_cache_first_5_ms": [ms(x) for x in alone], "duckdb_process_each_ms": each("duckdb"), "duckdb_query_each_ms": each("duckdb_kept_open"),
                  "total_ms": {n: {w: ms(R[w][0] + sum(R[w][1][:n])) for w in WHO} for n in Q.MARKS},
                  "date": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "compiler": m["compiler"], "machine": m["machine"], "cores": m["cores"], "busy_before": state["busy_before"], "repeat": i + 1, "question_order": order, "contender_order": turns,

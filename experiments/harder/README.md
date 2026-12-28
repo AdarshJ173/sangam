@@ -39,4 +39,4 @@ One line is one place on one day, with 67 columns.
 
 ## Results
 
-None yet.
+Not timed yet. Sangam can express all twenty, and both tools give the same answers: [`questions.py`](questions.py).
