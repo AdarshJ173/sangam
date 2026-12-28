@@ -667,6 +667,15 @@ fn output_that_cannot_be_written() {
         drop(c.stdout.take());
         assert!(c.wait().unwrap().success());
     }
+    for args in [&["check", "tests/ok/best.sgm"][..], &["test", "tests/ok/best.sgm"], &["help"]] {
+        let run = |out: Stdio| Command::new(env!("CARGO_BIN_EXE_sangam")).args(args).stdout(out).stderr(Stdio::piped()).spawn().unwrap();
+        let o = run(std::fs::OpenOptions::new().write(true).open("/dev/full").unwrap().into()).wait_with_output().unwrap();
+        assert_eq!(o.status.code(), Some(1));
+        assert!(String::from_utf8_lossy(&o.stderr).contains("can't write the output"));
+        let mut c = run(Stdio::piped());
+        drop(c.stdout.take());
+        assert!(c.wait().unwrap().success());
+    }
 }
 
 /// A link inside a declared place doesn't let a program write outside of it, and files that a pattern
@@ -739,7 +748,7 @@ fn names_of_columns_and_keys() {
         assert_eq!((r.1.as_str(), r.2.as_str()), ("GET\nGET\nPUT\n-\n", ""));
         let r = js("{\"a-b\":1,\"a.b\":2}\n", "a_b: int", "r.a_b");
         assert_eq!(r.1, "1\n");
-        assert!(r.2.contains("two keys of a record can be read as `a_b`"));
+        assert!(r.2.contains("two keys that can be read as `a_b`"));
         assert_eq!(js("{\"Growth (%)\":1.5,\"_id\":7}\n", "Growth: float, id = 0", "r.Growth, r.id").1, "1.5 0\n");
     }
     std::fs::write(format!("{}/f.csv", d), "\"Date/Time\",\"Lat\",Price,Price ($)\n\"4/1/2014 0:11:00\",40.769,1,2\n").unwrap();

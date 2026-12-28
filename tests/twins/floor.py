@@ -20,3 +20,10 @@ n = 7
 j = k // n
 half = (k * 20 + n) // (n * 2)
 print(j, half, k // abs(-7), k // (n + 1), k // len("abc"), k // max(1, 7), 60 // 3, k // 2.0, k // 0.5); print(k // n if k else 0)
+x = 47
+x //= 5
+y = 2
+y **= 5
+long = x + \
+    y
+print(x, y, long)

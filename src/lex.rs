@@ -27,7 +27,7 @@ pub struct Token {
 }
 
 const PUNCT: &[&str] = &[
-    "..=", "...", "**", "->", "=>", "==", "!=", "<=", ">=", "+=", "-=", "*=", "/=", "%=", "|=", "&=", "&&", "||", "..", "<<", ">>", "(", ")",
+    "..=", "...", "**=", "**", "->", "=>", "==", "!=", "<=", ">=", "+=", "-=", "*=", "/=", "%=", "|=", "&=", "&&", "||", "..", "<<", ">>", "(", ")",
     "[", "]", "{", "}", ",", ":", ";", ".", "+", "-", "*", "/", "%", "<", ">", "=", "!", "?", "|", "&", "^", "~",
 ];
 
@@ -40,6 +40,8 @@ pub fn lex(src: &str, base: usize, end: usize) -> Result<Vec<Token>, Diag> {
         let c = b[i];
         match c {
             b' ' | b'\t' | b'\r' => i += 1,
+            // The line goes on, as in Python.
+            b'\\' if src[i + 1..end].trim_start_matches([' ', '\t', '\r']).starts_with('\n') => i = i + 1 + src[i + 1..end].find('\n').unwrap() + 1,
             b'\n' => {
                 let nl = !matches!(depth.last(), Some(b'(') | Some(b'['));
                 if nl && !matches!(out.last().map(|t| &t.tok), None | Some(Tok::Newline)) {
@@ -49,8 +51,9 @@ pub fn lex(src: &str, base: usize, end: usize) -> Result<Vec<Token>, Diag> {
             }
             b'/' if b.get(i + 1) == Some(&b'/') => {
                 if floor_div(src, i, end, &out)? {
-                    out.push(Token { tok: Tok::P("//"), span: Span::new(i, i + 2) });
-                    i += 2;
+                    let set = b.get(i + 2) == Some(&b'=');
+                    out.push(Token { tok: Tok::P(if set { "//=" } else { "//" }), span: Span::new(i, i + 2 + set as usize) });
+                    i += 2 + set as usize;
                     continue;
                 }
                 while i < b.len() && b[i] != b'\n' {

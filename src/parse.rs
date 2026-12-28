@@ -665,6 +665,15 @@ impl<'a> Parser<'a> {
                 return Ok(mk(StmtKind::Assign(e, op, r), self.prev()));
             }
         }
+        for (t, f) in [("//=", "floor_div"), ("**=", "pow")] {
+            if self.at(t) {
+                let at = self.span();
+                self.bump();
+                let r = self.values()?;
+                let r = builtin(f, e.clone(), r, at);
+                return Ok(mk(StmtKind::Assign(e, AssignOp::Set, r), self.prev()));
+            }
+        }
         for (t, op) in [("max", AssignOp::Max), ("min", AssignOp::Min)] {
             if self.at(t) && self.at_n(1, "=") {
                 self.bump();

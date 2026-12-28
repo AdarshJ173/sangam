@@ -14,7 +14,7 @@ Write the Python you would write, indentation and all. It compiles in a millisec
 3. **`by = {}` gets its type from what goes in**: `by[k] += 1`, `by[k].n += 1`, `by[k].append(x)`, `by[k].add(x)`, `by[a][b] += 1`,
    `by[a, b] += 1`. A missing key or field starts at zero or empty; one that no
    `min=` or `max=` reached stops the program when read: `s.get("fastest", 0)`.
-4. **`b = a` copies** arrays, maps and records, and so does `g = groups[k]`. Changing the copy is an error unless you wrote `a.copy()`:
+4. **`b = a` copies** arrays, maps and records, and so do `g = groups[k]` and `rows.append(cur)`. Changing the copy is an error unless you wrote `a.copy()`:
    write `groups[k].append(x)`. A function changes its argument only with `mut` at both ends: `def f(mut xs: [int])`, `f(mut xs)`.
 5. No classes, no `None`, no modules but `re` and `math`, no `lambda` outside `key=`.
 
@@ -59,15 +59,13 @@ flow p in files("src/**/*.{c,h}"): ..               # and inside it `for i, line
 ## Small differences from Python
 
 - `"{x}"` inserts values in every string, with or without the `f`; a plain brace is `\{`.
-- A match is the array `[whole, group 1, ..]`, so `m[1]` or `m.group(1)`, and `[]` if there is none. Patterns have no look-ahead, look-behind or back references.
+- A match is the array `[whole, group 1, ..]`, so `m[1]` or `m.group(1)`, and `[]` if there is none. Patterns have no look-ahead, look-behind or
+  back references, and `\w`, `\d`, `\b` know ASCII only: `[\w\x80-\u{10ffff}]+` for words in other alphabets.
 - Times: `time(s)` turns ISO, web log, mail, git and `date` times into seconds; a syslog time has no year, so `time("2026 " + s, "%Y %b %d %H:%M:%S")`; `time(s, "%d.%m.%Y")` others; `format_time(t, "%Y-%m-%d %H:%M")`.
 - Reading a missing `m[k]` stops the program; `m.get(k, 0)`, `k in m`. `m.top(10)` is `most_common(10)` with ties by key; `m.sorted()` goes by key.
 - Sets are maps to `true`: `sorted(a & b)`, `a | b`, `a - b`, `len(a)`. Arrays and maps print as JSON.
 - `#` starts a comment; `//` divides, as in Python. `None` and `try` don't exist: give fields and variables a start value.
 - `s.byte_len()` is the size in bytes. `len(s)` counts characters, as in Python.
-- `b = a` copies a list, map or record. Changing `b` or `a` after that is an error, since Python would change both: write
-  `groups[k].append(x)`, or `b = a.copy()` for a copy on purpose. What is put into a list or map (`rows.append(cur)`, `{"x": a}`) is copied
-  as it is then: changing `cur` afterwards doesn't change `rows`.
 - Parameters need types: `def f(a: int, b: [str], c: {str: float}) -> (int, str):`. `def main(path: str, top: int = 10) reads path:` takes
   arguments: `sangam run job.sgm app.jsonl --top 5`.
 - `{ .. }` around a block works in place of `:` and indentation. Errors name the line and usually the fix; `sangam fix job.sgm` applies it.

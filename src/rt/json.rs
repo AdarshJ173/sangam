@@ -647,7 +647,7 @@ impl<'a> Parser<'a> {
         }
         static TOLD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
         if self.alike.1 >> i & 1 != 0 && !TOLD.swap(true, std::sync::atomic::Ordering::Relaxed) {
-            eprintln!("note: two keys of a record can be read as `{}`; the first is used", s.fields[i].name);
+            eprintln!("note: a record has two keys that can be read as `{}`; the one with that very name is used if there is one, or else the first", s.fields[i].name);
         }
         -1
     }

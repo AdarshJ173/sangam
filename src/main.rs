@@ -1,4 +1,22 @@
 #![allow(dead_code, function_casts_as_integer)]
+/// As in the standard library, but output that can't be written is an error and not a panic, and a reader that
+/// stops early, as `head` does, isn't one.
+macro_rules! print {
+    ($($t:tt)*) => { crate::say(&format!($($t)*)) };
+}
+macro_rules! println {
+    ($($t:tt)*) => { crate::say(&(format!($($t)*) + "\n")) };
+}
+fn say(s: &str) {
+    use std::io::Write;
+    let mut o = std::io::stdout().lock();
+    if let Err(e) = o.write_all(s.as_bytes()).and_then(|_| o.flush()) {
+        if e.kind() != std::io::ErrorKind::BrokenPipe {
+            eprintln!("can't write the output: {}", rt::io_text(&e));
+            std::process::exit(1);
+        }
+    }
+}
 mod ast;
 mod cache;
 mod check;
