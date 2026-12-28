@@ -78,3 +78,21 @@ Python scripts, waiting), how often a command is repeated exactly, and how often
 
   G1 has to hold in A and in B, as before. G2 is now taken over B's pieces, C and D separately, and has to
   hold in **B or D** (real people's work); C, being a benchmark, can't pass it alone.
+- 2026-12-28, after seeing how many scripts each source holds but none of their contents. B's 30 pieces
+  hold only a handful of scripts (3 in the first 16), too few for a share. So whole, recent runs are added
+  from every archive we could find on GitHub in a readable format, listed before counting:
+  - **E1** [vulcanbench-gpt63-astra-frontier-v5-traces](https://github.com/morganlinton/vulcanbench-gpt63-astra-frontier-v5-traces):
+    84 Codex CLI sessions, December 2026, start and end of each command in milliseconds.
+  - **E2** mini-swe-agent on SWE-bench tasks: [deepseek-swebench-trajectories](https://github.com/Xiaoyue0808/deepseek-swebench-trajectories),
+    [clb-72-deepseek-v4-flash-0731](https://github.com/Alex-cpu0814/clb-72-deepseek-v4-flash-0731),
+    [clb-72-glm-5-high-bailian](https://github.com/Alex-cpu0814/clb-72-glm-5-high-bailian).
+  - **E3** [TuChong-SWE-bench-Multilingual](https://github.com/tuchong-ai/TuChong-SWE-bench-Multilingual): 9 runs, Kimi K3.
+  - **E4** Terminal-Bench runs of many agents and models: [traj-visualizer-site](https://github.com/crystalxyz/traj-visualizer-site),
+    [critic-agent-eval](https://github.com/TusharBajaj07/critic-agent-eval).
+
+  Left out: a chat persona's SWE-bench runs (Yuki), and archives that hold scores but no commands.
+  Several of these ask to be kept out of training data, so nothing from them is copied into this repository;
+  only counts are.
+
+  G1 now has to hold in **every source with at least 50 scripts**. G2 is unchanged: benchmarks are reported
+  beside real people's work and can't pass it alone.
