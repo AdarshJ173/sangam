@@ -1,0 +1,60 @@
+{"ts": "2026-12-01T09:00:00Z", "level": "info", "service": "api", "user": {"id": 7}, "ms": 84.2}
+{"ts": "2026-12-01T09:01:00Z", "level": "info", "service": "pay", "user": {"id": 2}, "ms": 36.4}
+{"ts": "2026-12-01T09:02:00Z", "level": "info", "service": "pay", "user": {"id": 4}, "ms": 3.1}
+{"ts": "2026-12-01T09:03:00Z", "level": "warn", "service": "auth", "user": {"id": 2}, "ms": 22.0}
+{"ts": "2026-12-01T09:04:00Z", "level": "error", "service": "auth", "user": {"id": 1}, "ms": 140.3, "error": "timeout"}
+{"ts": "2026-12-01T09:05:00Z", "level": "info", "service": "pay", "user": {"id": 1}, "ms": 68.9}
+{"ts": "2026-12-01T09:06:00Z", "level": "warn", "service": "api", "user": {"id": 4}, "ms": 3.8}
+{"ts": "2026-12-01T09:07:00Z", "level": "info", "service": "auth", "user": {"id": 7}, "ms": 12.5}
+{"ts": "2026-12-01T09:08:00Z", "level": "info", "service": "pay", "user": {"id": 5}, "ms": 65.7}
+{"ts": "2026-12-01T09:09:00Z", "level": "info", "service": "api", "user": {"id": 4}, "ms": 37.3}
+{"ts": "2026-12-01T09:10:00Z", "level": "error", "service": "pay", "user": {"id": 2}, "ms": 66.5, "error": "timeout"}
+{"ts": "2026-12-01T09:11:00Z", "level": "warn", "service": "pay", "user": {"id": 9}, "ms": 44.6}
+{"ts": "2026-12-01T09:12:00Z", "level": "info", "service": "auth", "user": {"id": 8}, "ms": 35.9}
+{"ts": "2026-12-01T09:13:00Z", "level": "info", "service": "api", "user": {"id": 4}, "ms": 6.8}
+{"ts": "2026-12-01T09:14:00Z", "level": "info", "service": "pay", "user": {"id": 8}, "ms": 166.4}
+{"ts": "2026-12-01T09:15:00Z", "level": "warn", "service": "auth", "user": {"id": 2}, "ms": 10.1}
+{"ts": "2026-12-01T09:16:00Z", "level": "warn", "service": "api", "user": {"id": 6}, "ms": 13.2}
+{"ts": "2026-12-01T09:17:00Z", "level": "warn", "service": "auth", "user": {"id": 1}, "ms": 261.7}
+{"ts": "2026-12-01T09:18:00Z", "level": "info", "service": "pay", "user": {"id": 6}, "ms": 33.3}
+{"ts": "2026-12-01T09:19:00Z", "level": "info", "service": "pay", "user": {"id": 8}, "ms": 69.4}
+{"ts": "2026-12-01T09:20:00Z", "level": "warn", "service": "api", "user": {"id": 2}, "ms": 231.6}
+{"ts": "2026-12-01T09:21:00Z", "level": "warn", "service": "pay", "user": {"id": 2}, "ms": 5.0}
+{"ts": "2026-12-01T09:22:00Z", "level": "info", "service": "pay", "user": {"id": 8}, "ms": 26.8}
+{"ts": "2026-12-01T09:23:00Z", "level": "warn", "service": "pay", "user": {"id": 6}, "ms": 1.8}
+{"ts": "2026-12-01T09:24:00Z", "level": "warn", "service": "auth", "user": {"id": 3}, "ms": 75.5}
+{"ts": "2026-12-01T10:25:00Z", "level": "warn", "service": "api", "user": {"id": 4}, "ms": 117.0}
+{"ts": "2026-12-01T10:26:00Z", "level": "info", "service": "pay", "user": {"id": 4}, "ms": 40.6}
+{"ts": "2026-12-01T10:27:00Z", "level": "warn", "service": "api", "user": {"id": 3}, "ms": 47.7}
+{"ts": "2026-12-01T10:28:00Z", "level": "error", "service": "auth", "user": {"id": 3}, "ms": 136.9, "error": "deadlock"}
+{"ts": "2026-12-01T10:29:00Z", "level": "warn", "service": "auth", "user": {"id": 7}, "ms": 253.1}
+{"ts": "2026-12-01T10:30:00Z", "level": "info", "service": "api", "user": {"id": 3}, "ms": 13.1}
+{"ts": "2026-12-01T10:31:00Z", "level": "info", "service": "api", "user": {"id": 8}, "ms": 142.3}
+{"ts": "2026-12-01T10:32:00Z", "level": "info", "service": "auth", "user": {"id": 5}, "ms": 0.3}
+{"ts": "2026-12-01T10:33:00Z", "level": "warn", "service": "pay", "user": {"id": 6}, "ms": 75.3}
+{"ts": "2026-12-01T10:34:00Z", "level": "info", "service": "api", "user": {"id": 9}, "ms": 240.0}
+{"ts": "2026-12-01T10:35:00Z", "level": "info", "service": "auth", "user": {"id": 9}, "ms": 39.9}
+{"ts": "2026-12-01T10:36:00Z", "level": "warn", "service": "auth", "user": {"id": 2}, "ms": 52.5}
+{"ts": "2026-12-01T10:37:00Z", "level": "warn", "service": "api", "user": {"id": 4}, "ms": 5.6}
+{"ts": "2026-12-01T10:38:00Z", "level": "info", "service": "auth", "user": {"id": 3}, "ms": 9.3}
+{"ts": "2026-12-01T10:39:00Z", "level": "error", "service": "api", "user": {"id": 2}, "ms": 0.0, "error": "timeout"}
+{"ts": "2026-12-01T10:40:00Z", "level": "error", "service": "api", "user": {"id": 6}, "ms": 76.1, "error": "timeout"}
+{"ts": "2026-12-01T10:41:00Z", "level": "info", "service": "pay", "user": {"id": 7}, "ms": 12.9}
+{"ts": "2026-12-01T10:42:00Z", "level": "info", "service": "auth", "user": {"id": 6}, "ms": 51.4}
+{"ts": "2026-12-01T10:43:00Z", "level": "info", "service": "auth", "user": {"id": 8}, "ms": 52.4}
+{"ts": "2026-12-01T10:44:00Z", "level": "info", "service": "api", "user": {"id": 3}, "ms": 8.6}
+{"ts": "2026-12-01T10:45:00Z", "level": "info", "service": "pay", "user": {"id": 5}, "ms": 52.1}
+{"ts": "2026-12-01T10:46:00Z", "level": "info", "service": "pay", "user": {"id": 1}, "ms": 18.4}
+{"ts": "2026-12-01T10:47:00Z", "level": "error", "service": "auth", "user": {"id": 3}, "ms": 93.7, "error": "timeout"}
+{"ts": "2026-12-01T10:48:00Z", "level": "error", "service": "auth", "user": {"id": 2}, "ms": 95.3, "error": "deadlock"}
+{"ts": "2026-12-01T10:49:00Z", "level": "error", "service": "auth", "user": {"id": 3}, "ms": 35.2, "error": "timeout"}
+{"ts": "2026-12-01T11:50:00Z", "level": "error", "service": "pay", "user": {"id": 9}, "ms": 32.0, "error": "timeout"}
+{"ts": "2026-12-01T11:51:00Z", "level": "error", "service": "api", "user": {"id": 4}, "ms": 136.4, "error": "timeout"}
+{"ts": "2026-12-01T11:52:00Z", "level": "info", "service": "pay", "user": {"id": 8}, "ms": 35.2}
+{"ts": "2026-12-01T11:53:00Z", "level": "info", "service": "api", "user": {"id": 5}, "ms": 51.1}
+{"ts": "2026-12-01T11:54:00Z", "level": "info", "service": "pay", "user": {"id": 6}, "ms": 47.4}
+{"ts": "2026-12-01T11:55:00Z", "level": "info", "service": "auth", "user": {"id": 2}, "ms": 19.9}
+{"ts": "2026-12-01T11:56:00Z", "level": "info", "service": "auth", "user": {"id": 4}, "ms": 33.0}
+{"ts": "2026-12-01T11:57:00Z", "level": "warn", "service": "pay", "user": {"id": 1}, "ms": 52.2}
+{"ts": "2026-12-01T11:58:00Z", "level": "info", "service": "pay", "user": {"id": 2}, "ms": 144.0}
+{"ts": "2026-12-01T11:59:00Z", "level": "info", "service": "auth", "user": {"id": 4}, "ms": 52.0}

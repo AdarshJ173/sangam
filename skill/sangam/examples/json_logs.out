@@ -1,0 +1,6 @@
+api: 17 events, 17.6% errors, median 47.7 ms, worst 240.0, 8 users
+auth: 21 events, 23.8% errors, median 51.4 ms, worst 261.7, 9 users
+pay: 22 events, 9.1% errors, median 44.6 ms, worst 166.4, 8 users
+8 timeout
+2 deadlock
+exit 0

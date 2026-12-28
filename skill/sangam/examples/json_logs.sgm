@@ -1,0 +1,25 @@
+// JSON lines: count, group, percentiles. A field without a default must be in every record; other keys are ignored.
+struct User { id: int }
+struct Event { ts: str, level: str, service: str, user: User, ms: float, error: str = "" }
+struct Stat { n: int, errors: int, worst: float, ms: [float], users: {int: bool} }
+
+fn main(log: str) reads log {
+    var by: {str: Stat} = {}
+    var causes: {str: int} = {}
+    flow e in json(log, Event) {
+        by[e.service].n += 1                      // a missing key starts at zero, empty or its default
+        by[e.service].worst max= e.ms
+        by[e.service].ms.push(e.ms)
+        by[e.service].users[e.user.id] |= true    // {K: bool} is the set
+        if e.level == "error" {
+            by[e.service].errors += 1
+            causes[e.error] += 1
+        }
+    }
+    for name in by.keys().sorted() {
+        let s = by[name]
+        let ms = s.ms.sorted()
+        print("{name}: {s.n} events, {100.0 * float(s.errors) / float(s.n):.1}% errors, median {ms[ms.len() / 2]:.1} ms, worst {s.worst:.1}, {s.users.len()} users")
+    }
+    for c in causes.keys().sorted(by: -causes[it], it) { print("{causes[c]} {c}") }
+}
