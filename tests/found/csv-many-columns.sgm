@@ -1,0 +1,14 @@
+// Slow, not wrong. From bench/jobs/covid: a 98 MB CSV of 67 columns, of which the program uses three, all among
+// the first nine. Get it with `python3 bench/real/fetch.py covid`, then:
+//
+//     sangam --no-cache run tests/found/csv-many-columns.sgm bench/data/real/covid.csv
+//
+// On 4 cores (compiler c0b4b88): this takes about 70 ms, and counting the same file's lines with `lines(data)`
+// takes 8 ms. On one thread the job takes 233 ms. Blood's program for it takes 17 ms: it stops cutting a row at
+// the last column it needs and jumps to the end of the line, though it can't handle quoted fields.
+struct Row { location: str }
+fn main(data: str) reads data {
+    var n = 0
+    flow r in csv(data, Row) { n += r.location.len() }
+    print(n)
+}
