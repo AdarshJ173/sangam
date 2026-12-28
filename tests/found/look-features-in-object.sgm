@@ -1,7 +1,0 @@
-// From round 6: `sangam look` on a GeoJSON document ({"type": .., "features": [206,560 objects]}) reads it as one record and
-// describes the first three features only, so nulls and MultiPolygons further on go unseen. One field also holds arrays of
-// two depths (Polygon, MultiPolygon); it can only be read as text and split by hand, which the guides don't say.
-// First: printf '{"features":[{"c":[[1.5]]},{"c":[[[2.5]]]}]}' > /tmp/sangam-geo.json. Expected: a way to loop over both, or a hint.
-fn main() reads "/tmp/sangam-geo.json" {
-    for d in json("/tmp/sangam-geo.json", {features: [{c: [[float]]}]}) { print(d.features.len()) }
-}

@@ -15,12 +15,29 @@ pub fn program(path: &str) -> Result<String, String> {
     let json = include_str!("../tools/look_json.sgm");
     if let Some(one) = json_line(&first) {
         let more = b.len() > start + first.len() + 2;
-        if one && first.starts_with('{') || one && more && b[start + first.len()..].iter().any(|c| *c > b' ') {
+        if one && more && b[start + first.len()..].iter().any(|c| *c > b' ') {
             return Ok(json.into());
         }
         // One document: an array of records, or a single one.
-        let items = "fn items(path: str) -> [str] {\n    let s = read(path).trim()\n    return [v for k, v in json_parts(s)] if s.starts_with(\"[\") else [s]\n}\n";
-        return Ok(items.to_string() + &json.replace("in lines(path)", "in items(path)"));
+        let mut json = json.replace("in lines(path)", "in all").replacen("reads path {\n", "reads path {\n    let all = items(path)\n", 1);
+        // Most of one object may be a list of records, as in GeoJSON. Then these are what to look at.
+        let mut list = None;
+        let _ = crate::rt::json::parts(&b[start..], &mut |k, v| {
+            let records = v.starts_with(b"[") && v[1..].iter().find(|c| **c > b' ') == Some(&b'{');
+            if let (Some(k), true) = (k.filter(|k| k.iter().all(|c| c.is_ascii_alphanumeric() || *c == b'_') && !k[0].is_ascii_digit()), records && v.len() > (b.len() - start) / 2) {
+                list = Some(String::from_utf8_lossy(k).into_owned());
+            }
+        });
+        let of = match &list {
+            None => "[v for k, v in json_parts(s)] if s.starts_with(\"[\") else [s]".to_string(),
+            Some(k) => {
+                let line = "print(\"\\nflow r in json(\\\"{path}\\\", {types}) \\{ .. }\")";
+                assert!(json.contains(line));
+                json = json.replace(line, &format!("print(\"\\nfor d in json(\\\"{{path}}\\\", \\{{{}: [{{types}}]}}) \\{{ for r in d.{} \\{{ .. }} }}\")", k, k)).replace("{path}: {n} record{\"s\" if n != 1 else \"\"}", &format!("{{path}}: one object, with {{n}} records in its list `{}`", k));
+                format!("[x for i, x in json_parts([v for k, v in json_parts(s) if k == \"{}\"][0])]", k)
+            }
+        };
+        return Ok(format!("fn items(path: str) -> [str] {{\n    let s = read(path).trim()\n    return {}\n}}\n{}", of, json));
     }
     let (names, sep, _) = scan::csv_head(&b[start..]);
     let sep = Some(sep).filter(|_| names.len() > 1);

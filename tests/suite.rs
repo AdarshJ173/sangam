@@ -633,6 +633,14 @@ fn look() {
     std::fs::write(format!("{}/b.log", d), "10:01 start, a\n10:02 stop\n").unwrap();
     let (_, o, _) = sangam(&["look", &format!("{}/b.log", d)]);
     assert!(o.contains("2 lines") && o.contains("10:02 stop"), "{}", o);
+    // Most of one object is a list of records: these are looked at, every one, and the loop it prints runs.
+    let f = format!("{}/geo.json", d);
+    std::fs::write(&f, format!("{{\"type\":\"all\",\"features\":[{}]}}", (0..40).map(|i| if i == 30 { r#"{"id":30,"name":null,"c":[[[2.5]]]}"#.to_string() } else { format!(r#"{{"id":{},"name":"x","c":[[1.5]]}}"#, i) }).collect::<Vec<_>>().join(","))).unwrap();
+    let (_, o, e) = sangam(&["look", &f]);
+    assert!(o.contains("40 records in its list `features`") && o.contains("null in 1") && o.contains("{features: [{id: int, name = \"\", c: [[str]]}]}"), "{}{}", o, e);
+    let line = o.lines().find(|l| l.starts_with("for d in ")).unwrap();
+    let (_, o, e) = sangam(&["-e", &format!("var n = 0\n{}\nprint(n)", line.replace("{ .. }", "{ n += r.c[0].len() }"))]);
+    assert_eq!(o, "40\n", "{}", e);
     // Rare fields are named, and shown when asked for.
     std::fs::write(format!("{}/d.jsonl", d), (0..3000).map(|i| if i % 500 == 0 { format!("{{\"id\":{},\"in\":{{\"a\":1,\"odd\":{{\"deep\":[{{\"x\":2}}]}}}}}}\n", i) } else { format!("{{\"id\":{},\"in\":{{\"a\":1}}}}\n", i) }).collect::<String>()).unwrap();
     let f = format!("{}/d.jsonl", d);

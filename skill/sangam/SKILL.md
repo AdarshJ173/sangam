@@ -303,8 +303,8 @@ use `for`. Every `flow` above works with `for` too.
 - Files: `lines(path)`, `json(path, {fields})`, `csv(path, {fields})` (a struct's name works too), `scan(path, "pattern")`, `blocks(path, "start")`, `read(path)`,
   `files(pattern)`, `write(path, text)`, `append(path, text)`. Loop over the first five;
   `[r.x for r in json(path, R)]` makes an array. A path may hold `*`, `**`,
-  `?`, `[a-z]` and `{c,h}`; names that start with a dot are left out, and a note says how many, unless you say `files(pattern, hidden: true)`; it may end in `.gz` (the whole text is
-  unpacked into memory); `-` is standard input. JSON values that no field asks for are passed over without being checked.
+  `?`, `[a-z]` and `{c,h}`; names that start with a dot are left out, and a note says how many, unless you say `files(pattern, hidden: true)`; it may end in `.gz` (over
+  128 MB of text goes into a temporary file first); `-` is standard input. JSON values that no field asks for are passed over without being checked.
 - `json` reads objects one after another, or an array of them, indented or not. A field may be a struct, an
   array or a map. A key that may be absent or null needs a default, and takes it: `user: {name, city = "?"} = {}` for a record, whose own fields may have defaults too. `from_json(text, T)` reads a string.
 - A field has the key's or column's exact name, capitals too, with `_` for spaces and signs:
