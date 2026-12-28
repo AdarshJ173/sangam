@@ -203,7 +203,7 @@ total 1245360
 -r--r--r-- 2 root root 1275243994 Dec 28 12:29 gitlog.txt
 commit a79543c10b2022bbe6bc557a4c2f945f3b959e9e
 Merge: 569b416e510 8252bbf0d6b
-Author: Linus Torvalds <[address]>
+Author: [name] <[address]>
 Date:   2026-12-24 09:07:45 -0800
 
     Merge tag 'gfs2-for-7.5' of git://git.kernel.org/pub/scm/linux/kernel/git/gfs2/linux-gfs2
@@ -235,7 +235,7 @@ Date:   2026-12-24 09:07:45 -0800
       gfs2: Fix freeze sysfs interface
 
 commit 569b416e51045662d8990c9619fd7cc340ce06ce
-Author: Linus Torvalds <[address]>
+Author: [name] <[address]>
 Date:   2026-12-24 08:56:27 -0800
 
     Revert "PCI/PME: Reject invalid PMCSR when checking PME status"
@@ -329,18 +329,18 @@ Result:
 
 ~~~
 authors 1531081 domains 9295 skipped 89
-20 Author: Thomas Hellstrom <thomas-at-tungstengraphics-dot-com>
-9 Author: Dirk Behme <dirk.behme_at_gmail.com>
-5 Author: Juha Yrjola <at solidboot.com>
-5 Author: Stephen M. Cameron <StephenM.Cameron>
-2 Author: Aaron Lewis <aaronlewis () google ! com>
-2 Author: Ahmet İnan <ainan at>
-2 Author: Hoang-Nam Nguyen <hnguyen at de.ibm.com>
-2 Author: Scott Thompson <postfail at hushmail.com>
-2 Author: Steve Grubb <sgrubb redhat com>
+20 Author: [name]<thomas-at-tungstengraphics-dot-com>
+9 Author: [name]<dirk.behme_at_gmail.com>
+[name]<[address]>
+5 Author: [name]<StephenM.Cameron>
+[name]<[address]>
+2 Author: [name]<ainan at>
+[name]<[address]>
+[name]<[address]>
+[name]<[address]>
 1 Author:  <>
 1 Author: ? <?>
-1 Author: Aji Srinivas <emc.com>
+1 Author: [name]<emc.com>
 
 real	0m0.515s
 user	0m1.428s

@@ -63,7 +63,7 @@ total 1.2G
 -r--r--r-- 2 root root 1.2G Dec 28 12:29 gitlog.txt
 commit a79543c10b2022bbe6bc557a4c2f945f3b959e9e
 Merge: 569b416e510 8252bbf0d6b
-Author: Linus Torvalds <[address]>
+Author: [name] <[address]>
 Date:   2026-12-24 09:07:45 -0800
 
     Merge tag 'gfs2-for-7.5' of git://git.kernel.org/pub/scm/linux/kernel/git/gfs2/linux-gfs2
@@ -95,7 +95,7 @@ Date:   2026-12-24 09:07:45 -0800
       gfs2: Fix freeze sysfs interface
 
 commit 569b416e51045662d8990c9619fd7cc340ce06ce
-Author: Linus Torvalds <[address]>
+Author: [name] <[address]>
 Date:   2026-12-24 08:56:27 -0800
 
     Revert "PCI/PME: Reject invalid PMCSR when checking PME status"
@@ -337,7 +337,7 @@ def f(d):
     c = Counter()
     for h, m in commits(d):
         fix = b"Fixes: " in m and X.search(m) is not None
-        c[fix, b"[address]" in m or b"[address]" in m] += 1
+        c[fix,[name]"[address]" [name]"[address]" in m] += 1
     return c
 if __name__ == "__main__":
     t = Counter()
@@ -406,7 +406,7 @@ for l in open("data/gitlog.txt","rb"):
     else:
         if subj is None: subj=l[4:]
         if fr.match(l.lstrip()): fix=True
-        if b"[address]" in l or b"[address]" in l: stab=True
+        [name]"[address]" [name]"[address]" in l: stab=True
 end()
 top=lambda c:"".join("%d %s\n"%(n,d.decode()) for d,n in sorted(c.items(),key=lambda x:(-x[1],x[0]))[:10])
 r=["".join("%d %d %d\n"%(k,C[k],Mg[k]) for k in sorted(C)),top(dom),

@@ -213,7 +213,7 @@ drwxrwxrwt 19 root root       4096 Dec 28 12:43 ..
 -r--r--r--  2 root root 1275243994 Dec 28 12:29 gitlog.txt
 commit a79543c10b2022bbe6bc557a4c2f945f3b959e9e
 Merge: 569b416e510 8252bbf0d6b
-Author: Linus Torvalds <[address]>
+Author: [name] <[address]>
 Date:   2026-12-24 09:07:45 -0800
 
     Merge tag 'gfs2-for-7.5' of git://git.kernel.org/pub/scm/linux/kernel/git/gfs2/linux-gfs2
@@ -326,16 +326,16 @@ Result:
 
 ~~~
 1531081 97 89
-Author: Fr�d�ric Leroy <[address]>
-Author: Ilpo J�rvinen <[address]>
-Author: Ilpo J�rvinen <[address]>
-Author: Ilpo J�rvinen <[address]>
-Author: Ilpo J�rvinen <[address]>
-Author: Ilpo J�rvinen <[address]>
-Author: Ilpo J�rvinen <[address]>
-Author: Ilpo J�rvinen <[address]>
-Author: Ilpo J�rvinen <[address]>
-Author: Ilpo J�rvinen <[address]>
+Author: [name] <[address]>
+Author: [name] <[address]>
+Author: [name] <[address]>
+Author: [name] <[address]>
+Author: [name] <[address]>
+Author: [name] <[address]>
+Author: [name] <[address]>
+Author: [name] <[address]>
+Author: [name] <[address]>
+Author: [name] <[address]>
 
 real	0m2.072s
 user	0m6.029s

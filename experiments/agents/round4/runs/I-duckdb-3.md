@@ -100,7 +100,7 @@ export SANGAM_CACHE=/tmp/agents/r4-I-duckdb-3/.store
 Mem:              15           0           6           0           9          14
 commit a79543c10b2022bbe6bc557a4c2f945f3b959e9e
 Merge: 569b416e510 8252bbf0d6b
-Author: Linus Torvalds <[address]>
+Author: [name] <[address]>
 Date:   2026-12-24 09:07:45 -0800
 
     Merge tag 'gfs2-for-7.5' of git://git.kernel.org/pub/scm/linux/kernel/git/gfs2/linux-gfs2
@@ -132,7 +132,7 @@ Date:   2026-12-24 09:07:45 -0800
       gfs2: Fix freeze sysfs interface
 
 commit 569b416e51045662d8990c9619fd7cc340ce06ce
-Author: Linus Torvalds <[address]>
+Author: [name] <[address]>
 Date:   2026-12-24 08:56:27 -0800
 
     Revert "PCI/PME: Reject invalid PMCSR when checking PME status"
@@ -163,7 +163,7 @@ Result:
 ~~~
 duckdb agent mode on: AI_AGENT is set and stdout is not a terminal; -no-agent turns it off, .help agent explains the output
 progress: 43% (elapsed 2.0s, remaining ~2.6s)
-{"exception_type":"Invalid Input","exception_message":"CSV Error on Line: 25005142\nOriginal Line:     From  \"Uwe Kleine-K??ig\" <[address]>:\nInvalid unicode (byte sequence mismatch) detected. This file is not utf-8 encoded.\n\nPossible Solution: Set the correct encoding, if available, to read this CSV File (e.g., encoding='UTF-16')\nPossible Solution: Enable ignore errors (ignore_errors=true) to skip this row\n\n  file = data/gitlog.txt\n  delimiter = \u0002\u0003\u0001\u0004 (Set By User)\n  quote = (empty) (Set By User)\n  escape = (empty) (Set By User)\n  new_line = \\n (Set By User)\n  header = false (Set By User)\n  skip_rows = 0 (Auto-Detected)\n  comment = (empty) (Set By User)\n  strict_mode = true (Auto-Detected)\n  date_format =  (Auto-Detected)\n  timestamp_format =  (Auto-Detected)\n  null_padding = 0\n  sample_size = 20480\n  ignore_errors = false\n  all_varchar = 0\n\n"}
+{"exception_type":"Invalid Input","exception_message":"CSV Error on Line: 25005142\nOriginal Line:     From  \"[name]\" <[address]>:\nInvalid unicode (byte sequence mismatch) detected. This file is not utf-8 encoded.\n\nPossible Solution: Set the correct encoding, if available, to read this CSV File (e.g., encoding='UTF-16')\nPossible Solution: Enable ignore errors (ignore_errors=true) to skip this row\n\n  file = data/gitlog.txt\n  delimiter = \u0002\u0003\u0001\u0004 (Set By User)\n  quote = (empty) (Set By User)\n  escape = (empty) (Set By User)\n  new_line = \\n (Set By User)\n  header = false (Set By User)\n  skip_rows = 0 (Auto-Detected)\n  comment = (empty) (Set By User)\n  strict_mode = true (Auto-Detected)\n  date_format =  (Auto-Detected)\n  timestamp_format =  (Auto-Detected)\n  null_padding = 0\n  sample_size = 20480\n  ignore_errors = false\n  all_varchar = 0\n\n"}
 
 real	0m5.459s
 user	0m13.963s
@@ -271,13 +271,13 @@ progress: done (elapsed 6.4s)
 | INVALID ENCODING | 235 | 235 |
 | line:UBIGINT | line_byte_position:UBIGINT | csv_line:VARCHAR |
 |---|---|---|
-| 25005142 | 1071550066 |     From  "Uwe Kleine-K??ig" <[address]>: |
-| 25794177 | 1103269075 |     Signed-off-by: Maximilian Kr?ger <[address]> |
-| 25794178 | 1103269133 |     Signed-off-by: Thorsten Wi??ann <[address]> |
-| 26085954 | 1114831822 |     Reported-by: S??astien Laveze <[address]> |
-| 26713127 | 1139743277 | Author: Fr????ic Leroy <[address]> |
-| 26713132 | 1139743439 |     Signed-off-by: Fr????ic Leroy <[address]> |
-| 27820482 | 1183221221 |     As noticed by T???? Edwin <[address]>: |
+| 25005142 | 1071550066 |     From  "[name]" <[address]>: |
+| 25794177 | 1103269075 |     Signed-off-by: [name] <[address]> |
+| 25794178 | 1103269133 |     Signed-off-by: [name] <[address]> |
+| 26085954 | 1114831822 |     Reported-by: [name] <[address]> |
+| 26713127 | 1139743277 | Author: [name] <[address]> |
+| 26713132 | 1139743439 |     Signed-off-by: [name] <[address]> |
+| 27820482 | 1183221221 |     [name] <[address]>: |
 | 27867444 | 1185107017 |     (??00000000000162e6>? show_trace+0x13a/0x148) |
 | 27867445 | 1185107067 |      ??00000000000349ea>? __might_sleep+0x13a/0x164 |
 | 27867446 | 1185107119 |      ??0000000000050300>? proc_dostring+0x134/0x22c |
@@ -287,30 +287,30 @@ progress: done (elapsed 6.4s)
 | 27867450 | 1185107338 |      ??00000000000d6e9c>? vfs_read+0xac/0x158 |
 | 27867451 | 1185107384 |      ??00000000000d703e>? SyS_read+0x56/0x88 |
 | 27867452 | 1185107429 |      ??0000000000027f42>? sysc_noemu+0x10/0x16 |
-| 28346054 | 1203651784 |     Reported-and-tested-by: Bruno Pr??ont <[address]> |
-| 28602084 | 1213654464 |     Thanks to Toralf F??ster <[address]> for reporting. |
-| 28602086 | 1213654538 |     Thanks-to: Toralf F??ster <[address]> |
+| 28346054 | 1203651784 |     Reported-and-tested-by: [name] <[address]> |
+| 28602084 | 1213654464 |     [name] <[address]> for reporting. |
+| 28602086 | 1213654538 |     Thanks-to: [name] <[address]> |
 | 28604465 | 1213746006 |     ? (i get so many questions about that...) |
 | 28640717 | 1215138572 |     /usr0/export/dev/bhalevy/git/linux-pnfs-bh-nfs41/fs/nfs/nfs4proc.c: In function ?nfs4_proc_setclientid_confirm?: |
 | 28640718 | 1215138689 |     /usr0/export/dev/bhalevy/git/linux-pnfs-bh-nfs41/fs/nfs/nfs4proc.c:2936: warning: ?timeout? may be used uninitialized in this function |
 | 28816091 | 1221958965 |     count. there is a reference count on each iclog, so we need to take ?he |
-| 29054412 | 1231178768 |     Signed-off-by: Bj??n Steinbrink <[address]> |
-| 29057191 | 1231289255 |     Acked-by: Ilpo J??vinen <[address]> |
-| 29071922 | 1231863277 | Author: Ilpo J??vinen <[address]> |
-| 29071930 | 1231863534 |     Signed-off-by: Ilpo J??vinen <[address]> |
-| 29071934 | 1231863701 | Author: Ilpo J??vinen <[address]> |
-| 29071946 | 1231864209 |     Signed-off-by: Ilpo J??vinen <[address]> |
-| 29071950 | 1231864376 | Author: Ilpo J??vinen <[address]> |
-| 29071970 | 1231865198 |     Signed-off-by: Ilpo J??vinen <[address]> |
-| 29081681 | 1232246115 | Author: Ilpo J??vinen <[address]> |
-| 29081692 | 1232246540 |     Signed-off-by: Ilpo J??vinen <[address]> |
-| 29088391 | 1232516007 | Author: Ilpo J??vinen <[address]> |
-| 29088415 | 1232516867 |     Signed-off-by: Ilpo J??vinen <[address]> |
-| 29088470 | 1232519094 | Author: Ilpo J??vinen <[address]> |
-| 29088484 | 1232519649 |     Signed-off-by: Ilpo J??vinen <[address]> |
-| 29088736 | 1232529799 | Author: Ilpo J??vinen <[address]> |
-| 29088750 | 1232530292 |     Signed-off-by: Ilpo J??vinen <[address]> |
-| 29088754 | 1232530459 | Author: Ilpo J??vinen <[address]> |
+| 29054412 | 1231178768 |     Signed-off-by: [name] <[address]> |
+| 29057191 | 1231289255 |     Acked-by: [name] <[address]> |
+| 29071922 | 1231863277 | Author: [name] <[address]> |
+| 29071930 | 1231863534 |     Signed-off-by: [name] <[address]> |
+| 29071934 | 1231863701 | Author: [name] <[address]> |
+| 29071946 | 1231864209 |     Signed-off-by: [name] <[address]> |
+| 29071950 | 1231864376 | Author: [name] <[address]> |
+| 29071970 | 1231865198 |     Signed-off-by: [name] <[address]> |
+| 29081681 | 1232246115 | Author: [name] <[address]> |
+| 29081692 | 1232246540 |     Signed-off-by: [name] <[address]> |
+| 29088391 | 1232516007 | Author: [name] <[address]> |
+| 29088415 | 1232516867 |     Signed-off-by: [name] <[address]> |
+| 29088470 | 1232519094 | Author: [name] <[address]> |
+| 29088484 | 1232519649 |     Signed-off-by: [name] <[address]> |
+| 29088736 | 1232529799 | Author: [name] <[address]> |
+| 29088750 | 1232530292 |     Signed-off-by: [name] <[address]> |
+| 29088754 | 1232530459 | Author: [name] <[address]> |
 40 rows, hash 7d80541210f05823
 estimate: ~27137571 rows read (raw ~27137571), ~1 rows returned
 | count_star():BIGINT | count(l):BIGINT | count_star() FILTER (WHERE (l = '')):BIGINT | c:BIGINT | c2:BIGINT | cr:BIGINT | hdr:BIGINT | b:HUGEINT |
@@ -578,13 +578,13 @@ estimate: ~1531081 rows read (cm ~1531081), ~1 rows returned
 estimate: ~1531081 rows read (cm ~1531081)
 | c:INTEGER | a:VARCHAR | mail:VARCHAR |
 |---|---|---|
-| 361791 | Joe Perches <joe () perches ! com> | joe () perches ! com |
-| 398850 | Uwe Kleine-König <(address hidden)> | (address hidden) |
-| 520730 | John Paul Adrian Glaubitz <glaubitz () physik ! fu-berlin ! de> | glaubitz () physik ! fu-berlin ! de |
-| 670072 | Naresh Kamboju <naresh.kamboju () linaro ! org> | naresh.kamboju () linaro ! org |
-| 682764 | Aaron Lewis <aaronlewis () google ! com> | aaronlewis () google ! com |
-| 682765 | Aaron Lewis <aaronlewis () google ! com> | aaronlewis () google ! com |
-| 966550 | Nishanth Aravamudan <nacc at linux.vnet.ibm.com> | nacc at linux.vnet.ibm.com |
+| 361791 | [name] <[address]> | [address] |
+| 398850 | [name] <[address]> | [address] |
+| 520730 | [name] <[address]> | glaubitz () physik ! fu-berlin ! de |
+| 670072 | [name] <[address]> | [address] |
+| 682764 | [name] <[address]> | [address] |
+| 682765 | [name] <[address]> | [address] |
+| 966550 | [name] <[address]> | [address] |
 | 985465 | Samuel Pitoiset <samuel.pitoisetœgmail.com> | samuel.pitoisetœgmail.com |
 | 1045180 | Mike Skoog <mskoog.endruntechnologies.com> | mskoog.endruntechnologies.com |
 | 1059171 | Steve Dickson <stevedredhatcom> | stevedredhatcom |
@@ -596,44 +596,44 @@ estimate: ~1531081 rows read (cm ~1531081)
 | 1298033 | Stephen M. Cameron <StephenM.Cameron> | StephenM.Cameron |
 | 1298034 | Stephen M. Cameron <StephenM.Cameron> | StephenM.Cameron |
 | 1298734 | Stephen M. Cameron <StephenM.Cameron> | StephenM.Cameron |
-| 1299113 | Namhyung Kim <namhyung () gmail ! com> | namhyung () gmail ! com |
+| 1299113 | [name] <[address]> | [address] |
 | 1302177 | Christoph Hellwig <hch> | hch |
 20 rows, hash 50b18f743aac194e
 | a:VARCHAR | count_star():BIGINT |
 |---|---|
-| Rafa? Bilski <[address]> | 25 |
-| H??ard Skinnemoen <[address]> | 2 |
-| J?rgen Schindele <[address]> | 1 |
-| Ville Skytt\??<[address]> | 1 |
-| Dag-Erling Sm?rgrav <[address]> | 1 |
-| Lorenzo Hernandez Garc??-Hierro <[address]> | 1 |
-| Albrecht Dre??<[address].(none)> | 1 |
-| Fr????ic Leroy <[address]> | 1 |
-| Ilpo J??vinen <[address]> | 14 |
-| Fernando Luis [** ISO-8859-1 charset **] V??quezCao <[address]> | 4 |
-| Kristian H?gsberg <[address]> | 1 |
-| J?rgen E. Fischer <[address]> | 1 |
-| M??ten Wikstr?? <[address]> | 1 |
-| J??g Schummer <[address]> | 1 |
-| David H??deman <[address]> | 1 |
-| Daniel Marjam??ia <[address]> | 1 |
-| Timo Ter?? <[address]> | 1 |
-| P??raig Brady <[address]> | 2 |
-| David H??deman <[address]> | 3 |
-| Fernando Luis V??quez Cao <[address]> | 3 |
-| Thomas V??tle <[address]> | 1 |
-| J??n Engel <[address]> | 1 |
-| Albrecht Dre??<[address]> | 1 |
-| Ville Syrj????<[address]> | 16 |
-| S??astien Dugu <[address]> | 1 |
-| Lorenzo Hern??dez Garc??-Hierro <[address]> | 1 |
-| Jean-Luc L??er <[address]> | 1 |
-| H??on L?vdal <[address]> | 1 |
-| Daniel Marjam??i <[address]> | 4 |
-| Mishal??Pytasz <[address]> | 1 |
-| Luis Miguel Garc?? <[address]> | 1 |
-| Ivan Skytte J?rgensen <[address]> | 1 |
-| Anton W??lert <[address]> | 1 |
+| [name] <[address]> | 25 |
+| [name] <[address]> | 2 |
+| [name] <[address]> | 1 |
+| [name]<[address]> | 1 |
+| [name] <[address]> | 1 |
+| [name] <[address]> | 1 |
+| [name]<[address].(none)> | 1 |
+| [name] <[address]> | 1 |
+| [name] <[address]> | 14 |
+| [name] <[address]> | 4 |
+| [name] <[address]> | 1 |
+| [name] <[address]> | 1 |
+| [name] <[address]> | 1 |
+| [name] <[address]> | 1 |
+| [name] <[address]> | 1 |
+| [name] <[address]> | 1 |
+| [name] <[address]> | 1 |
+| [name] <[address]> | 2 |
+| [name] <[address]> | 3 |
+| [name] <[address]> | 3 |
+| [name] <[address]> | 1 |
+| [name] <[address]> | 1 |
+| [name]<[address]> | 1 |
+| [name]<[address]> | 16 |
+| [name] <[address]> | 1 |
+| [name] <[address]> | 1 |
+| [name] <[address]> | 1 |
+| [name] <[address]> | 1 |
+| [name] <[address]> | 4 |
+| [name] <[address]> | 1 |
+| [name] <[address]> | 1 |
+| [name] <[address]> | 1 |
+| [name] <[address]> | 1 |
 33 rows, hash b812f5977d24e2c3
 
 real	0m0.836s
@@ -672,7 +672,7 @@ Result:
 ~~~
 | scan_id:UBIGINT | file_id:UBIGINT | line:UBIGINT | line_byte_position:UBIGINT | byte_position:UBIGINT | column_idx:UBIGINT | column_name:VARCHAR | error_type:ENUM('CAST', 'MISSING COLUMNS', 'TOO MANY COLUMNS', 'UNQUOTED VALUE', 'LINE SIZE OVER MAXIMUM', 'INVALID ENCODING', 'INVALID STATE') | csv_line:VARCHAR | error_message:VARCHAR |
 |---|---|---|---|---|---|---|---|---|---|
-| 5 | 0 | 29709949 | 1256672786 | 1256672786 | 1 | l | INVALID ENCODING |     This patch fixes kernel Bugzilla #6534 reported by Toralf F??ster. | Invalid unicode (byte sequence mismatch) detected. This file is not utf-8 encoded. |
+| 5 | 0 | 29709949 | 1256672786 | 1256672786 | 1 | l | INVALID ENCODING |     This patch fixes kernel Bugzilla #6534 reported by [name]. | Invalid unicode (byte sequence mismatch) detected. This file is not utf-8 encoded. |
 duckdb agent mode on: AI_AGENT is set and stdout is not a terminal; -no-agent turns it off, .help agent explains the output
 estimate: ~5427514 rows read (ln0 ~5427514)
 | count_star():BIGINT | count(DISTINCT c):BIGINT |

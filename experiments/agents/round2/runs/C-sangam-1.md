@@ -422,15 +422,15 @@ scaffold.py
   "name": "express",
   "description": "Fast, unopinionated, minimalist web framework",
   "version": "4.21.2",
-  "author": "TJ Holowaychuk <[address]>",
+  "author": "[name] <[address]>",
   "contributors": [
-    "Aaron Heckmann <[address]>",
-    "Ciaran Jessup <[address]>",
-    "Douglas Christopher Wilson <[address]>",
-    "Guillermo Rauch <[address]>",
-    "Jonathan Ong <[address]>",
-    "Roman Shtylman <[address]>",
-    "Young Jae Sim <[address]>"
+    "[name] <[address]>",
+    "[name] <[address]>",
+    "[name] <[address]>",
+    "[name] <[address]>",
+    "[name] <[address]>",
+    "[name] <[address]>",
+    "[name] <[address]>"
   ],
   "license": "MIT",
   "repository": "expressjs/express",

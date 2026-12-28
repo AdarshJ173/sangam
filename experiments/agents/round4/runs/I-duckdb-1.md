@@ -112,7 +112,7 @@ Result:
 Exit code 1
 commit a79543c10b2022bbe6bc557a4c2f945f3b959e9e
 Merge: 569b416e510 8252bbf0d6b
-Author: Linus Torvalds <[address]>
+Author: [name] <[address]>
 Date:   2026-12-24 09:07:45 -0800
 
     Merge tag 'gfs2-for-7.5' of git://git.kernel.org/pub/scm/linux/kernel/git/gfs2/linux-gfs2
@@ -144,7 +144,7 @@ Date:   2026-12-24 09:07:45 -0800
       gfs2: Fix freeze sysfs interface
 
 commit 569b416e51045662d8990c9619fd7cc340ce06ce
-Author: Linus Torvalds <[address]>
+Author: [name] <[address]>
 Date:   2026-12-24 08:56:27 -0800
 
     Revert "PCI/PME: Reject invalid PMCSR when checking PME status"
@@ -177,7 +177,7 @@ Run Time (s): real 0.001 user 0.000634 sys 0.000159
 progress: 9% (elapsed 2.0s, remaining ~19.4s)
 progress: 36% (elapsed 7.4s, remaining ~6.5s)
 progress: 62% (elapsed 12.5s, remaining ~3.9s)
-{"exception_type":"Invalid Input","exception_message":"CSV Error on Line: 23117070\nOriginal Line:     Signed-off-by: Olof Johansson\u0001 <[address]\u0001>\nExpected Number of Columns: 1 Found: 2\nPossible fixes:\n* Disable the parser's strict mode (strict_mode=false) to allow reading rows that do not comply with the CSV standard.\n* Enable null padding (null_padding=true) to replace missing values with NULL\n* Enable ignore errors (ignore_errors=true) to skip this row\n\n  file = data/gitlog.txt\n  delimiter = \u0001 (Set By User)\n  quote = (empty) (Set By User)\n  escape = (empty) (Set By User)\n  new_line = \\n (Set By User)\n  header = false (Set By User)\n  skip_rows = 0 (Set By User)\n  comment = (empty) (Set By User)\n  strict_mode = true (Auto-Detected)\n  date_format =  (Auto-Detected)\n  timestamp_format =  (Auto-Detected)\n  null_padding = 0\n  sample_size = 20480\n  ignore_errors = false\n  all_varchar = 0\n\n"}
+{"exception_type":"Invalid Input","exception_message":"CSV Error on Line: 23117070\nOriginal Line:     Signed-off-by: [name] <[address]\u0001>\nExpected Number of Columns: 1 Found: 2\nPossible fixes:\n* Disable the parser's strict mode (strict_mode=false) to allow reading rows that do not comply with the CSV standard.\n* Enable null padding (null_padding=true) to replace missing values with NULL\n* Enable ignore errors (ignore_errors=true) to skip this row\n\n  file = data/gitlog.txt\n  delimiter = \u0001 (Set By User)\n  quote = (empty) (Set By User)\n  escape = (empty) (Set By User)\n  new_line = \\n (Set By User)\n  header = false (Set By User)\n  skip_rows = 0 (Set By User)\n  comment = (empty) (Set By User)\n  strict_mode = true (Auto-Detected)\n  date_format =  (Auto-Detected)\n  timestamp_format =  (Auto-Detected)\n  null_padding = 0\n  sample_size = 20480\n  ignore_errors = false\n  all_varchar = 0\n\n"}
 Run Time (s): real 15.450 user 14.336585 sys 1.098871
 Run Time (s): real 0.008 user 0.006169 sys 0.000000
 {"exception_type":"Catalog","exception_message":"Table with name raw does not exist!\nDid you mean \"pragma_database_list\"?","error_subtype":"MISSING_ENTRY","position":"61","location":"[61,3]","name":"raw","type":"Table"}
@@ -211,7 +211,7 @@ Result:
 
 ~~~
 duckdb agent mode on: AI_AGENT is set and stdout is not a terminal; -no-agent turns it off, .help agent explains the output
-{"exception_type":"Invalid Input","exception_message":"CSV Error on Line: 25005142\nOriginal Line:     From  \"Uwe Kleine-K??ig\" <[address]>:\nInvalid unicode (byte sequence mismatch) detected. This file is not utf-8 encoded.\n\nPossible Solution: Set the correct encoding, if available, to read this CSV File (e.g., encoding='UTF-16')\nPossible Solution: Enable ignore errors (ignore_errors=true) to skip this row\n\n  file = data/gitlog.txt\n  delimiter = \u0002\u0003\u0002 (Set By User)\n  quote = (empty) (Set By User)\n  escape = (empty) (Set By User)\n  new_line = \\n (Set By User)\n  header = false (Set By User)\n  skip_rows = 0 (Auto-Detected)\n  comment = (empty) (Set By User)\n  strict_mode = true (Auto-Detected)\n  date_format =  (Auto-Detected)\n  timestamp_format =  (Auto-Detected)\n  null_padding = 0\n  sample_size = 20480\n  ignore_errors = false\n  all_varchar = 0\n\n"}
+{"exception_type":"Invalid Input","exception_message":"CSV Error on Line: 25005142\nOriginal Line:     From  \"[name]\" <[address]>:\nInvalid unicode (byte sequence mismatch) detected. This file is not utf-8 encoded.\n\nPossible Solution: Set the correct encoding, if available, to read this CSV File (e.g., encoding='UTF-16')\nPossible Solution: Enable ignore errors (ignore_errors=true) to skip this row\n\n  file = data/gitlog.txt\n  delimiter = \u0002\u0003\u0002 (Set By User)\n  quote = (empty) (Set By User)\n  escape = (empty) (Set By User)\n  new_line = \\n (Set By User)\n  header = false (Set By User)\n  skip_rows = 0 (Auto-Detected)\n  comment = (empty) (Set By User)\n  strict_mode = true (Auto-Detected)\n  date_format =  (Auto-Detected)\n  timestamp_format =  (Auto-Detected)\n  null_padding = 0\n  sample_size = 20480\n  ignore_errors = false\n  all_varchar = 0\n\n"}
 Run Time (s): real 16.298 user 15.174162 sys 1.110863
 1275243994 data/gitlog.txt
 ~~~
@@ -266,13 +266,13 @@ Run Time (s): real 19.092 user 17.907590 sys 1.156443
 Run Time (s): real 0.010 user 0.004143 sys 0.004265
 | ln:UBIGINT | et:VARCHAR | line:VARCHAR |
 |---|---|---|
-| 25005142 | INVALID ENCODING |     From  "Uwe Kleine-K??ig" <[address]>: |
-| 25794177 | INVALID ENCODING |     Signed-off-by: Maximilian Kr?ger <[address]> |
-| 25794178 | INVALID ENCODING |     Signed-off-by: Thorsten Wi??ann <[address]> |
-| 26085954 | INVALID ENCODING |     Reported-by: S??astien Laveze <[address]> |
-| 26713127 | INVALID ENCODING | Author: Fr????ic Leroy <[address]> |
-| 26713132 | INVALID ENCODING |     Signed-off-by: Fr????ic Leroy <[address]> |
-| 27820482 | INVALID ENCODING |     As noticed by T???? Edwin <[address]>: |
+| 25005142 | INVALID ENCODING |     From  "[name]" <[address]>: |
+| 25794177 | INVALID ENCODING |     Signed-off-by: [name] <[address]> |
+| 25794178 | INVALID ENCODING |     Signed-off-by: [name] <[address]> |
+| 26085954 | INVALID ENCODING |     Reported-by: [name] <[address]> |
+| 26713127 | INVALID ENCODING | Author: [name] <[address]> |
+| 26713132 | INVALID ENCODING |     Signed-off-by: [name] <[address]> |
+| 27820482 | INVALID ENCODING |     [name] <[address]>: |
 | 27867444 | INVALID ENCODING |     (??00000000000162e6>? show_trace+0x13a/0x148) |
 | 27867445 | INVALID ENCODING |      ??00000000000349ea>? __might_sleep+0x13a/0x164 |
 | 27867446 | INVALID ENCODING |      ??0000000000050300>? proc_dostring+0x134/0x22c |
@@ -282,30 +282,30 @@ Run Time (s): real 0.010 user 0.004143 sys 0.004265
 | 27867450 | INVALID ENCODING |      ??00000000000d6e9c>? vfs_read+0xac/0x158 |
 | 27867451 | INVALID ENCODING |      ??00000000000d703e>? SyS_read+0x56/0x88 |
 | 27867452 | INVALID ENCODING |      ??0000000000027f42>? sysc_noemu+0x10/0x16 |
-| 28346054 | INVALID ENCODING |     Reported-and-tested-by: Bruno Pr??ont <[address]> |
-| 28602084 | INVALID ENCODING |     Thanks to Toralf F??ster <[address]> for reporting. |
-| 28602086 | INVALID ENCODING |     Thanks-to: Toralf F??ster <[address]> |
+| 28346054 | INVALID ENCODING |     Reported-and-tested-by: [name] <[address]> |
+| 28602084 | INVALID ENCODING |     [name] <[address]> for reporting. |
+| 28602086 | INVALID ENCODING |     Thanks-to: [name] <[address]> |
 | 28604465 | INVALID ENCODING |     ? (i get so many questions about that...) |
 | 28640717 | INVALID ENCODING |     /usr0/export/dev/bhalevy/git/linux-pnfs-bh-nfs41/fs/nfs/nfs4proc.c: In function ?nfs4_proc_setclientid_confirm?: |
 | 28640718 | INVALID ENCODING |     /usr0/export/dev/bhalevy/git/linux-pnfs-bh-nfs41/fs/nfs/nfs4proc.c:2936: warning: ?timeout? may be used uninitialized in this function |
 | 28816091 | INVALID ENCODING |     count. there is a reference count on each iclog, so we need to take ?he |
-| 29054412 | INVALID ENCODING |     Signed-off-by: Bj??n Steinbrink <[address]> |
-| 29057191 | INVALID ENCODING |     Acked-by: Ilpo J??vinen <[address]> |
-| 29071922 | INVALID ENCODING | Author: Ilpo J??vinen <[address]> |
-| 29071930 | INVALID ENCODING |     Signed-off-by: Ilpo J??vinen <[address]> |
-| 29071934 | INVALID ENCODING | Author: Ilpo J??vinen <[address]> |
-| 29071946 | INVALID ENCODING |     Signed-off-by: Ilpo J??vinen <[address]> |
-| 29071950 | INVALID ENCODING | Author: Ilpo J??vinen <[address]> |
-| 29071970 | INVALID ENCODING |     Signed-off-by: Ilpo J??vinen <[address]> |
-| 29081681 | INVALID ENCODING | Author: Ilpo J??vinen <[address]> |
-| 29081692 | INVALID ENCODING |     Signed-off-by: Ilpo J??vinen <[address]> |
-| 29088391 | INVALID ENCODING | Author: Ilpo J??vinen <[address]> |
-| 29088415 | INVALID ENCODING |     Signed-off-by: Ilpo J??vinen <[address]> |
-| 29088470 | INVALID ENCODING | Author: Ilpo J??vinen <[address]> |
-| 29088484 | INVALID ENCODING |     Signed-off-by: Ilpo J??vinen <[address]> |
-| 29088736 | INVALID ENCODING | Author: Ilpo J??vinen <[address]> |
-| 29088750 | INVALID ENCODING |     Signed-off-by: Ilpo J??vinen <[address]> |
-| 29088754 | INVALID ENCODING | Author: Ilpo J??vinen <[address]> |
+| 29054412 | INVALID ENCODING |     Signed-off-by: [name] <[address]> |
+| 29057191 | INVALID ENCODING |     Acked-by: [name] <[address]> |
+| 29071922 | INVALID ENCODING | Author: [name] <[address]> |
+| 29071930 | INVALID ENCODING |     Signed-off-by: [name] <[address]> |
+| 29071934 | INVALID ENCODING | Author: [name] <[address]> |
+| 29071946 | INVALID ENCODING |     Signed-off-by: [name] <[address]> |
+| 29071950 | INVALID ENCODING | Author: [name] <[address]> |
+| 29071970 | INVALID ENCODING |     Signed-off-by: [name] <[address]> |
+| 29081681 | INVALID ENCODING | Author: [name] <[address]> |
+| 29081692 | INVALID ENCODING |     Signed-off-by: [name] <[address]> |
+| 29088391 | INVALID ENCODING | Author: [name] <[address]> |
+| 29088415 | INVALID ENCODING |     Signed-off-by: [name] <[address]> |
+| 29088470 | INVALID ENCODING | Author: [name] <[address]> |
+| 29088484 | INVALID ENCODING |     Signed-off-by: [name] <[address]> |
+| 29088736 | INVALID ENCODING | Author: [name] <[address]> |
+| 29088750 | INVALID ENCODING |     Signed-off-by: [name] <[address]> |
+| 29088754 | INVALID ENCODING | Author: [name] <[address]> |
 40 rows, hash ad196fd80f3fab6a
 Run Time (s): real 0.004 user 0.000000 sys 0.003502
 | et:VARCHAR | count_star():BIGINT | count(DISTINCT ln):BIGINT |
@@ -464,9 +464,9 @@ estimate: ~6039993 rows read (lines ~6039993), ~5 rows returned
 Run Time (s): real 0.839 user 1.934933 sys 0.030912
 | cid:INTEGER | ln:HUGEINT | h:VARCHAR | author:VARCHAR | date:VARCHAR | merge:VARCHAR |
 |---|---|---|---|---|---|
-| 4687 | 154238 | b92e2744c2cc5282dbf67e0452ac558950999eb9 | Huiwen He <[address]> | 2026-12-09 15:01:34 +0800 | NULL |
-| 247164 | 5960725 | 8b6e514c59b063b93645424d902263ea936a8a40 | Andrew Davis <[address]> | 2024-04-03 15:36:30 -0500 | NULL |
-| 249677 | 6013278 | 045fda253511681d73c6f7d3e793655a816fe219 | Niklas Cassel <[address]> | 2024-04-30 09:10:55 +0200 | NULL |
+| 4687 | 154238 | b92e2744c2cc5282dbf67e0452ac558950999eb9 | [name] <[address]> | 2026-12-09 15:01:34 +0800 | NULL |
+| 247164 | 5960725 | 8b6e514c59b063b93645424d902263ea936a8a40 | [name] <[address]> | 2024-04-03 15:36:30 -0500 | NULL |
+| 249677 | 6013278 | 045fda253511681d73c6f7d3e793655a816fe219 | [name] <[address]> | 2024-04-30 09:10:55 +0200 | NULL |
 Run Time (s): real 0.018 user 0.012028 sys 0.000000
 estimate: ~1531081 rows read (commits ~1531081)
 Run Time (s): real 0.093 user 0.187656 sys 0.005035
@@ -545,12 +545,12 @@ estimate: ~1531081 rows read (ca ~1531081), ~1 rows returned
 estimate: ~1531081 rows read (ca ~1531081), ~15 rows returned
 | author:VARCHAR | count_star():BIGINT |
 |---|---|
-| Sven Anders & Marcus Junker <[address], [address]> | 2 |
-| jie@[address] <jie@[address]> | 1 |
-| Wolfram Sang & Martyn Welch <[address], [address]> | 1 |
-| Arnd BergmannArnd Bergmann <[address]@kernel.org> | 1 |
-| Pavel Machek <pavel@[address]> | 1 |
-| Steven Rostedt <srostedt@[address]> | 1 |
+| [name] <[address]> | 2 |
+| [name] <[address]> | 1 |
+| [name] <[address]> | 1 |
+| [name] <[address]> | 1 |
+| [name] <[address]> | 1 |
+| [name] <[address]> | 1 |
 207829 kernel.org
 155059 gmail.com
 81030 intel.com

@@ -73,7 +73,7 @@ Mem:              15           0           3           0          11          15
 /dev/vda        252G   35G   34G  51% /
 commit a79543c10b2022bbe6bc557a4c2f945f3b959e9e
 Merge: 569b416e510 8252bbf0d6b
-Author: Linus Torvalds <[address]>
+Author: [name] <[address]>
 Date:   2026-12-24 09:07:45 -0800
 
     Merge tag 'gfs2-for-7.5' of git://git.kernel.org/pub/scm/linux/kernel/git/gfs2/linux-gfs2
@@ -105,7 +105,7 @@ Date:   2026-12-24 09:07:45 -0800
       gfs2: Fix freeze sysfs interface
 
 commit 569b416e51045662d8990c9619fd7cc340ce06ce
-Author: Linus Torvalds <[address]>
+Author: [name] <[address]>
 Date:   2026-12-24 08:56:27 -0800
 
     Revert "PCI/PME: Reject invalid PMCSR when checking PME status"
@@ -151,7 +151,7 @@ Result:
 Exit code 1
 duckdb agent mode on: AI_AGENT is set and stdout is not a terminal; -no-agent turns it off, .help agent explains the output
 progress: 42% (elapsed 2.0s, remaining ~2.7s)
-{"exception_type":"Invalid Input","exception_message":"CSV Error on Line: 23117070\nOriginal Line:     Signed-off-by: Olof Johansson\u0001 <[address]\u0001>\nExpected Number of Columns: 1 Found: 2\nPossible fixes:\n* Disable the parser's strict mode (strict_mode=false) to allow reading rows that do not comply with the CSV standard.\n* Enable null padding (null_padding=true) to replace missing values with NULL\n* Enable ignore errors (ignore_errors=true) to skip this row\n\n  file = data/gitlog.txt\n  delimiter = \u0001 (Set By User)\n  quote = (empty) (Set By User)\n  escape = (empty) (Set By User)\n  new_line = \\n (Set By User)\n  header = false (Set By User)\n  skip_rows = 0 (Auto-Detected)\n  comment = (empty) (Set By User)\n  strict_mode = true (Auto-Detected)\n  date_format =  (Auto-Detected)\n  timestamp_format =  (Auto-Detected)\n  null_padding = 0\n  sample_size = 20480\n  ignore_errors = false\n  all_varchar = 0\n\n"}
+{"exception_type":"Invalid Input","exception_message":"CSV Error on Line: 23117070\nOriginal Line:     Signed-off-by: [name] <[address]\u0001>\nExpected Number of Columns: 1 Found: 2\nPossible fixes:\n* Disable the parser's strict mode (strict_mode=false) to allow reading rows that do not comply with the CSV standard.\n* Enable null padding (null_padding=true) to replace missing values with NULL\n* Enable ignore errors (ignore_errors=true) to skip this row\n\n  file = data/gitlog.txt\n  delimiter = \u0001 (Set By User)\n  quote = (empty) (Set By User)\n  escape = (empty) (Set By User)\n  new_line = \\n (Set By User)\n  header = false (Set By User)\n  skip_rows = 0 (Auto-Detected)\n  comment = (empty) (Set By User)\n  strict_mode = true (Auto-Detected)\n  date_format =  (Auto-Detected)\n  timestamp_format =  (Auto-Detected)\n  null_padding = 0\n  sample_size = 20480\n  ignore_errors = false\n  all_varchar = 0\n\n"}
 
 real	0m3.952s
 user	0m13.518s
@@ -175,7 +175,7 @@ Result:
 Exit code 1
 duckdb agent mode on: AI_AGENT is set and stdout is not a terminal; -no-agent turns it off, .help agent explains the output
 progress: 46% (elapsed 2.2s, remaining ~2.5s)
-{"exception_type":"Invalid Input","exception_message":"CSV Error on Line: 25005142\nOriginal Line:     From  \"Uwe Kleine-K??ig\" <[address]>:\nInvalid unicode (byte sequence mismatch) detected. This file is not utf-8 encoded.\n\nPossible Solution: Set the correct encoding, if available, to read this CSV File (e.g., encoding='UTF-16')\nPossible Solution: Enable ignore errors (ignore_errors=true) to skip this row\n\n  file = data/gitlog.txt\n  delimiter = \u0002\u0003\u0002\u0004 (Set By User)\n  quote = (empty) (Set By User)\n  escape = (empty) (Set By User)\n  new_line = \\n (Set By User)\n  header = false (Set By User)\n  skip_rows = 0 (Auto-Detected)\n  comment = (empty) (Set By User)\n  strict_mode = true (Auto-Detected)\n  date_format =  (Auto-Detected)\n  timestamp_format =  (Auto-Detected)\n  null_padding = 0\n  sample_size = 20480\n  ignore_errors = false\n  all_varchar = 0\n\n"}
+{"exception_type":"Invalid Input","exception_message":"CSV Error on Line: 25005142\nOriginal Line:     From  \"[name]\" <[address]>:\nInvalid unicode (byte sequence mismatch) detected. This file is not utf-8 encoded.\n\nPossible Solution: Set the correct encoding, if available, to read this CSV File (e.g., encoding='UTF-16')\nPossible Solution: Enable ignore errors (ignore_errors=true) to skip this row\n\n  file = data/gitlog.txt\n  delimiter = \u0002\u0003\u0002\u0004 (Set By User)\n  quote = (empty) (Set By User)\n  escape = (empty) (Set By User)\n  new_line = \\n (Set By User)\n  header = false (Set By User)\n  skip_rows = 0 (Auto-Detected)\n  comment = (empty) (Set By User)\n  strict_mode = true (Auto-Detected)\n  date_format =  (Auto-Detected)\n  timestamp_format =  (Auto-Detected)\n  null_padding = 0\n  sample_size = 20480\n  ignore_errors = false\n  all_varchar = 0\n\n"}
 
 real	0m4.058s
 user	0m14.547s
@@ -244,11 +244,11 @@ estimate: ~6039946 rows read (raw ~6039946), ~20 rows returned
 | 235 | 235 | INVALID ENCODING | INVALID ENCODING | 98 |
 | scan_id:UBIGINT | file_id:UBIGINT | line:UBIGINT | line_byte_position:UBIGINT | byte_position:UBIGINT | column_idx:UBIGINT | column_name:VARCHAR | error_type:ENUM('CAST', 'MISSING COLUMNS', 'TOO MANY COLUMNS', 'UNQUOTED VALUE', 'LINE SIZE OVER MAXIMUM', 'INVALID ENCODING', 'INVALID STATE') | csv_line:VARCHAR | error_message:VARCHAR |
 |---|---|---|---|---|---|---|---|---|---|
-| 5 | 0 | 25005142 | 1071550066 | 1071550066 | 1 | line | INVALID ENCODING |     From  "Uwe Kleine-K??ig" <[address]>: | Invalid unicode (byte sequence mismatch) detected. This file is not utf-8 encoded. |
-| 5 | 0 | 26085954 | 1114831822 | 1114831822 | 1 | line | INVALID ENCODING |     Reported-by: S??astien Laveze <[address]> | Invalid unicode (byte sequence mismatch) detected. This file is not utf-8 encoded. |
-| 5 | 0 | 25794177 | 1103269075 | 1103269075 | 1 | line | INVALID ENCODING |     Signed-off-by: Maximilian Kr?ger <[address]> | Invalid unicode (byte sequence mismatch) detected. This file is not utf-8 encoded. |
-| 5 | 0 | 25794178 | 1103269133 | 1103269133 | 1 | line | INVALID ENCODING |     Signed-off-by: Thorsten Wi??ann <[address]> | Invalid unicode (byte sequence mismatch) detected. This file is not utf-8 encoded. |
-| 5 | 0 | 26713127 | 1139743277 | 1139743277 | 1 | line | INVALID ENCODING | Author: Fr????ic Leroy <[address]> | Invalid unicode (byte sequence mismatch) detected. This file is not utf-8 encoded. |
+| 5 | 0 | 25005142 | 1071550066 | 1071550066 | 1 | line | INVALID ENCODING |     From  "[name]" <[address]>: | Invalid unicode (byte sequence mismatch) detected. This file is not utf-8 encoded. |
+| 5 | 0 | 26085954 | 1114831822 | 1114831822 | 1 | line | INVALID ENCODING |     Reported-by: [name] <[address]> | Invalid unicode (byte sequence mismatch) detected. This file is not utf-8 encoded. |
+| 5 | 0 | 25794177 | 1103269075 | 1103269075 | 1 | line | INVALID ENCODING |     Signed-off-by: [name] <[address]> | Invalid unicode (byte sequence mismatch) detected. This file is not utf-8 encoded. |
+| 5 | 0 | 25794178 | 1103269133 | 1103269133 | 1 | line | INVALID ENCODING |     Signed-off-by: [name] <[address]> | Invalid unicode (byte sequence mismatch) detected. This file is not utf-8 encoded. |
+| 5 | 0 | 26713127 | 1139743277 | 1139743277 | 1 | line | INVALID ENCODING | Author: [name] <[address]> | Invalid unicode (byte sequence mismatch) detected. This file is not utf-8 encoded. |
 
 real	0m6.971s
 user	0m21.625s
@@ -366,27 +366,27 @@ estimate: ~60399979 rows read (l ~30199966, l ~30199966, rj ~47), ~24 rows retur
 |---|---|
 | 26713125 |  |
 | 26713126 | commit 9811600f7c1f18152430c6b93b0a76fdd88a59ce |
-| 26713127 | Author: Fr????ic Leroy <[address]> |
+| 26713127 | Author: [name] <[address]> |
 | 26713128 | Date:   2010-11-15 13:57:56 +0100 |
 | 29071920 |  |
 | 29071921 | commit 4e67d876ce07471e02be571038d5435a825f0215 |
-| 29071922 | Author: Ilpo J??vinen <[address]> |
+| 29071922 | Author: [name] <[address]> |
 | 29071923 | Date:   2007-12-05 02:25:32 -0800 |
 | 29071932 |  |
 | 29071933 | commit 52d3408150858a301a84bcbfe2f323d90d71d2ce |
-| 29071934 | Author: Ilpo J??vinen <[address]> |
+| 29071934 | Author: [name] <[address]> |
 | 29071935 | Date:   2007-12-05 02:21:35 -0800 |
 | 29071948 |  |
 | 29071949 | commit 3e6f049e0c4cf0606207c1a210abf50b436e9adf |
-| 29071950 | Author: Ilpo J??vinen <[address]> |
+| 29071950 | Author: [name] <[address]> |
 | 29071951 | Date:   2007-12-05 02:20:21 -0800 |
 | 29081679 |  |
 | 29081680 | commit 6e42141009ff18297fe19d19296738b742f861db |
-| 29081681 | Author: Ilpo J??vinen <[address]> |
+| 29081681 | Author: [name] <[address]> |
 | 29081682 | Date:   2007-11-19 23:24:09 -0800 |
 | 29088389 |  |
 | 29088390 | commit e1cd8f78f8cbfa314a095dbf704707217c8ee197 |
-| 29088391 | Author: Ilpo J??vinen <[address]> |
+| 29088391 | Author: [name] <[address]> |
 | 29088392 | Date:   2007-11-14 15:55:09 -0800 |
 24 rows, hash 93aca93eec879d10
 estimate: ~30199966 rows read (l ~30199966), ~1 rows returned
@@ -539,21 +539,21 @@ estimate: ~1531081 rows read (commits ~1531081), ~1 rows returned
 estimate: ~1531081 rows read (commits ~1531081), ~15 rows returned
 | author:VARCHAR | count_star():BIGINT |
 |---|---|
-| Juha Yrjola <at solidboot.com> | 5 |
+| [name] <[address]> | 5 |
 | Boaz Harrosh <Boaz Harrosh [address]> | 3 |
-| Aaron Lewis <aaronlewis () google ! com> | 2 |
-| Steve Grubb <sgrubb redhat com> | 2 |
+| [name] <[address]> | 2 |
+| [name] <[address]> | 2 |
 | Ahmet İnan <ainan at> | 2 |
-| Hoang-Nam Nguyen <hnguyen at de.ibm.com> | 2 |
-| Scott Thompson <postfail at hushmail.com> | 2 |
-| Sven Anders & Marcus Junker <[address], [address]> | 2 |
-| Dmitry Torokhov <dtor at mail.ru> | 1 |
-| Naresh Kamboju <naresh.kamboju () linaro ! org> | 1 |
+| [name] <[address]> | 2 |
+| [name] <[address]> | 2 |
+| [name] <[address]> | 2 |
+| [name] <[address]> | 1 |
+| [name] <[address]> | 1 |
 | Thomas Kaiser <linux-dvb AT kaiser-linux.li> | 1 |
-| Kou Ishizaki <kou.ishizaki at toshiba.co.jp> | 1 |
+| [name] <[address]> | 1 |
 | Mark Langsdorf <Mark Langsdorf> | 1 |
 |  <> | 1 |
-| Namhyung Kim <namhyung () gmail ! com> | 1 |
+| [name] <[address]> | 1 |
 15 rows, hash 0e0019e2240d7a1d
 | k:BIGINT | d:VARCHAR |
 |---|---|

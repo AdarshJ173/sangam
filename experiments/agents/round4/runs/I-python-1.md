@@ -93,7 +93,7 @@ drwxrwxrwt 19 root root       4096 Dec 28 12:52 ..
 30199944 data/gitlog.txt
 commit a79543c10b2022bbe6bc557a4c2f945f3b959e9e
 Merge: 569b416e510 8252bbf0d6b
-Author: Linus Torvalds <[address]>
+Author: [name] <[address]>
 Date:   2026-12-24 09:07:45 -0800
 
     Merge tag 'gfs2-for-7.5' of git://git.kernel.org/pub/scm/linux/kernel/git/gfs2/linux-gfs2
@@ -125,7 +125,7 @@ Date:   2026-12-24 09:07:45 -0800
       gfs2: Fix freeze sysfs interface
 
 commit 569b416e51045662d8990c9619fd7cc340ce06ce
-Author: Linus Torvalds <torvalds@linux-foundation.               total        used        free      shared  buff/cache   available
+Author: [name]<torvalds@linux-foundation.               total        used        free      shared  buff/cache   available
 Mem:              15           0           4           0          11          15
 Python 3.13.18
 ~~~
