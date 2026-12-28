@@ -535,6 +535,9 @@ pub unsafe extern "C" fn rt_src_open(c: C, id: usize, p: *const u8, n: usize) ->
     }
     match super::flow::open(c, &super::file::name(path)) {
         Ok(f) => {
+            if let (false, [(p, m)]) = (c.worker, &f[..]) {
+                super::scan::unseen(c, plan, p, m);
+            }
             let mut sc = Box::new(Scanner::new(plan, c.shared.types.words(*rec), *rec));
             sc.files(f.into_iter().map(|x| x.1).collect());
             sc.frame = here;

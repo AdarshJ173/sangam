@@ -760,6 +760,9 @@ unsafe fn flow_src(ctx: *mut Ctx, id: usize, p: *const u8, len: usize, env: i64,
     let ops = Ops { t: &sh.types };
     let plan: &'static Plan = fl.plan.as_ref().unwrap();
     let words = sh.types.words(fl.rec);
+    if let (false, [(p, m)]) = (ctx.worker, &files[..]) {
+        super::scan::unseen(ctx, plan, p, m);
+    }
     // Pieces of the files, cut at line ends.
     let mut parts: Vec<Part> = vec![];
     let mut heads = vec![];

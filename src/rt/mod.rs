@@ -62,6 +62,8 @@ pub struct Shared {
     /// Bytes of small files that are kept in memory, and whether anything but a plain file was read.
     pub held: std::sync::atomic::AtomicUsize,
     pub odd: std::sync::atomic::AtomicBool,
+    /// Loops whose missing fields were mentioned.
+    pub told: Mutex<std::collections::HashSet<usize>>,
 }
 unsafe impl Sync for Shared {}
 unsafe impl Send for Shared {}

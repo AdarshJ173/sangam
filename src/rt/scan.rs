@@ -933,6 +933,64 @@ pub fn split_csv(s: &str, sep: char) -> Vec<String> {
     v
 }
 
+/// Fields with a default hide a misspelled name: every record gives the default. So say it when the first
+/// part of the file holds no such field at all.
+pub fn unseen(ctx: &Ctx, plan: &'static Plan, path: &str, m: &Map) {
+    let same = |a: &str, b: &str| a.len() == b.len() && a.bytes().zip(b.bytes()).all(|(x, y)| x == y || y == b'_' && !x.is_ascii_alphanumeric());
+    let b = &m.bytes()[..m.len.min(64 << 20)];
+    let (gone, have): (Vec<&str>, Vec<String>) = match plan {
+        Plan::Json(s, _) => {
+            // Is there a key like that anywhere, at any depth?
+            let is = |f: &str| {
+                let head = format!("\"{}", f.split('_').next().unwrap_or(""));
+                let mut at = 0;
+                loop {
+                    let k = super::f::find(&b[at..], head.as_bytes());
+                    if k < 0 {
+                        return false;
+                    }
+                    at += k as usize + 1;
+                    if b.len() >= at + f.len() + 1 && b[at + f.len()] == b'"' && same(&String::from_utf8_lossy(&b[at..at + f.len()]), f) {
+                        return true;
+                    }
+                }
+            };
+            let gone: Vec<&str> = s[0].fields.iter().enumerate().filter(|(i, _)| s[0].required >> i & 1 == 0).map(|f| f.1.name.as_str()).filter(|f| !is(f)).collect();
+            let mut have = vec![];
+            if !gone.is_empty() {
+                let from = b.iter().position(|c| *c == b'{').unwrap_or(b.len());
+                super::share::top(&b[from..b.len().min(from + (1 << 20))], &mut |k, _| {
+                    let k = String::from_utf8_lossy(k).into_owned();
+                    if have.len() < 200 && !have.contains(&k) {
+                        have.push(k);
+                    }
+                });
+            }
+            (gone, have)
+        }
+        Plan::Csv { cols, .. } => {
+            let line = String::from_utf8_lossy(&b[..b.iter().position(|c| *c == b'\n').unwrap_or(b.len())]).into_owned();
+            let line = line.trim_end();
+            let sep = [',', '\t', ';', '|'].into_iter().find(|s| split_csv(line, *s).len() > 1).unwrap_or(',');
+            let have = split_csv(line, sep);
+            (cols.iter().filter(|c| !c.3 && !have.iter().any(|h| same(h.trim(), &c.0))).map(|c| c.0.as_str()).collect(), have)
+        }
+        _ => return,
+    };
+    if gone.is_empty() || !ctx.shared.told.lock().unwrap().insert(plan as *const Plan as usize) {
+        return;
+    }
+    for f in gone {
+        let near = crate::check::closest(f, have.iter().map(|s| s.as_str()));
+        let hint = match near {
+            Some(n) => format!("did you mean `{}`?", n),
+            None => format!("it has {}", have.iter().take(30).map(|s| s.as_str()).collect::<Vec<_>>().join(", ")),
+        };
+        let part = if m.len > b.len() { "the first 64 MB of " } else { "" };
+        eprintln!("note: found no `{}` in {}{}, so its default is used; {}", f, part, path, hint);
+    }
+}
+
 /// "file:line: what" plus the start of the offending text.
 pub fn locate(ctx: &Ctx, at: *const u8, what: &str) -> String {
     for s in &ctx.scanners {

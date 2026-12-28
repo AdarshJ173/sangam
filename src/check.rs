@@ -99,7 +99,7 @@ fn constant(e: &HExpr) -> bool {
         _ => false,
     }
 }
-fn closest<'b>(name: &str, options: impl Iterator<Item = &'b str>) -> Option<String> {
+pub fn closest<'b>(name: &str, options: impl Iterator<Item = &'b str>) -> Option<String> {
     let dist = |a: &str, b: &str| {
         let (a, b): (Vec<char>, Vec<char>) = (a.to_lowercase().chars().collect(), b.to_lowercase().chars().collect());
         let mut row: Vec<usize> = (0..=b.len()).collect();

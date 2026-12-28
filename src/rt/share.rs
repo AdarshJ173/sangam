@@ -664,7 +664,7 @@ fn guess(plan: &Plan, b: &[u8]) -> Vec<Want> {
     }).collect()
 }
 /// The fields of one JSON object: names and raw values.
-fn top(b: &[u8], f: &mut impl FnMut(&[u8], &[u8])) {
+pub fn top(b: &[u8], f: &mut impl FnMut(&[u8], &[u8])) {
     let (mut i, mut deep, mut from) = (0, 0, 0);
     let mut key: Option<(usize, usize)> = None;
     while i < b.len() {

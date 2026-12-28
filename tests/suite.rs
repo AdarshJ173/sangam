@@ -307,3 +307,25 @@ fn odd_bytes() {
     assert_eq!(ask("x", b"", "var n = {}\nflow p in files(\"@/n/*\") { for l in lines(p) { n[l] += p.len() - \"@\".len() } }\nprint(n)\nfor l in lines(\"@/n/*\") { print(l) }"), b"{\"one\":8}\none\n");
     let _ = std::fs::remove_dir_all(&d);
 }
+
+/// A misspelled field with a default must not pass in silence; one that is merely rare must.
+#[test]
+fn misspelled_fields() {
+    let d = format!("{}/sangam-miss-{}", std::env::temp_dir().display(), std::process::id());
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    std::fs::write(format!("{}/a.jsonl", d), "{\"service\":\"x\",\"in\":{\"deep\":1}}\n".repeat(50) + "{\"service\":\"y\",\"rare\":2}\n").unwrap();
+    std::fs::write(format!("{}/a.csv", d), "Unit Price,region\n3,east\n").unwrap();
+    let ask = |p: &str| {
+        let o = std::process::Command::new(env!("CARGO_BIN_EXE_sangam")).args(["--no-cache", "-e", &p.replace("@", &d)]).output().unwrap();
+        assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+        String::from_utf8(o.stderr).unwrap()
+    };
+    for word in ["for", "flow"] {
+        let e = ask(&format!("var n = 0\n{} r in json(\"@/a.jsonl\", {{servce = \"\", rare = 0}}) {{ n += r.rare }}\nprint(n)", word));
+        assert!(e.contains("found no `servce`") && e.contains("did you mean `service`?") && !e.contains("rare"), "{}", e);
+        assert_eq!(ask(&format!("var n = 0\n{} r in csv(\"@/a.csv\", {{Unit_Price: int = 0, region = \"\"}}) {{ n += r.Unit_Price }}\nprint(n)", word)), "");
+        assert!(ask(&format!("var n = 0\n{} r in csv(\"@/a.csv\", {{price: int = 0}}) {{ n += r.price }}\nprint(n)", word)).contains("it has Unit Price, region"));
+    }
+    let _ = std::fs::remove_dir_all(&d);
+}
