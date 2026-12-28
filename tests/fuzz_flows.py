@@ -33,7 +33,8 @@ class Gen:
         if k < 0.68:
             return f"({a} * {r.choice([b, '3', '7', '-5', '8', '12'])})"
         if k < 0.76:
-            return f"({a} {r.choice(['/', '%'])} {r.choice(['2', '7', '16', '13', '1000', 'n', b])})"
+            b = r.choice(['2', '7', '16', '13', '1000', 'n', b])
+            return f"int({a} / {b})" if r.random() < 0.5 else f"({a} % {b})"
         if k < 0.82:
             return f"({a} {r.choice(['&', '|', '^'])} {b})"
         if k < 0.86:
@@ -159,7 +160,7 @@ class Gen:
         vs = [("i", "int", False), ("i", "int", False), ("n", "int", False), ("m", "int", False)]
         if r.random() < 0.6:
             d = r.choice(["n", "m", "100"])
-            o += [f"        let q = i / {d}", f"        let c = i % {d}"]
+            o += [f"        let q = int(i / {d})", f"        let c = i % {d}"]
             vs += [("q", "int", False), ("c", "int", False)]
         if r.random() < 0.2:
             # Numbers near the limits, so that some lanes overflow and others don't.
@@ -199,7 +200,7 @@ def one(seed):
             r = subprocess.run([SGM, "run", "--time", "--no-cache", "--threads", "1" if seed % 3 == 0 else "4", f], capture_output=True, env={**os.environ, **env}, timeout=20)
             # The last line but the errors says how many chunks the vector version finished.
             err = [l for l in r.stderr.decode().splitlines() if not l.startswith("compile ")]
-            t = re.search(r"; (\d+) chunks run, \d+ reused, (\d+) in vectors", r.stderr.decode())
+            t = re.search(r"; (\d+) chunks run, \d+ reused, .*?(\d+) in vectors", r.stderr.decode())
             if t and not env:
                 wide = (int(t[2]), int(t[1]))
             res.append((r.returncode, r.stdout, "\n".join(err)))
@@ -230,4 +231,11 @@ if __name__ == "__main__":
                     for r in res:
                         print("  ", r[0], r[1][:150], r[2][:400])
     print(f"{count} programs, {fails} differ; exit codes {done}; the vector version ran some chunks in {some}, all in {whole}")
+    # A program that the compiler turns down tests nothing. The language has changed under this script before.
+    if done.get(1, 0) * 5 > count:
+        print(f"{done[1]} of {count} programs don't compile: bring the generator up to date")
+        fails += 1
+    if count >= 100 and not some:
+        print("no chunk ran in vectors, or the timing line reads differently now")
+        fails += 1
     sys.exit(fails > 0)
