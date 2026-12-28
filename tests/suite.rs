@@ -347,3 +347,36 @@ fn one_file_per_group() {
     assert!(c == 101 && e.contains("isn't in the files"), "{}", e);
     let _ = std::fs::remove_dir_all(&d);
 }
+
+/// `sangam look` shows what is in a file, and the loop it proposes reads every record of it.
+#[test]
+fn look() {
+    let d = format!("{}/sangam-look-{}", std::env::temp_dir().display(), std::process::id());
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    let rows: Vec<String> = (0..40).map(|i| match i % 4 {
+        0 => format!(r#"{{"id":{},"user":{{"name":"ann","in":true}},"tags":["a"],"x-y":1.5,"mix":1,"k":{{"a{}":1,"b{}":2}}}}"#, i, i, i),
+        1 => format!(r#"{{"id":{},"user":null,"tags":[],"x-y":2,"mix":"q","k":{{"c{}":3}}}}"#, i, i),
+        2 => format!(r#"{{"id":{},"tags":["b",null],"x-y":-2e3,"mix":[1],"k":{{"d{}":3}}}}"#, i, i),
+        _ => format!(r#"{{"id":{},"user":{{"name":"b\"o","in":false}},"x-y":0,"mix":null,"k":{{}}}}"#, i),
+    }).collect();
+    let files = [
+        ("a.jsonl", rows.join("\n") + "\n", "{id: int, user: {name, in: bool} = {}, tags: [str] = [], x_y: float, mix = \"\", k: {str: int}}"),
+        ("a.json", format!("[\n{}\n]\n", rows.join(",\n")), "{id: int, "),
+        ("a.csv", "Order ID;who;n;1st\n".to_string() + &"7;\"x;y\";;1\n8;z;2.5;2\n".repeat(20), "{Order_ID: int, who, n = 0.0}"),
+    ];
+    for (name, text, want) in files {
+        let f = format!("{}/{}", d, name);
+        std::fs::write(&f, text).unwrap();
+        let (c, o, e) = sangam(&["look", &f]);
+        assert_eq!(c, 0, "{}", e);
+        let line = o.lines().find(|l| l.starts_with("flow r in ")).unwrap();
+        assert!(line.contains(want), "{}", o);
+        let (c, o, e) = sangam(&["-e", &format!("var n = 0\n{}\nprint(n)", line.replace("{ .. }", "{ n += 1 }"))]);
+        assert_eq!((c, o.as_str()), (0, "40\n"), "{}", e);
+    }
+    std::fs::write(format!("{}/b.log", d), "10:01 start, a\n10:02 stop\n").unwrap();
+    let (_, o, _) = sangam(&["look", &format!("{}/b.log", d)]);
+    assert!(o.contains("2 lines") && o.contains("10:02 stop"), "{}", o);
+    let _ = std::fs::remove_dir_all(&d);
+}

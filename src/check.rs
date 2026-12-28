@@ -2401,6 +2401,11 @@ impl<'a> Checker<'a> {
                 let h = self.expr_as(&a[0].e, STR)?;
                 mk(Bi::FromJson, vec![h, HExpr { k: HK::Int(t as i64), ty: INT, span: sp }], t)
             }
+            "json_parts" => {
+                let v = self.args(n, a, &[STR], sp)?;
+                let t = self.types.map(STR, STR);
+                mk(Bi::JsonParts, v, t)
+            }
             "time" | "time_ms" | "format_time" | "format_time_ms" => {
                 let make = n.starts_with("format");
                 let unit = if n.ends_with("_ms") { 1 } else { 1000 };
@@ -2664,7 +2669,7 @@ impl<'a> Checker<'a> {
 
 const METHODS: &[&str] = &["len", "contains", "starts_with", "ends_with", "find", "split", "lines", "words", "trim", "lower", "upper", "replace", "repeat", "byte", "int_or", "float_or", "int", "float", "first", "last", "sum", "max", "min", "keys", "values", "pop", "sorted"];
 const ARR_METHODS: &[&str] = &["len", "push", "pop", "first", "last", "contains", "index_of", "join", "sum", "max", "min", "sort", "sorted", "reverse", "clear", "remove"];
-const BUILTINS: &[&str] = &["print", "eprint", "len", "int", "float", "str", "abs", "min", "max", "sqrt", "floor", "ceil", "round", "exp", "ln", "log10", "log2", "sin", "cos", "tan", "atan2", "pow", "hash", "to_json", "from_json", "time", "time_ms", "format_time", "now", "read", "files", "write", "append", "fail"];
+const BUILTINS: &[&str] = &["print", "eprint", "len", "int", "float", "str", "abs", "min", "max", "sqrt", "floor", "ceil", "round", "exp", "ln", "log10", "log2", "sin", "cos", "tan", "atan2", "pow", "hash", "to_json", "from_json", "json_parts", "time", "time_ms", "format_time", "now", "read", "files", "write", "append", "fail"];
 
 fn join(a: &Merge, b: &Merge) -> Option<Merge> {
     use Merge::*;

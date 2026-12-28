@@ -1,0 +1,37 @@
+# `sangam look` for CSV: what each column holds, from every row. `src/look.rs` writes the columns in where it says COLUMNS.
+struct C { empty: int, ints: int, floats: int, texts: int, lo: float = inf, hi: float = -inf, first: str, last: str }
+
+fn number(x: float) -> str { return str(int(x)) if abs(x) < 1e15 and x == floor(x) else str(x) }
+
+fn main(path: str) reads path {
+    var by: {int: C} = {}
+    var seen: {int: {str: int}} = {}
+    let names: [str] = NAMES
+    var n = 0
+    #LOOPS
+    print("{path}: {n} rows, {names.len()} columns\n")
+    var out: [str] = []
+    for i, name in names {
+        let c = by.get(i, {})
+        var notes: [str] = []
+        let kind = "str" if c.texts > 0 else ("float" if c.floats > 0 else ("int" if c.ints > 0 else "empty"))
+        if c.empty > 0 and c.empty < n { notes.push("empty in {100 * c.empty / n:.3}%") }
+        if c.texts > 0 and c.ints + c.floats > 0 { notes.push("a number in {c.ints + c.floats}") }
+        if c.texts == 0 and c.hi >= c.lo { notes.push(number(c.lo) + " to " + number(c.hi)) }
+        if c.texts > 0 {
+            notes.push("always \"{c.first}\"" if c.first == c.last else "\"{c.first}\" to \"{c.last}\"")
+            let some = seen.get(i, {})
+            if c.first != c.last and len(some) > 0 and sum(some.values()) >= 5 * len(some) { notes.push("often " + ", ".join(["\"{v}\"" for v, k in some.top(5)])) }
+        }
+        print("  {name:<36} {kind:<6} {", ".join(notes)}")
+        let field = name.trim().replace_all(r"[ .-]", "_")
+        if !field.matches(r"^[A-Za-z_]\w*$") { continue }
+        if kind == "str" or kind == "empty" { out.push(field) }
+        else if c.empty == 0 { out.push("{field}: {kind}") }
+        else { out.push("{field} = " + ("0" if kind == "int" else "0.0")) }
+    }
+    if !out { print("\nThe column names can't be written in a program: read the file with lines().") } else {
+    print("\nflow r in csv(\"{path}\", \{{", ".join(out[:60])}{", .." if len(out) > 60 else ""}}) \{ .. }")
+    print("(name only the columns you need; an empty number takes the default, so -1 may suit you better than 0)")
+    }
+}

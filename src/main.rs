@@ -7,6 +7,7 @@ mod emit;
 mod hir;
 mod ir;
 mod lex;
+mod look;
 mod lower;
 mod opt;
 mod parse;
@@ -24,6 +25,7 @@ const HELP: &str = "sangam: a small, fast language for programs that agents writ
 
   sangam run FILE [ARGS]     compile in memory and run (`-` reads the program from standard input)
   sangam -e 'PROGRAM' [ARGS] run a program given on the command line
+  sangam look FILE           show what is in a data file: its fields, their types and values, and how to read it
   sangam check FILE          report errors without running
   sangam test FILE [NAME]    run its `test` blocks, or those whose name contains NAME
   sangam fix FILE            apply the suggested fixes, then check again
@@ -95,6 +97,13 @@ fn start() {
                 println!("{}", d.display());
                 exit(0)
             }
+            "look" if cmd.is_empty() => {
+                let Some(f) = a.front() else { usage("`look` needs a file") };
+                cx.src = look::program(f).unwrap_or_else(|e| usage(&e));
+                cx.file = "look".into();
+                cmd = "run".into();
+                break;
+            }
             "run" | "check" | "test" | "fix" | "plan" | "ir" if cmd.is_empty() => cmd = x,
             _ if cmd.is_empty() && (x == "-" || x.ends_with(".sgm")) => {
                 cmd = "run".into();
@@ -115,7 +124,7 @@ fn start() {
     if cx.file.is_empty() {
         usage(&format!("`{}` needs a file", cmd));
     }
-    if cx.file != "-e" {
+    if cx.file != "-e" && cx.src.is_empty() {
         let r = if cx.file == "-" { std::io::read_to_string(std::io::stdin()) } else { std::fs::read_to_string(&cx.file) };
         cx.src = r.unwrap_or_else(|e| usage(&format!("can't read `{}`: {}", cx.file, rt::io_text(&e))));
     }

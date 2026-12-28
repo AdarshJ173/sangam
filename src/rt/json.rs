@@ -627,3 +627,57 @@ fn give(f: &Field) -> String {
     };
     format!("write `{} = {}` if it may be absent", f.name, d)
 }
+
+/// The members of the object or array in `s`: names, or none in an array, and the JSON text of each value.
+/// The error is where it went wrong.
+pub fn parts<'a>(s: &'a [u8], f: &mut impl FnMut(Option<&'a [u8]>, &'a [u8])) -> Result<(), usize> {
+    let (b, n) = (s.as_ptr(), s.len());
+    let end = unsafe { b.add(n) };
+    let ws = |mut i: usize| {
+        while i < n && s[i] <= b' ' {
+            i += 1;
+        }
+        i
+    };
+    let mut i = ws(0);
+    let close = match s.get(i) {
+        Some(b'{') => b'}',
+        Some(b'[') => b']',
+        _ => return Err(i.min(n)),
+    };
+    i = ws(i + 1);
+    if s.get(i) == Some(&close) {
+        return if ws(i + 1) == n { Ok(()) } else { Err(i + 1) };
+    }
+    loop {
+        let mut key = None;
+        if close == b'}' {
+            if s.get(i) != Some(&b'"') {
+                return Err(i.min(n));
+            }
+            let (q, _) = unsafe { string_end(b.add(i + 1), end) }.map_err(|_| i)?;
+            let q = q as usize - b as usize;
+            key = Some(&s[i + 1..q]);
+            i = ws(q + 1);
+            if s.get(i) != Some(&b':') {
+                return Err(i.min(n));
+            }
+            i = ws(i + 1);
+        }
+        let from = i;
+        i = match s.get(i) {
+            Some(b'"' | b'{' | b'[') => unsafe { skip_value(b.add(i), end) }.map_err(|_| i)? as usize - b as usize,
+            _ => i + s[i.min(n)..].iter().take_while(|c| !matches!(c, b',' | b'}' | b']' | b'\n' | b' ' | b'\t' | b'\r')).count(),
+        };
+        if i == from {
+            return Err(i.min(n));
+        }
+        f(key, &s[from..i]);
+        i = ws(i);
+        match s.get(i) {
+            Some(b',') => i = ws(i + 1),
+            Some(c) if *c == close => return if ws(i + 1) == n { Ok(()) } else { Err(i + 1) },
+            _ => return Err(i.min(n)),
+        }
+    }
+}

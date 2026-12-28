@@ -1131,6 +1131,34 @@ pub unsafe extern "C" fn rt_builtin(c: C, b: i64, ty: Ty, a: *const i64, o: *mut
                 c.trap(if at == s.len() { format!("{} (at the end of the text)", m) } else { format!("{} (at byte {}: `{}`)", m, at, near) });
             }
         }
+        Bi::JsonParts => {
+            let s = str1();
+            let m = super::value::new_map(&mut c.arena);
+            let mut n = 0;
+            let r = super::json::parts(s, &mut |k, v| {
+                let mut b = [0u8; 20];
+                let k = k.unwrap_or_else(|| {
+                    let mut i = 20;
+                    let mut x: usize = n;
+                    loop {
+                        i -= 1;
+                        b[i] = b'0' + (x % 10) as u8;
+                        x /= 10;
+                        if x == 0 {
+                            break;
+                        }
+                    }
+                    n += 1;
+                    &b[i..]
+                });
+                let (p, _) = (*m).slot(true, k.as_ptr() as i64, k.len() as i64, 5, true);
+                sub(p.add(3) as *mut i64, v);
+            });
+            match r {
+                Ok(()) => *o = m as i64,
+                Err(at) => c.trap(format!("this isn't a JSON object or array (at byte {}: `{}`)", at, String::from_utf8_lossy(&s[at..s.len().min(at + 40)]))),
+            }
+        }
         Bi::Read => {
             let p = super::file::name(str1());
             match super::flow::open(c, &p) {
