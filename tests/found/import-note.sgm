@@ -1,0 +1,4 @@
+// Expected: `sangam skill` to print the built-ins, as the note says.
+// Got: sangam: there is no command `skill`
+import json
+fn main() { print(1) }
