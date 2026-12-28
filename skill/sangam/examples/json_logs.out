@@ -3,4 +3,7 @@ auth: 21 events, 23.8% errors, median 51.4 ms, worst 261.7, 9 users
 pay: 22 events, 9.1% errors, median 44.6 ms, worst 166.4, 8 users
 8 timeout
 2 deadlock
+2026-12-01T09 25
+2026-12-01T10 25
+2026-12-01T11 10
 exit 0
