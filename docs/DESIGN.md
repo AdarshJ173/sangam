@@ -1,5 +1,22 @@
 # Sangam: design
 
+## What it is for (changed 2026-12-28)
+
+**Answering questions over big raw files: JSON logs, CSV, text logs, source trees, gzipped or not.** For
+agents, and for the people who work with them.
+
+It started as a language for any small program an agent writes. Two measurements ended that:
+
+- 5,209 scripts from 540 published agent runs: if every one that could fit took no time at all, the user
+  would wait under 0.5% less ([RESULTS](../experiments/python/RESULTS.md)). They are already short.
+- Agents given both languages on small files got 35 of 36 right in Sangam and 34 of 36 in Python, and took
+  nearly twice as long in Sangam, because they wrote twice as much
+  ([round 2](../experiments/agents/round2/README.md)).
+
+So speed only counts where the read itself takes seconds, and there the program must also be short and must not
+fall over on real data. That sets the order of work: messy files first, then several questions on one read,
+then shorter programs. Anything in the language that doesn't serve this waits.
+
 ## The thesis
 
 The program an agent writes most often is run once, looked at, edited, and run again. What matters is
