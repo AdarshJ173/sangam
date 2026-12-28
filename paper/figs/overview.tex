@@ -1,0 +1,32 @@
+\begin{tikzpicture}[font=\sffamily\scriptsize,>={Stealth[length=3.5pt]},text=ink,
+  box/.style={draw=soft!55,line width=0.4pt,rounded corners=1.5pt,fill=white,inner sep=3pt,align=center},
+  chunk/.style={draw=white,line width=1pt,fill=sangam!22,minimum width=5.5mm,minimum height=4.6mm,inner sep=0},
+  kept/.style={draw=white,line width=1pt,fill=pyth!45,minimum width=5.5mm,minimum height=2.6mm,inner sep=0},
+  flowl/.style={->,draw=soft,line width=0.6pt}, note/.style={text=soft,align=left}]
+% the program
+\node[box,align=left,font=\ttfamily\scriptsize,fill=wash,inner sep=5pt,anchor=north west] (p1) at (0,0)
+ {{\color{sangam}\bfseries var} by = \{\}\\{\color{sangam}\bfseries flow} r {\color{sangam}\bfseries in} json("index.jsonl",\\\ \ \ \ \{name, yanked = false\}) \{\\\ \ {\color{sangam}\bfseries if} r.yanked \{ by[r.name] {\color{duck}\bfseries +=} 1 \}\\\}\\{\color{sangam}\bfseries for} c, n {\color{sangam}\bfseries in} by.top(10) \{ print(n, c) \}};
+\node[note,anchor=south west,font=\sffamily\scriptsize\bfseries,text=ink] at (p1.north west) {Program 1};
+% the file on its grid
+\foreach \i in {1,...,8} \node[chunk] (c\i) at ({6.35+0.6*\i},-0.32) {$c_{\i}$};
+\node[note,anchor=south west,font=\sffamily\scriptsize\bfseries,text=ink] at (c1.north west) {Raw file, cut on a fixed grid};
+\draw[flowl] (p1.east|-c1) -- node[above,note]{compiled in} node[below,note]{about \val{comp.med}\,ms} (c1.west);
+% partial results
+\foreach \i in {1,...,8} {\node[box,fill=wash,minimum width=4.6mm,minimum height=4.4mm,inner sep=0] (r\i) at ({6.35+0.6*\i},-1.42) {$r_{\i}$}; \draw[flowl] (c\i) -- (r\i);}
+\node[note,anchor=east,align=right] at ($(r1.west)+(-0.06,0.06)$) {any core\\takes any\\chunk};
+\node[box,fill=duck!16,minimum width=48mm] (m) at ($(r1)!0.5!(r8)+(0,-0.92)$) {merged in file order:\ \ $r_1\oplus r_2\oplus\cdots\oplus r_8$};
+\foreach \i in {1,...,8} \draw[draw=soft!70,line width=0.4pt] (r\i.south) -- (r\i|-m.north);
+\node[box] (ans) at ($(m.west)+(-1.75,0)$) {answer};
+\draw[flowl] (m) -- (ans);
+% stores
+\node[box,align=left,anchor=north west,minimum width=40mm] (s1) at ($(m.south west)+(-3.25,-0.62)$) {\textbf{Kept result}\\name: hash of the loop's code, the values\\it reads, and the chunks $c_1\ldots c_n$};
+\draw[flowl] ($(m.south west)+(0.45,0)$) -- ($(m.south west)+(0.45,-0.62)$);
+\node[box,align=left,anchor=north west,minimum width=42mm] (s2) at ($(s1.north east)+(0.75,0)$) {\textbf{Kept fields}, from the second question on\\name: hash of the chunk's bytes, the\\field's name and type};
+\draw[flowl,draw=pyth!80!black] (c8.east) -- (12.02,0|-c8.east) -- (12.02,0|-s2.north);
+\node[note,anchor=west] at (12.08,-1.75) {the second program\\also writes its fields};
+\foreach \f/\y in {name/0,yanked/-0.33,links/-0.66} {\foreach \i in {1,...,5} \node[kept] (k\i\f) at ({13.15+0.6*\i},{-3.42+\y}) {}; \node[note,anchor=west,font=\ttfamily\scriptsize] at ({16.4},{-3.42+\y}) {\f};}
+\draw[flowl] (s2.east) -- (k1yanked.west);
+% the second program
+\node[box,align=left,anchor=north west,fill=wash,inner sep=4pt] (p2) at (13.1,-0.02) {{\sffamily\bfseries Program 2}, other question,\\other process, other agent};
+\draw[flowl,draw=pyth!80!black] (k3name.north) -- node[right,note,align=left]{loads fields,\\never opens\\the raw bytes} ($(k3name.north|-p2.south)+(0,0)$);
+\end{tikzpicture}
