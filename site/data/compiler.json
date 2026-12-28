@@ -1,5 +1,5 @@
 {
- "compiler": "395362b",
+ "compiler": "9b117fa",
  "date": "2026-12-28",
  "rule": [
   {
@@ -52,7 +52,7 @@
    "says": "error[E033]: a `flow` can't print: its iterations run in parallel and may be skipped when their result is already known\n  --> program:2:5\n  |\n2 |     print(r.service)\n  |     ^^^^^^^^^^^^^^^^\n  note: collect with `push` or `+=` inside the loop, and do this after it"
   }
  ],
- "compile_ms": 0.55,
+ "compile_ms": 0.54,
  "front": {
   "program": "by = {}\nflow r in json(\"crates.jsonl\", {name, yanked = false}):\n    by[r.name].versions += 1\n    if r.yanked:\n        by[r.name].yanked += 1\nmost = sorted(by.items(), key=lambda kv: -kv[1].yanked)\nfor name, v in most[:5]:\n    print(name, v.yanked, v.versions)",
   "output": "wild-doc 203 295\nex3-node-types 181 255\nfluidattacks-core-git 118 118\ntypedown-types 101 215\nkrishiv-plan 78 82"
