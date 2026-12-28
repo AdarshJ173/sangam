@@ -550,7 +550,7 @@ fn keep(p: &PathBuf, b: &[u8]) {
     }
     let d = p.parent().unwrap();
     let t = d.join(format!(".{}-{}.tmp", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
-    if cache::private_file(&t, b).is_err() && (cache::private_dir(d).is_err() || cache::private_file(&t, b).is_err()) || std::fs::rename(&t, p).is_err() {
+    if cache::private_file(&t, &[b]).is_err() && (cache::private_dir(d).is_err() || cache::private_file(&t, &[b]).is_err()) || std::fs::rename(&t, p).is_err() {
         let _ = std::fs::remove_file(&t);
     }
 }

@@ -108,9 +108,12 @@ const LENS: [(u16, u8); 29] = [
     (99, 4), (115, 4), (131, 5), (163, 5), (195, 5), (227, 5), (258, 0),
 ];
 
-fn inflate(b: &mut Bits, o: &mut Vec<u8>) -> Option<()> {
-    let start = o.len();
+/// `after` is called after each block. It may take text away from the front, all but the last 32 KB, which later
+/// blocks refer to, and says how much it took.
+fn inflate(b: &mut Bits, o: &mut Vec<u8>, after: &mut impl FnMut(&mut Vec<u8>) -> usize) -> Option<()> {
+    let mut start = o.len();
     loop {
+        start = start.saturating_sub(after(o));
         b.fill();
         let last = b.take(1)? == 1;
         let (lit, dist);
@@ -226,7 +229,8 @@ fn inflate(b: &mut Bits, o: &mut Vec<u8>) -> Option<()> {
     }
 }
 
-fn crc(b: &[u8]) -> u32 {
+/// `c` is the checksum of what came before, 0 at the start.
+fn crc(c: u32, b: &[u8]) -> u32 {
     static T: std::sync::OnceLock<[[u32; 256]; 8]> = std::sync::OnceLock::new();
     let t = T.get_or_init(|| {
         let mut t = [[0u32; 256]; 8];
@@ -240,7 +244,7 @@ fn crc(b: &[u8]) -> u32 {
         }
         t
     });
-    let mut c = !0u32;
+    let mut c = !c;
     let mut it = b.chunks_exact(8);
     for x in &mut it {
         let l = u32::from_le_bytes(x[..4].try_into().unwrap()) ^ c;
@@ -256,10 +260,23 @@ fn crc(b: &[u8]) -> u32 {
 pub fn is(b: &[u8]) -> bool {
     b.starts_with(&[0x1f, 0x8b, 8])
 }
-/// Unpacks every member of a gzip file.
-pub fn unpack(s: &[u8]) -> Result<Vec<u8>, &'static str> {
+/// Unpacked text: the last part of it, or all, and a file with what came before and its length.
+pub struct Text {
+    pub rest: Vec<u8>,
+    pub file: Option<(std::fs::File, usize)>,
+}
+/// Unpacks every member of a gzip file. When the text gets longer than `most`, it goes into the file that `spill`
+/// makes, if it can. The system can drop pages of a file when memory runs short, but not those of a program.
+pub fn unpack(s: &[u8], most: usize, spill: &dyn Fn() -> Option<std::fs::File>) -> Result<Text, &'static str> {
+    use std::io::Write;
     const CUT: &str = "this gzip file is damaged or was cut short";
-    let mut o = Vec::with_capacity(s.len().saturating_mul(6));
+    let mut o = Vec::with_capacity(s.len().saturating_mul(6).min(most.saturating_add(1 << 20)));
+    let mut file: Option<(std::fs::File, usize)> = None;
+    let mut most = most;
+    let mut full = false;
+    // Of this member: its checksum up to a place in `o`, what has been taken from the front of `o` since it began,
+    // and where it began, as if nothing had been.
+    let (mut sum, mut upto, mut gone, mut at) = (0, 0, 0usize, 0);
     let mut i = 0;
     while is(&s[i..]) {
         let f = *s.get(i + 3).ok_or(CUT)?;
@@ -275,14 +292,93 @@ pub fn unpack(s: &[u8]) -> Result<Vec<u8>, &'static str> {
         }
         i += if f & 2 != 0 { 2 } else { 0 };
         let mut b = Bits { s: s.get(i..).ok_or(CUT)?, i: 0, b: 0, n: 0 };
-        let at = o.len();
-        inflate(&mut b, &mut o).ok_or(CUT)?;
+        inflate(&mut b, &mut o, &mut |o: &mut Vec<u8>| {
+            if o.len() <= most || full {
+                return 0;
+            }
+            if file.is_none() {
+                let Some(f) = spill() else {
+                    most = usize::MAX;
+                    return 0;
+                };
+                file = Some((f, 0));
+                most = 8 << 20;
+            }
+            let k = o.len() - (32 << 10);
+            sum = crc(sum, &o[upto..]);
+            let (f, n) = file.as_mut().unwrap();
+            full = f.write_all(&o[..k]).is_err();
+            *n += k;
+            gone += k;
+            // A new one, as the first may have grown large.
+            let mut rest = Vec::with_capacity(16 << 20);
+            rest.extend_from_slice(&o[k..]);
+            upto = rest.len();
+            *o = rest;
+            k
+        }).ok_or(CUT)?;
+        if full {
+            return Err(FULL);
+        }
         i += b.i - b.n as usize / 8;
         let t = s.get(i..i + 8).ok_or(CUT)?;
-        if u32::from_le_bytes(t[..4].try_into().unwrap()) != crc(&o[at..]) || u32::from_le_bytes(t[4..].try_into().unwrap()) != (o.len() - at) as u32 {
+        if u32::from_le_bytes(t[..4].try_into().unwrap()) != crc(sum, &o[upto..]) || u32::from_le_bytes(t[4..].try_into().unwrap()) != (gone + o.len() - at) as u32 {
             return Err(CUT);
         }
         i += 8;
+        (sum, upto, gone, at) = (0, o.len(), 0, o.len());
     }
-    Ok(o)
+    if let Some((f, n)) = &mut file {
+        if f.write_all(&o).is_err() {
+            return Err(FULL);
+        }
+        *n += o.len();
+        o.clear();
+    }
+    Ok(Text { rest: o, file })
+}
+/// There is no room for the file.
+pub const FULL: &str = "there is no room on the disk for the unpacked text";
+#[test]
+fn long_texts_go_into_a_file() {
+    use std::io::{Read, Seek, Write};
+    let pack = |t: &[u8]| {
+        let mut c = std::process::Command::new("gzip").args(["-6", "-n"]).stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).spawn().unwrap();
+        let mut i = c.stdin.take().unwrap();
+        let t = t.to_vec();
+        let w = std::thread::spawn(move || i.write_all(&t).unwrap());
+        let o = c.wait_with_output().unwrap().stdout;
+        w.join().unwrap();
+        o
+    };
+    // Two members, the second smaller than what is held back, and one after it that is long again.
+    let mut x = 5u64;
+    let mut text = |n: usize| (0..n).map(|_| { x = x.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407); format!("{} row {}\n", x >> 50, x >> 61) }).collect::<String>().into_bytes();
+    let (a, b, c) = (text(900_000), text(20), text(1_200_000));
+    let all = [&a[..], &b, &c].concat();
+    let gz = [pack(&a), pack(&b), pack(&c)].concat();
+    let name = format!("{}/sangam-gz-{}", std::env::temp_dir().display(), std::process::id());
+    let make = || std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(true).open(&name).ok();
+    for most in [0, 40 << 10, 1 << 20, 12 << 20, usize::MAX] {
+        let t = unpack(&gz, most.max(33 << 10), &make).ok().unwrap();
+        let mut got = vec![];
+        if let Some((mut f, n)) = t.file {
+            f.rewind().unwrap();
+            f.read_to_end(&mut got).unwrap();
+            assert_eq!(got.len(), n);
+        }
+        assert!((most == usize::MAX) == got.is_empty());
+        got.extend(t.rest);
+        assert!(got == all, "{}", most);
+    }
+    let _ = std::fs::remove_file(&name);
+    // Damage in the last member is found although most of it is in the file already, and so is a full disk.
+    let mut bad = gz.clone();
+    let n = bad.len();
+    bad[n - 6] ^= 1;
+    assert!(unpack(&bad, 1 << 20, &make).is_err_and(|e| e != FULL));
+    let full = || std::fs::OpenOptions::new().write(true).open("/dev/full").ok();
+    assert!(unpack(&gz, 1 << 20, &full).is_err_and(|e| e == FULL));
+    assert!(unpack(&gz, 1 << 20, &|| None).is_ok_and(|t| t.rest == all));
+    let _ = std::fs::remove_file(&name);
 }

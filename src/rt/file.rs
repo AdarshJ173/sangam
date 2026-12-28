@@ -240,11 +240,40 @@ impl Map {
                 }
             }
         }
-        let v = super::gzip::unpack(m.bytes()).map_err(std::io::Error::other)?;
+        // A long text goes into a file without a name, beside the kept ones or in the temporary directory.
+        let spill = || {
+            use std::os::unix::fs::OpenOptionsExt;
+            let dirs = [crate::cache::dir().filter(|_| cache).map(|d| d.join("unpacked")), Some(std::env::temp_dir())];
+            dirs.into_iter().flatten().find_map(|d| {
+                static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+                if d.ends_with("unpacked") {
+                    crate::cache::private_dir(&d).ok()?;
+                }
+                let p = d.join(format!(".text-{}-{}.tmp", std::process::id(), N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+                let f = std::fs::OpenOptions::new().read(true).write(true).create_new(true).mode(0o600).open(&p).ok()?;
+                std::fs::remove_file(&p).ok()?;
+                Some(f)
+            })
+        };
+        let t = match super::gzip::unpack(m.bytes(), 128 << 20, &spill) {
+            Err(super::gzip::FULL) => super::gzip::unpack(m.bytes(), usize::MAX, &|| None),
+            t => t,
+        }.map_err(std::io::Error::other)?;
+        let text = match t.file {
+            Some((f, len)) => {
+                changed(true);
+                let m = Self::map(&f, len, path)?;
+                if Texts::on() {
+                    Texts::with(|t| t.maps.push(m));
+                }
+                m
+            }
+            None => hold(t.rest),
+        };
         if let Some((p, _)) = kept {
-            crate::cache::keep_unpacked(p, &v);
+            crate::cache::keep_unpacked(p, text.bytes());
         }
-        Ok((hold(v), md))
+        Ok((text, md))
     }
     /// Reads to the end of something whose length isn't known.
     pub fn rest(mut f: &std::fs::File) -> std::io::Result<Map> {
