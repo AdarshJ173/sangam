@@ -1,0 +1,423 @@
+//! Reads JSON Lines straight into typed fields.
+//!
+//! Records in a log almost always have the same keys in the same order. So the reader remembers the
+//! keys of the last record and checks each new key against the remembered one with a single compare;
+//! it falls back to a lookup when the guess is wrong. Values nobody asked for are stepped over
+//! without being decoded (or checked: a malformed value in an unused field goes unnoticed).
+
+use super::arena::Arena;
+use super::simd::*;
+
+#[derive(Debug, Clone)]
+pub enum Kind {
+    Int,
+    Float,
+    Bool,
+    Str,
+    /// Index into `Schemas`.
+    Obj(usize),
+    /// Array of a scalar or object, with the element's words and whether elements are one byte.
+    Arr(Box<Kind>, usize, bool),
+}
+#[derive(Debug, Clone)]
+pub struct Field {
+    pub name: String,
+    pub kind: Kind,
+    /// First output word.
+    pub slot: usize,
+}
+#[derive(Debug, Clone, Default)]
+pub struct Schema {
+    pub name: String,
+    pub fields: Vec<Field>,
+    pub words: usize,
+    /// Fields without a default: all must be present.
+    pub required: u64,
+    pub defaults: Vec<i64>,
+}
+
+#[derive(Clone, Copy)]
+#[repr(C, align(64))]
+struct Pred {
+    /// `"key":` exactly as it appeared, padded.
+    key: [u8; 64],
+    len: usize,
+    field: i32,
+}
+pub struct Parser<'a> {
+    pub schemas: &'a [Schema],
+    pred: Vec<Vec<Pred>>,
+}
+
+#[derive(Debug)]
+pub struct Bad {
+    pub at: *const u8,
+    pub what: String,
+}
+type R<T> = Result<T, Bad>;
+// Padded, because `same` compares 16 bytes at a time.
+static NULL: [u8; 16] = *b"null            ";
+static TRUE: [u8; 16] = *b"true            ";
+static FALSE: [u8; 16] = *b"false           ";
+
+#[cold]
+fn bad<T>(at: *const u8, what: impl Into<String>) -> R<T> {
+    Err(Bad { at, what: what.into() })
+}
+
+#[inline(always)]
+unsafe fn ws(mut p: *const u8) -> *const u8 {
+    while *p <= b' ' && *p != b'\n' && *p != 0 {
+        p = p.add(1);
+    }
+    p
+}
+
+/// `p` is just past the opening quote. Returns the closing quote and whether there was a backslash.
+#[inline(always)]
+unsafe fn string_end(p: *const u8, end: *const u8) -> R<(*const u8, bool)> {
+    let mut q = find2(p, end, b'"', b'\\');
+    if q < end && *q == b'"' {
+        return Ok((q, false));
+    }
+    while q < end {
+        if *q == b'"' {
+            return Ok((q, true));
+        }
+        q = find2(q.add(2), end, b'"', b'\\');
+    }
+    bad(p, "this string has no closing quote")
+}
+
+#[inline(always)]
+unsafe fn skip_value(p: *const u8, end: *const u8) -> R<*const u8> {
+    match *p {
+        b'"' => Ok(string_end(p.add(1), end)?.0.add(1)),
+        b'{' | b'[' => skip_nested(p, end),
+        _ => {
+            let mut q = p;
+            while !matches!(*q, b',' | b'}' | b']' | b'\n' | 0) {
+                q = q.add(1);
+            }
+            Ok(q)
+        }
+    }
+}
+#[inline(never)]
+unsafe fn skip_nested(p: *const u8, end: *const u8) -> R<*const u8> {
+    let mut d = 0usize;
+    let mut q = p;
+    while q < end {
+        match *q {
+            b'"' => q = string_end(q.add(1), end)?.0,
+            b'{' | b'[' => d += 1,
+            b'}' | b']' => {
+                d -= 1;
+                if d == 0 {
+                    return Ok(q.add(1));
+                }
+            }
+            _ => {}
+        }
+        q = q.add(1);
+    }
+    bad(p, "this value is never closed")
+}
+
+pub fn unescape(s: &[u8], a: &mut Arena) -> Result<(*const u8, usize), usize> {
+    let o = a.alloc(s.len());
+    let mut n = 0;
+    let mut i = 0;
+    let hex = |i: usize| -> Option<u32> { s.get(i..i + 4).and_then(|h| std::str::from_utf8(h).ok()).and_then(|h| u32::from_str_radix(h, 16).ok()) };
+    unsafe {
+        while i < s.len() {
+            if s[i] != b'\\' {
+                *o.add(n) = s[i];
+                n += 1;
+                i += 1;
+                continue;
+            }
+            let c = *s.get(i + 1).ok_or(i)?;
+            i += 2;
+            let b = match c {
+                b'n' => b'\n',
+                b't' => b'\t',
+                b'r' => b'\r',
+                b'b' => 8,
+                b'f' => 12,
+                b'"' | b'\\' | b'/' => c,
+                b'u' => {
+                    let mut u = hex(i).ok_or(i)?;
+                    i += 4;
+                    if (0xD800..0xDC00).contains(&u) && s.get(i) == Some(&b'\\') && s.get(i + 1) == Some(&b'u') {
+                        if let Some(lo) = hex(i + 2).filter(|l| (0xDC00..0xE000).contains(l)) {
+                            u = 0x10000 + ((u - 0xD800) << 10) + (lo - 0xDC00);
+                            i += 6;
+                        }
+                    }
+                    let mut buf = [0u8; 4];
+                    let e = char::from_u32(u).unwrap_or('\u{fffd}').encode_utf8(&mut buf).as_bytes();
+                    std::ptr::copy_nonoverlapping(e.as_ptr(), o.add(n), e.len());
+                    n += e.len();
+                    continue;
+                }
+                _ => return Err(i),
+            };
+            *o.add(n) = b;
+            n += 1;
+        }
+    }
+    a.ptr = unsafe { o.add((n + 7) & !7) };
+    Ok((o, n))
+}
+
+impl<'a> Parser<'a> {
+    pub fn new(schemas: &'a [Schema]) -> Parser<'a> {
+        Parser { schemas, pred: vec![vec![]; schemas.len()] }
+    }
+
+    /// Reads one value of kind `k` at `p` into `out`.
+    #[inline(always)]
+    unsafe fn value(&mut self, k: *const Kind, p: *const u8, end: *const u8, out: *mut i64, a: &mut Arena) -> R<*const u8> {
+        match &*k {
+            Kind::Int => match parse_int(p) {
+                Some((v, q)) if !matches!(*q, b'.' | b'e' | b'E') => {
+                    *out = v;
+                    Ok(q)
+                }
+                _ => {
+                    // 12.0 and 1e3 are whole numbers too.
+                    if let Some((f, q)) = parse_float(p) {
+                        if f.fract() == 0.0 && f.abs() < 9.0e15 {
+                            *out = f as i64;
+                            return Ok(q);
+                        }
+                    }
+                    bad(p, "expected a whole number")
+                }
+            },
+            Kind::Float => match parse_float(p) {
+                Some((v, q)) => {
+                    *out = v.to_bits() as i64;
+                    Ok(q)
+                }
+                None => bad(p, "expected a number"),
+            },
+            Kind::Bool => {
+                if same(p, TRUE.as_ptr(), 4) {
+                    *out = 1;
+                    Ok(p.add(4))
+                } else if same(p, FALSE.as_ptr(), 5) {
+                    *out = 0;
+                    Ok(p.add(5))
+                } else {
+                    bad(p, "expected true or false")
+                }
+            }
+            Kind::Str => {
+                if *p != b'"' {
+                    return bad(p, "expected a string");
+                }
+                let s = p.add(1);
+                let (q, esc) = string_end(s, end)?;
+                let n = q.offset_from(s) as usize;
+                if esc {
+                    match unescape(std::slice::from_raw_parts(s, n), a) {
+                        Ok((o, n)) => {
+                            *out = o as i64;
+                            *out.add(1) = n as i64;
+                        }
+                        Err(i) => return bad(s.add(i.min(n)), "bad escape in a string"),
+                    }
+                } else {
+                    *out = s as i64;
+                    *out.add(1) = n as i64;
+                }
+                Ok(q.add(1))
+            }
+            Kind::Obj(id) => self.nested(*id, p, end, out, a),
+            Kind::Arr(e, w, byte) => self.array(&**e, *w, *byte, p, end, out, a),
+        }
+    }
+    #[inline(never)]
+    unsafe fn nested(&mut self, id: usize, p: *const u8, end: *const u8, out: *mut i64, a: &mut Arena) -> R<*const u8> {
+        self.object(id, p, end, out, a)
+    }
+    #[inline(never)]
+    unsafe fn array(&mut self, e: *const Kind, w: usize, byte: bool, p: *const u8, end: *const u8, out: *mut i64, a: &mut Arena) -> R<*const u8> {
+        if *p != b'[' {
+            return bad(p, "expected an array");
+        }
+        let mut items: Vec<i64> = vec![];
+        let mut q = ws(p.add(1));
+        let mut n = 0usize;
+        if *q == b']' {
+            q = q.add(1);
+        } else {
+            loop {
+                let at = items.len();
+                items.resize(at + w, 0);
+                let o = items.as_mut_ptr().add(at);
+                q = ws(self.value_dyn(e, q, end, o, a)?);
+                n += 1;
+                match *q {
+                    b',' => q = ws(q.add(1)),
+                    b']' => {
+                        q = q.add(1);
+                        break;
+                    }
+                    _ => return bad(q, "expected `,` or `]`"),
+                }
+            }
+        }
+        let h = a.alloc(32) as *mut i64;
+        let d = if byte {
+            let d = a.alloc(n);
+            for (i, x) in items.iter().enumerate() {
+                *d.add(i) = *x as u8;
+            }
+            d
+        } else {
+            a.copy(std::slice::from_raw_parts(items.as_ptr() as *const u8, items.len() * 8))
+        };
+        *h = d as i64;
+        *h.add(1) = n as i64;
+        *h.add(2) = n as i64;
+        *h.add(3) = a as *mut Arena as i64;
+        *out = h as i64;
+        Ok(q)
+    }
+    #[inline(never)]
+    unsafe fn value_dyn(&mut self, k: *const Kind, p: *const u8, end: *const u8, out: *mut i64, a: &mut Arena) -> R<*const u8> {
+        self.value(k, p, end, out, a)
+    }
+
+    /// Reads the object at `p`. `end` is the end of the readable data.
+    #[inline(always)]
+    pub unsafe fn object(&mut self, id: usize, p: *const u8, end: *const u8, out: *mut i64, a: &mut Arena) -> R<*const u8> {
+        let schema: *const Schema = &self.schemas[id];
+        let schema = &*schema;
+        if *p != b'{' {
+            return bad(p, format!("expected an object for `{}`", schema.name));
+        }
+        std::ptr::copy_nonoverlapping(schema.defaults.as_ptr(), out, schema.words);
+        let mut seen = 0u64;
+        let mut q = ws(p.add(1));
+        let mut n = 0usize;
+        if *q == b'}' {
+            q = q.add(1);
+        } else {
+            loop {
+                let pv: *const Vec<Pred> = &self.pred[id];
+                let field;
+                if n < (*pv).len() && {
+                    let pr = (*pv).as_ptr().add(n);
+                    same(q, (*pr).key.as_ptr(), (*pr).len)
+                } {
+                    let pr = &*(*pv).as_ptr().add(n);
+                    field = pr.field;
+                    q = q.add(pr.len);
+                } else {
+                    let (f, r) = self.learn(id, n, q, end)?;
+                    field = f;
+                    q = r;
+                }
+                n += 1;
+                if *q <= b' ' {
+                    q = ws(q);
+                }
+                if field >= 0 {
+                    let f = &*schema.fields.as_ptr().add(field as usize);
+                    let null = *q == b'n' && same(q, NULL.as_ptr(), 4);
+                    if null {
+                        if schema.required >> field & 1 != 0 {
+                            return bad(q, format!("`{}` is null, and `{}.{}` has no default", f.name, schema.name, f.name));
+                        }
+                        q = q.add(4);
+                    } else {
+                        q = match self.value(&f.kind, q, end, out.add(f.slot), a) {
+                            Ok(q) => q,
+                            Err(mut b) => {
+                                if !b.what.contains(" for `") {
+                                    b.what = format!("{} for `{}.{}`", b.what, schema.name, f.name);
+                                }
+                                return Err(b);
+                            }
+                        };
+                        seen |= 1 << field;
+                    }
+                } else {
+                    q = skip_value(q, end)?;
+                }
+                if *q <= b' ' {
+                    q = ws(q);
+                }
+                if *q == b',' {
+                    q = q.add(1);
+                    if *q <= b' ' {
+                        q = ws(q);
+                    }
+                    continue;
+                }
+                if *q == b'}' {
+                    q = q.add(1);
+                    break;
+                }
+                return bad(q, "expected `,` or `}`");
+            }
+        }
+        if schema.required & !seen != 0 {
+            let f = &schema.fields[(schema.required & !seen).trailing_zeros() as usize];
+            return bad(p, format!("this record has no `{}`, and `{}.{}` has no default", f.name, schema.name, f.name));
+        }
+        Ok(q)
+    }
+
+    /// The guess was wrong: read the key at `q` the slow way and remember it for position `n`.
+    #[cold]
+    #[inline(never)]
+    unsafe fn learn(&mut self, id: usize, n: usize, q: *const u8, end: *const u8) -> R<(i32, *const u8)> {
+        if *q != b'"' {
+            return bad(q, "expected a key in quotes");
+        }
+        let (e, esc) = string_end(q.add(1), end)?;
+        let raw = std::slice::from_raw_parts(q.add(1), e.offset_from(q.add(1)) as usize);
+        let c = ws(e.add(1));
+        if *c != b':' {
+            return bad(c, "expected `:` after a key");
+        }
+        let after = c.add(1);
+        let idx = |k: &[u8]| self.schemas[id].fields.iter().position(|f| f.name.as_bytes() == k).map(|i| i as i32).unwrap_or(-1);
+        let field = if esc {
+            let mut tmp = Arena::new_small(raw.len() + 16);
+            match unescape(raw, &mut tmp) {
+                Ok((o, l)) => idx(std::slice::from_raw_parts(o, l)),
+                Err(_) => -1,
+            }
+        } else {
+            idx(raw)
+        };
+        let len = after.offset_from(q) as usize;
+        if len <= 64 && n < 256 {
+            let mut key = [0u8; 64];
+            std::ptr::copy_nonoverlapping(q, key.as_mut_ptr(), len);
+            let v = &mut self.pred[id];
+            let pr = Pred { key, len, field };
+            if n < v.len() {
+                v[n] = pr;
+            } else if n == v.len() {
+                v.push(pr);
+            }
+        }
+        Ok((field, after))
+    }
+}
+
+impl Arena {
+    /// A leaked scratch buffer, only for the rare key that contains an escape.
+    fn new_small(n: usize) -> Arena {
+        let b = Box::leak(vec![0u64; n / 8 + 2].into_boxed_slice());
+        let p = b.as_mut_ptr() as *mut u8;
+        Arena { ptr: p, base: p, end: unsafe { p.add(b.len() * 8) } }
+    }
+}

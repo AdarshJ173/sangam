@@ -1,0 +1,62 @@
+//! Memory. Each thread owns a large reserved address range and allocates by moving a pointer;
+//! freeing is moving it back. Pages are only backed by memory once touched.
+
+extern "C" {
+    fn mmap(a: *mut u8, len: usize, prot: i32, flags: i32, fd: i32, off: i64) -> *mut u8;
+    fn madvise(a: *mut u8, len: usize, advice: i32) -> i32;
+}
+
+pub const RESERVE: usize = 1 << 38;
+
+#[repr(C)]
+pub struct Arena {
+    pub ptr: *mut u8,
+    pub base: *mut u8,
+    pub end: *mut u8,
+}
+unsafe impl Send for Arena {}
+
+impl Arena {
+    pub fn new() -> Arena {
+        // PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_ANONYMOUS|MAP_NORESERVE
+        let mut size = RESERVE;
+        loop {
+            let p = unsafe { mmap(std::ptr::null_mut(), size, 3, 0x2 | 0x20 | 0x4000, -1, 0) };
+            if p as isize != -1 {
+                return Arena { ptr: p, base: p, end: unsafe { p.add(size) } };
+            }
+            size /= 2;
+            if size < 1 << 24 {
+                eprintln!("sangam: can't reserve address space");
+                std::process::exit(70);
+            }
+        }
+    }
+    #[inline(always)]
+    pub fn alloc(&mut self, n: usize) -> *mut u8 {
+        let n = (n + 7) & !7;
+        let p = self.ptr;
+        if n > self.end as usize - p as usize {
+            eprintln!("sangam: out of memory: one step asked for {} bytes", n);
+            std::process::exit(70);
+        }
+        self.ptr = unsafe { p.add(n) };
+        p
+    }
+    pub fn copy(&mut self, s: &[u8]) -> *mut u8 {
+        let p = self.alloc(s.len());
+        unsafe { std::ptr::copy_nonoverlapping(s.as_ptr(), p, s.len()) };
+        p
+    }
+    pub fn owns(&self, p: *const u8) -> bool {
+        p >= self.base as *const u8 && p < self.end as *const u8
+    }
+    /// Gives everything back, and returns the pages to the system when there are many.
+    pub fn reset(&mut self) {
+        let used = self.ptr as usize - self.base as usize;
+        if used > 64 << 20 {
+            unsafe { madvise(self.base, used, 4) };
+        }
+        self.ptr = self.base;
+    }
+}
