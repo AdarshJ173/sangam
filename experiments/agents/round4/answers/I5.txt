@@ -1,0 +1,10 @@
+3607 arm64
+2919 dt-bindings
+2906 net
+2481 wifi
+2440 asoc
+1717 media
+1625 kvm
+1139 drm/amdgpu
+1082 btrfs
+1021 drm/amd/display

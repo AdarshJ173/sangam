@@ -1,0 +1,10 @@
+207829 kernel.org
+155059 gmail.com
+81030 intel.com
+60063 redhat.com
+47372 amd.com
+46293 linux-foundation.org
+34463 linux.intel.com
+28047 google.com
+22861 suse.de
+21775 huawei.com

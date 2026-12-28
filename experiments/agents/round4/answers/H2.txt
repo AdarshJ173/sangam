@@ -1,0 +1,11 @@
+new 218130
+1510 late
+1484 zernio
+1187 icydb-schema-derive
+1163 icydb-derive
+1093 icydb-primitives
+996 canic-cli
+989 canic-control-plane
+970 canic-host
+959 icydb-cli
+946 vize_carton
