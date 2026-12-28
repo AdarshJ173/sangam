@@ -32,7 +32,7 @@ description: What happens when a Sangam program runs: it compiles in about a mil
 
 <section class="ruled" aria-labelledby="h-say">
 <div class="text"><h2 id="h-say">What the compiler says</h2><p>Each answer names the place, the reason and what to write instead. With a fix it is sure of, <code>sangam fix</code> applies it.</p></div>
-<div class="tryline"><pre class="code"><code>{{ color('flow r in json("data/app.jsonl", {service, ms: float}) {') }}</code></pre>{{ rule() }}<pre class="code"><code>}</code></pre></div>
+<div class="tryline"><pre class="code"><code>{{ color('flow r in json("data/app.jsonl", {service, ms: float}):') }}</code></pre>{{ rule() }}</div>
 </section>
 
 <section class="prose" aria-labelledby="h-old">
@@ -44,9 +44,10 @@ description: What happens when a Sangam program runs: it compiles in about a mil
 <section class="prose" aria-labelledby="h-lim">
 <h2 id="h-lim">Limits</h2>
 <ul>
-<li>Linux on x86-64 only.</li>
+<li>Linux on x86-64 only, and for now on processors with AVX2, which most since 2015 have. On others {{ issue(16, "some programs crash") }}.</li>
+<li>An {{ issue("", "independent review") }} on {{ day(R["date"]) }} found {{ R["issues"] }} problems, and a few of them give wrong answers in rare cases. Until they are closed, check an answer that matters with a second tool.</li>
 <li>No libraries, no network, no windows, no charts. A program can't start other programs, and writes only to paths that it names.</li>
-<li>Kept fields take room: {{ round(f.race["crates"]["sangam_disk"]) }} MB for the {{ mb(f.race["crates"]["bytes"]) }} JSON file, about what DuckDB's table took ({{ round(f.race["crates"]["duckdb_disk"]) }} MB). The oldest go first above 2 GB.</li>
+<li>Kept fields take room: {{ round(f.race["crates"]["sangam_disk"]) }} MB for the {{ mb(f.race["crates"]["bytes"]) }} JSON file, about what DuckDB's table took ({{ round(f.race["crates"]["duckdb_disk"]) }} MB). The oldest go first above 2 GB. Results of loops and shared records have stores of their own, of up to 1 and 2 GB.</li>
 <li>CSV and logs under 256 MB are read again each time, because reading them is quicker than keeping them.</li>
 <li>Records that hold lists or maps aren't shared between programs yet.</li>
 </ul>

@@ -1,0 +1,19 @@
+{
+ "what": "The independent review of 28 December 2026, filed as issues in this repository. `race` holds the reviewer's own medians from issue 6, in seconds. Set `open` to false once bench/ has timed the same.",
+ "date": "2026-12-28",
+ "issues": 22,
+ "race": {
+  "open": true,
+  "issue": 6,
+  "crates": {
+   "sangam": 1.17,
+   "columns_in_memory": 1.21,
+   "all_in_memory": 3.41
+  },
+  "covid": {
+   "sangam": 0.51,
+   "columns_in_memory": 0.5,
+   "all_in_memory": 0.82
+  }
+ }
+}

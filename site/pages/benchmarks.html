@@ -9,16 +9,24 @@ description: Timings of Sangam and {{ rivals() }} other tools on real public fil
 <div class="head"><h2 id="h-jobs">Four jobs</h2>
 <p>Each line runs from the time to run a finished program <i class="key run"></i> to the time from changing it to seeing the new answer <i class="key loop"></i>. The gap is what building costs. The scale is logarithmic: each mark is ten times the one before.</p></div>
 {{ "".join(job(k) for k in f.bench) }}
-<div class="under"><p class="cond">Medians of three to five runs, compiler <code>{{ f.bench["crates"]["compiler"] }}</code>, {{ f.bench["crates"]["cpu"] }}, files already in memory. For Sangam the edit comes after one earlier run, whose kept results it may use, so it can be quicker than a first run. "DuckDB, loaded first" works on a copy that it made beforehand; that load is written beside it and not counted. {{ src("bench/RESULTS.md", "The full tables") }} also give processor time, memory and spread. {{ src("bench/run.py", "How it is timed") }}</p>
+<div class="under"><p class="cond">Medians of {{ min(r["runs"] for j in f.bench.values() for r in j["rows"]) }} to {{ max(r["runs"] for j in f.bench.values() for r in j["rows"]) }} runs, compiler <code>{{ f.bench["crates"]["compiler"] }}</code>, {{ f.bench["crates"]["cpu"] }}, files already in memory. For Sangam the edit comes after one earlier run, whose kept results it may use, so it can be quicker than a first run. "DuckDB, loaded first" works on a copy that it made beforehand; that load is written beside it and not counted. {{ src("bench/RESULTS.md", "The full tables") }} also give processor time, memory and spread. {{ src("bench/run.py", "How it is timed") }}</p>
 <p class="cond">These programs are the ones each tool is good at, reviewed for speed, but people who know a rival better may write a faster one. If you do, please open an issue.</p></div>
 </section>
 
 <section class="racing" id="race" aria-labelledby="h-race">
 <div class="head"><h2 id="h-race">{{ f.race["crates"]["n"] }} questions in a row</h2>
-<p>Total time so far, load included. Choose a file, move along the questions, or let it go on until DuckDB catches up.</p></div>
+<p>Total time so far, load included. Choose a file, move along the questions, or let it go on until DuckDB catches up. The questions are of one kind: group by a field, count or add up, show the top five.</p></div>
+{{ disputed() }}
 {{ race() }}
-<div class="under"><p class="cond">{{ runs_word(f.race["crates"]).capitalize() }}, {{ day(f.race["crates"]["date"]) }}. {{ src("experiments/followups/README.md", "Method and limits") }}</p>
-<p class="loses"><b>After enough questions DuckDB wins</b>, at about {{ about(f.race["crates"]["meet"]) }} on the JSON file and {{ about(f.race["covid"]["meet"]) }} on the CSV, if both keep the pace of their last 15.</p></div>
+<div class="under"><p class="cond">{{ runs_word(f.race["crates"]).capitalize() }}, {{ day(f.race["crates"]["date"]) }}. {{ f.race["crates"]["in_order"] }} of the repeats asked the questions in the order shown, the others shuffled them. Loading only the needed columns means that someone knew all {{ f.race["crates"]["n"] }} questions beforehand. {{ src("experiments/followups/README.md", "Method and limits") }}</p>
+<p class="loses"><b>After enough questions DuckDB wins.</b> With only the needed columns loaded, that is after some {{ between("crates", "columns") }} on the JSON file and {{ between("covid", "columns") }} on the CSV; with every column, after {{ between("crates", "open") }} and {{ between("covid", "open") }}. The ranges are over the repeats, if both tools keep the pace of their last 15 questions.</p></div>
+</section>
+
+<section class="helped many" aria-labelledby="h-many">
+<div class="text"><h2 id="h-many">{{ max(s["most"] for s in f.swarms.values()) }} programs at the same moment</h2>
+<p>Agents often work side by side on one machine. Here that many processes start together on 4 cores, each with a question of its own. The bar is the time until the last one has its answer.</p></div>
+{{ crowd() }}
+<div class="under"><p class="cond">{{ day(next(iter(f.swarms.values()))["when"]) }}, compiler <code>{{ next(iter(f.swarms.values()))["compiler"] }}</code>, files already in memory. {{ "Every answer was right." if all(s["right"] for s in f.swarms.values()) else "Some answers were wrong; the raw file says which." }} DuckDB's load isn't counted. On the Linux source all the good search tools are close, because reading {{ facts.JOBS["tree"][0].split(", ")[1] }} is most of the work. {{ src("bench/RESULTS.md", "The full tables") }}</p></div>
 </section>
 
 <section class="helped all" aria-labelledby="h-agents">

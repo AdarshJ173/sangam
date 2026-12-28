@@ -8,16 +8,16 @@ description: Ask questions of big JSON, CSV, logs and source trees without loadi
 <div class="says">
 <h1>Ask the raw&nbsp;file.</h1>
 <p class="lead">Sangam is a small language for questions about big JSON, CSV, logs and source trees. There is no database to load and nothing to build. Write a few lines, run them, read the answer.</p>
-<p class="proof">{{ f.race["crates"]["n"] }} different questions about {{ mb(f.race["crates"]["bytes"]) }} of JSON took <strong>{{ sec(f.race["crates"]["tools"]["sangam"][-1]) }}</strong> in all. Loading that file into DuckDB took <strong>{{ sec(f.race["crates"]["load"]) }}</strong> before its first answer. <a href="#race">See the race, and how it ends</a></p>
+<p class="proof">{{ f.race["crates"]["n"] }} questions about {{ mb(f.race["crates"]["bytes"]) }} of JSON took <strong>{{ sec(f.race["crates"]["tools"]["sangam"][-1]) }}</strong> in all, each from a program of its own, with nothing loaded first. <a href="#race">See how a database compares</a></p>
 </div>
 </section>
 
 <section class="program" aria-labelledby="h-program">
 <div class="text">
-<h2 id="h-program">Three lines read the file. Every core helps.</h2>
+<h2 id="h-program">It reads like Python. Every core helps.</h2>
 <p>This asks which Rust crates have withdrawn the most versions.</p>
 <dl>
-<dt><code>json(…, {name, yanked})</code></dt><dd>Name the fields you want. The rest of each record is skipped.</dd>
+<dt><code>json(…, {name, yanked = false})</code></dt><dd>Name the fields you want. The rest of each record is skipped.</dd>
 <dt><code>flow</code></dt><dd>The body runs on all cores at once.</dd>
 <dt><code>+=</code></dt><dd>The only way out of the loop is to merge. That one rule is what makes the rest possible.</dd>
 </dl>
@@ -32,12 +32,26 @@ description: Ask questions of big JSON, CSV, logs and source trees without loadi
 <section class="racing" id="race" aria-labelledby="h-race">
 <div class="head">
 <h2 id="h-race">{{ f.race["crates"]["n"] }} questions, one after another</h2>
-<p>A database is quick once the file is in it. Sangam reads the raw file for the first questions and leaves the fields it met on disk, so later programs seldom go back: {{ f.race["crates"]["kept"] }} of the {{ f.race["crates"]["n"] }} answers on the JSON file came from kept fields.</p>
+<p>A database is quick once the file is in it. Sangam reads the raw file for the first questions and leaves the fields it met on disk, so later programs seldom go back: {{ f.race["crates"]["kept"] }} of the {{ f.race["crates"]["n"] }} answers on the JSON file came from kept fields. The questions are of one kind: group by a field, count or add up, show the top five.</p>
 </div>
+{{ disputed() }}
 {{ race() }}
 <div class="under">
-<p class="cond">Total time so far, with DuckDB's load. {{ runs_word(f.race["crates"]).capitalize() }}, {{ day(f.race["crates"]["date"]) }}, 4 cores of a virtual machine, files already in memory. Every answer was compared with DuckDB's, and {{ "none differed" if f.race["crates"]["differ"] == 0 else str(f.race["crates"]["differ"]) + " differed" }}. We wrote the questions, and none has a join. {{ src("experiments/followups/README.md", "Method and limits") }}</p>
-<p class="loses"><b>DuckDB catches up in the end.</b> In a session that stays open a query takes 2 to 5 ms, and a new Sangam program about 10. If both kept the pace of their last 15 questions they would meet after about {{ about(f.race["crates"]["meet"]) }} questions on the JSON file and {{ about(f.race["covid"]["meet"]) }} on the CSV.</p>
+<p class="cond">Total time so far, with DuckDB's load. {{ runs_word(f.race["crates"]).capitalize() }}, {{ day(f.race["crates"]["date"]) }}, 4 cores of a virtual machine, files already in memory. Every answer was compared with DuckDB's, and {{ "none differed" if f.race["crates"]["differ"] == 0 else str(f.race["crates"]["differ"]) + " differed" }}. We wrote the questions. None has a join, a distinct count or a percentile, which a database is made for. {{ src("experiments/followups/README.md", "Method and limits") }}</p>
+<p class="loses"><b>DuckDB catches up in the end.</b> In a session that stays open a query takes {{ span(*f.query) }} ms, and a new Sangam program {{ span(*f.start) }}. If you know which columns you will need, DuckDB would be ahead after some {{ between("crates", "columns") }} questions on the JSON file and {{ between("covid", "columns") }} on the CSV. With every column loaded it takes {{ between("crates", "open") }} and {{ between("covid", "open") }}. These are estimates, from the pace of the last 15 questions in each repeat.</p>
+</div>
+</section>
+
+<section class="program look" aria-labelledby="h-look">
+<div class="text">
+<h2 id="h-look">Start with a file you know nothing about</h2>
+<p>One command reads all of it and lists the fields, their types, how often one is missing and what is in them. It ends with the loop to copy into your program.</p>
+<p>The command is {{ src("tools/look_json.sgm", "itself written in Sangam") }}.</p>
+</div>
+<div class="sheet">
+<pre class="code"><code>sangam look crates.jsonl</code></pre>
+{{ output(f.compiler["look"]["output"], "What it prints") }}
+<p class="note">Real output for the same {{ mb(f.race["crates"]["bytes"]) }} file. {{ f.compiler["look"]["left_out"] }} lines about nested fields, and the loop at the end, are left out here.</p>
 </div>
 </section>
 
@@ -49,9 +63,8 @@ description: Ask questions of big JSON, CSV, logs and source trees without loadi
 <p><a href="{{ url("how-it-works/") }}">What happens when you run a program</a></p>
 </div>
 <div class="tryline">
-<pre class="code"><code>{{ color('flow r in json("data/app.jsonl", {service, ms: float}) {') }}</code></pre>
+<pre class="code"><code>{{ color('flow r in json("data/app.jsonl", {service, ms: float}):') }}</code></pre>
 {{ rule() }}
-<pre class="code"><code>}</code></pre>
 <p class="note">Open a line to see what the real compiler answers ({{ commit(f.compiler["compiler"]) }}).</p>
 </div>
 </section>
@@ -59,12 +72,11 @@ description: Ask questions of big JSON, CSV, logs and source trees without loadi
 <section class="jobs" aria-labelledby="h-jobs">
 <div class="head">
 <h2 id="h-jobs">Four real jobs, {{ rivals() }} other tools</h2>
-<p>Sangam is built for the time from changing a program to seeing its answer. When only the running counts, a compiled language is often faster.</p>
+<p>Sangam is built for the time from changing a program to seeing its answer. When only the running counts, compiled languages come close or win.</p>
 </div>
 {{ standing() }}
 <div class="under">
-<p class="cond">Against the fastest other tool that starts from the raw file. Medians, {{ day(f.bench["crates"]["when"]) }}, 4 cores. <a href="{{ url("benchmarks/") }}">All tools, all times</a></p>
-<p class="cond">The search in the Linux source has been changed since. Timed on its own, it went from {{ next(t["before"] for t in f.tries if "One word" in t["job"]) }} to {{ next(t["after"] for t in f.tries if "One word" in t["job"]) }}. The table keeps the last full comparison until the next one.</p>
+<p class="cond">Against the fastest other tool that starts from the raw file. Medians, {{ day(f.bench["crates"]["when"]) }}, 4 cores. Level means that some runs of the two overlap and the medians are within a quarter. <a href="{{ url("benchmarks/") }}">All tools, all times</a></p>
 </div>
 </section>
 
@@ -72,11 +84,11 @@ description: Ask questions of big JSON, CSV, logs and source trees without loadi
 <div class="text">
 <h2 id="h-agents">Does it help an agent finish sooner?</h2>
 <p>That is the test that counts, because an agent spends most of its time thinking. We gave fresh coding agents the same tasks with different tools and timed each from start to end.</p>
-<p>On small files Python was the better choice: {{ round(f.agents[2]["tools"]["python"]["median"]) }} seconds against {{ round(f.agents[2]["tools"]["sangam"]["median"]) }}. On files up to 1.6 GB the two were level. On 7.2 GB of JSON and 1.3 GB of log, with five questions in a row, Sangam passed the mark we had written down beforehand: {{ round(f.agents[4]["tools"]["sangam"]["median"]) }} seconds against {{ versus(4) }}. Every answer was right in all three.</p>
+<p>On small files Python was the better choice: {{ round(f.agents[2]["tools"]["python"]["median"]) }} seconds against {{ round(f.agents[2]["tools"]["sangam"]["median"]) }}. On files up to 1.6 GB the two were level. On 7.2 GB of JSON and 1.3 GB of log, with five questions in a row, Sangam passed the mark we had written down beforehand. On the log it took {{ round(f.by_set(4, "I", "sangam")) }} seconds against {{ round(f.by_set(4, "I", "duckdb")) }} with DuckDB and {{ round(f.by_set(4, "I", "python")) }} with Python. On the JSON it was too close to DuckDB to call. Every answer was right in all three.</p>
 </div>
 {{ strip([("Package index, 7.2 GB of JSON", 4, "H"), ("Kernel history, 1.3 GB of text", 4, "I")], 340) }}
 <div class="under">
-<p class="loses"><b>Read this with care.</b> DuckDB was close on the package index: {{ round(f.by_set(4, "H", "duckdb")) }} seconds against {{ round(f.by_set(4, "H", "sangam")) }}, and by the mean it was ahead, {{ round(mean(4, "H", "duckdb")) }} against {{ round(mean(4, "H", "sangam")) }}. Free text suits SQL badly, and it is half the test. There were three runs for each tool and file, with one model, and the agents with Sangam had a guide that we wrote.</p>
+<p class="loses"><b>Read this with care.</b> DuckDB was close on the package index: {{ round(f.by_set(4, "H", "duckdb")) }} seconds against {{ round(f.by_set(4, "H", "sangam")) }}, and by the mean it was ahead, {{ round(mean(4, "H", "duckdb")) }} against {{ round(mean(4, "H", "sangam")) }}. Free text suits SQL badly, and it is half the test. There were three runs for each tool and file, with one model and an older Sangam, and only the agents with Sangam had a guide. A harder round that mends this is being prepared.</p>
 <p class="cond">Each dot is one agent, from first word to last answer. {{ src("experiments/agents/round4/README.md", "Round 4, with every transcript") }}</p>
 </div>
 </section>
@@ -86,8 +98,8 @@ description: Ask questions of big JSON, CSV, logs and source trees without loadi
 <dl>
 <div><dt>Python</dt><dd>For files of a few tens of megabytes, for anything that needs a library, and for charts. Agents know it already and write it faster.</dd></div>
 <div><dt>DuckDB</dt><dd>For hundreds of questions about one file, for joins, or when a session stays open anyway.</dd></div>
-<div><dt>ripgrep</dt><dd>For finding a word in a source tree. In our last full comparison it was {{ f.bench["tree"]["run"]["times"] and f"{f.bench['tree']['run']['times']:.1f}" }} times as fast.</dd></div>
-<div><dt>Rust, Go or Blood</dt><dd>For a program that you build once and run every day. Compiled Blood read the CSV {{ f"{f.bench['covid']['run']['times']:.1f}" }} times as fast as Sangam.</dd></div>
+<div><dt>ripgrep</dt><dd>For finding a word in a source tree. On the whole Linux source it was {{ against("tree", "rg", "run") }}, it takes one short command, and it skips what git ignores.</dd></div>
+<div><dt>Rust, Go or Blood</dt><dd>For a program that you build once and run every day. Once built, Blood was {{ against("weblog", "blood", "run") }} on the small web log and {{ against("covid", "blood", "run") }} on the CSV.</dd></div>
 <div><dt>Anything else on a Mac or Windows</dt><dd>Sangam makes machine code for Linux on x86-64, and only there.</dd></div>
 </dl>
 </section>
@@ -109,11 +121,12 @@ description: Ask questions of big JSON, CSV, logs and source trees without loadi
 cd sangam
 cargo build --release
 target/release/sangam run - &lt;&lt;'EOF'
-{{ color('''var words = {}
-flow line in lines("README.md") {
-    for w in line.words() { words[w.lower()] += 1 }
-}
-for w, n in words.top(5) { print(n, w) }''') }}
+{{ color('''words = {}
+flow line in lines("README.md"):
+    for w in line.split():
+        words[w.lower()] += 1
+for w, n in words.top(5):
+    print(n, w)''') }}
 EOF</code></pre></div>
 </section>
 

@@ -5,6 +5,6 @@
   "repository_is_public": true,
   "author": "A. Adarsh Jagannath",
   "author_page": "https://github.com/AdarshJ173",
-  "description": "A small language for asking questions about big raw files: JSON, CSV, logs and source trees. Made for coding agents and the people who work with them.",
+  "description": "A small language for asking questions about big raw files: JSON, CSV, logs and source trees. It reads like Python, runs on every core and needs nothing loaded first.",
   "pages": ["index", "how-it-works", "benchmarks", "language", "story", "questions", "404"]
 }

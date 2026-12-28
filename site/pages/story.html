@@ -13,12 +13,11 @@ description: How Sangam started, which ideas failed their tests, what two experi
 </section>
 <section class="prose" aria-labelledby="h-now">
 <h2 id="h-now">Where it stands</h2>
-<p>Sangam passes its own test with agents on big files, and is behind on others that we publish beside it. It is young, it changes every day, and it has been used by us and by our test agents, as far as we know by nobody else.</p>
+<p>Sangam passed its own test with agents on big files, and is behind on others that we publish beside it. An independent reviewer, who was told nothing about the project, has filed {{ issue("", str(R["issues"]) + " issues") }} against it, from wrong answers to claims that went too far. They are being worked through in the open. It is young, it changes every day, and it has been used by us and by our test agents, as far as we know by nobody else.</p>
 <h3>Open questions</h3>
 <ul>
-<li>A harder round with agents, on new questions and with the shorter language.</li>
-<li>All tools timed again, with the changes made since.</li>
+<li>A harder round with agents: 45 runs on three new files, questions by an agent that never saw Sangam, and a guide for DuckDB as long as ours. {{ src("experiments/agents/round5/README.md", "The pass mark is written down") }}, and we will publish the result whichever way it goes.</li>
 <li>Whether agents really write programs as short as we do. Eight tasks took us {{ f"{f.lengths['now']:,}" }} characters in today's Sangam. Agents had needed {{ f"{f.lengths['before']:,}" }} in an earlier one and {{ f"{f.lengths['python']:,}" }} in Python.</li>
-<li>Many processes at once, and small containers.</li>
+<li>Small containers, laptops, large servers and cold disks. So far everything was timed on 4 cores with the files in memory.</li>
 </ul>
 </section>
