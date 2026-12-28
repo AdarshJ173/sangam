@@ -72,6 +72,10 @@ pub unsafe fn str_eq(a: *const u8, an: usize, b: *const u8, bn: usize) -> bool {
     if an != bn {
         return false;
     }
+    if an == 0 {
+        // Empty strings may point nowhere.
+        return true;
+    }
     if an <= 16 && (a as usize & 4095) <= 4080 && (b as usize & 4095) <= 4080 {
         // Reading past a string is fine as long as the read stays in its page.
         use std::arch::x86_64::*;

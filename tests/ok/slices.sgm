@@ -1,0 +1,11 @@
+test "at most n bytes" {
+    assert "hello".first(3) == "hel"
+    assert "hello".first(80) == "hello"
+    assert "hello".last(3) == "llo"
+    assert "hello".last(80) == "hello"
+    assert "hello".first(-1) == ""
+    assert "héllo".first(2) == "h"
+    assert "héllo".first(3) == "hé"
+    assert "héllo".last(4) == "llo"
+    assert "".first(1) == ""
+}

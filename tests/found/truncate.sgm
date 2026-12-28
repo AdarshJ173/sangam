@@ -1,6 +1,0 @@
-// Expected: `s[..80]` or `s.first(80)` to keep at most 80 bytes: agents cut long lines all the time.
-// Got: error[R004]: the piece 0..80 is outside the string, and strings have no `first`.
-fn main() {
-    let s = "short"
-    print(s[..80])
-}

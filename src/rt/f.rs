@@ -113,7 +113,7 @@ pub unsafe extern "C" fn rt_str_cmp(_: C, a: *const u8, an: usize, b: *const u8,
 pub unsafe extern "C" fn rt_str_slice(c: C, p: *const u8, n: usize, lo: i64, hi: i64) -> *const u8 {
     let hi = if hi == i64::MAX { n as i64 } else { hi };
     if lo < 0 || hi > n as i64 || lo > hi {
-        (*c).trap(format!("the piece {}..{} is outside the string, which has {} bytes", lo, hi, n));
+        (*c).trap(format!("the piece {}..{} is outside the string, which has {} bytes; `.first(n)` and `.last(n)` take at most that many", lo, hi, n));
         return p;
     }
     let cut = |i: i64| i == n as i64 || i == 0 || (*p.add(i as usize) as i8) >= -0x40;
@@ -166,7 +166,7 @@ pub unsafe extern "C" fn rt_slice(c: C, ty: Ty, h: *const Arr, lo: i64, hi: i64)
     let n = (*h).len as i64;
     let hi = if hi == i64::MAX { n } else { hi };
     if lo < 0 || hi > n || lo > hi {
-        (*c).trap(format!("the slice {}..{} is outside the array, which has {} elements", lo, hi, n));
+        (*c).trap(format!("the slice {}..{} is outside the array, which has {} elements; `.first(n)` and `.last(n)` take at most that many", lo, hi, n));
         return std::ptr::null_mut();
     }
     slice(&o, c, e, h, lo as usize, hi as usize)
@@ -490,6 +490,17 @@ pub unsafe extern "C" fn rt_builtin(c: C, b: i64, ty: Ty, a: *const i64, o: *mut
         Bi::StrRepeat => {
             let n = (*a.add(2)).max(0) as usize;
             out_str!(str1().repeat(n))
+        }
+        Bi::StrFirst | Bi::StrLast => {
+            // At most `n` bytes, never half a character.
+            let h = str1();
+            let n = (*a.add(2)).clamp(0, h.len() as i64) as usize;
+            let part = |i: usize| i < h.len() && h[i] & 0xC0 == 0x80;
+            if bi == Bi::StrFirst {
+                sub(o, &h[..(0..=n).rev().find(|i| !part(*i)).unwrap_or(0)]);
+            } else {
+                sub(o, &h[(h.len() - n..=h.len()).find(|i| !part(*i)).unwrap_or(h.len())..]);
+            }
         }
         Bi::StrSplit => {
             let (h, x) = (str1(), str2());

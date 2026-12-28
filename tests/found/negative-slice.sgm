@@ -1,6 +1,0 @@
-// Expected: the same compile error and fix as `xs[-1]`, or the last 3 bytes.
-// Got: it compiles, then error[R004]: the piece -3..5 is outside the string
-fn main() {
-    let s = "hello"
-    print(s[-3..])
-}

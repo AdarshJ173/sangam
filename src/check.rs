@@ -1168,6 +1168,15 @@ impl<'a> Checker<'a> {
                 if !matches!(self.types.get(h.ty), T::Array(_) | T::Str) {
                     return Err(Diag::new("E022", sp, format!("{} can't be sliced", self.types.name(h.ty))));
                 }
+                for (x, open) in [(lo, hi.is_none()), (hi, lo.is_none())] {
+                    if let Some(ExprKind::Int(n)) = x.as_ref().map(|x| &x.k) {
+                        if *n < 0 {
+                            let (o, x) = (self.text(a.span).to_string(), x.as_ref().unwrap());
+                            let d = Diag::new("E022", x.span, "a slice can't count from the end with a negative number");
+                            return Err(if open && x.span.lo < sp.hi && lo.is_some() && hi.is_none() { d.fix("take the last ones", sp, format!("{}.last({})", o, -n)) } else { d.fix("count from the end", x.span, format!("{}.len() - {}", o, -n)) });
+                        }
+                    }
+                }
                 let lo = match lo { Some(x) => Some(Box::new(self.expr_as(x, INT)?)), None => None };
                 let hi = match hi { Some(x) => Some(Box::new(self.expr_as(x, INT)?)), None => None };
                 let t = h.ty;
@@ -1663,6 +1672,8 @@ impl<'a> Checker<'a> {
                 let strs = self.types.array(STR);
                 return match m {
                     "len" => with(self, Bi::Len, &[], INT),
+                    "first" => with(self, Bi::StrFirst, &[INT], STR),
+                    "last" => with(self, Bi::StrLast, &[INT], STR),
                     "contains" => with(self, Bi::StrContains, &[STR], BOOL),
                     "starts_with" => with(self, Bi::StrStarts, &[STR], BOOL),
                     "ends_with" => with(self, Bi::StrEnds, &[STR], BOOL),
