@@ -169,7 +169,9 @@ impl Map {
         let kept = if cache && m.len > SMALL { crate::cache::unpacked(&md) } else { None };
         if let Some((p, true)) = &kept {
             if let Ok((m, _)) = Self::raw(&p.to_string_lossy()) {
-                return Ok((m, md));
+                if let Some(len) = crate::cache::whole(m.bytes()) {
+                    return Ok((Map { len, ..m }, md));
+                }
             }
         }
         let v = super::gzip::unpack(m.bytes()).map_err(std::io::Error::other)?;

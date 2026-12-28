@@ -22,6 +22,10 @@ that changed within the last two seconds isn't trusted, because another change c
 The exception is a JSON file that is one array: its text is walked from start to end on every run, to find where it
 can be cut and that it is closed. An unchanged array of 150 MB took about 50 ms, the same records as JSON lines 11 ms.
 
+**Who can read it.** What is kept says as much as the files it came from, so the store's folders and files can be
+read by their owner only. The checksums find damage, not intent: whoever can write to a store can make it say
+anything. Don't point `SANGAM_CACHE` at a folder that somebody you don't trust can write to.
+
 **Safety.** Files are written under a temporary name and renamed, so several processes can share the
 directory. Each has a checksum; a damaged one is ignored. Flows that take under 15 ms, that write
 `out[i]`, or whose result is over 64 MB aren't stored. Above 1 GB the oldest results are deleted.

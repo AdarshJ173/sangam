@@ -195,12 +195,27 @@ pub fn dir() -> Option<PathBuf> {
     Some(base)
 }
 
+/// What is kept says as much as the files it comes from, so only its owner may read it.
+pub fn private_dir(d: &std::path::Path) -> std::io::Result<()> {
+    use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+    std::fs::DirBuilder::new().recursive(true).mode(0o700).create(d)?;
+    // Older versions left it open to others.
+    let m = std::fs::metadata(d)?.permissions();
+    if m.mode() & 0o077 != 0 {
+        std::fs::set_permissions(d, PermissionsExt::from_mode(0o700))?;
+    }
+    Ok(())
+}
+pub fn private_file(p: &std::path::Path, b: &[u8]) -> std::io::Result<()> {
+    use std::{io::Write, os::unix::fs::OpenOptionsExt};
+    std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(p)?.write_all(b)
+}
 fn write(p: PathBuf, b: &[u8]) {
     let Some(d) = p.parent() else { return };
     // Several threads of one process may be here at once, so the process's number isn't enough.
     static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let t = d.join(format!(".{}-{}.tmp", std::process::id(), N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
-    if std::fs::create_dir_all(d).is_ok() && std::fs::write(&t, b).is_ok() && std::fs::rename(&t, &p).is_err() {
+    if private_dir(d).is_ok() && private_file(&t, b).is_ok() && std::fs::rename(&t, &p).is_err() {
         let _ = std::fs::remove_file(&t);
     }
 }
@@ -286,6 +301,12 @@ pub fn unpacked(md: &std::fs::Metadata) -> Option<(PathBuf, bool)> {
         }
     }
 }
+/// The text in a kept file, if it is whole: its length and hash stand behind it.
+pub fn whole(b: &[u8]) -> Option<usize> {
+    let n = b.len().checked_sub(24)?;
+    let w = |i: usize| u64::from_le_bytes(b[n + i * 8..n + i * 8 + 8].try_into().unwrap());
+    (w(0) == n as u64 && digest(&b[..n]) == Hash(w(1), w(2))).then_some(n)
+}
 pub fn keep_unpacked(p: PathBuf, b: &[u8]) {
     const MOST: u64 = 2 << 30;
     if b.len() as u64 > MOST / 2 {
@@ -300,7 +321,12 @@ pub fn keep_unpacked(p: PathBuf, b: &[u8]) {
             total -= n;
         }
     }
-    write(p, b);
+    let h = digest(b);
+    let mut b = b.to_vec();
+    for w in [b.len() as u64, h.0, h.1] {
+        b.extend(w.to_le_bytes());
+    }
+    write(p, &b);
 }
 
 // ---- results ----

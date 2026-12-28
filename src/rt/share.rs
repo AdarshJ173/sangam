@@ -200,11 +200,11 @@ impl Share {
             let _ = std::fs::remove_file(path);
         }
         if let Some(d) = path.parent() {
-            let _ = std::fs::create_dir_all(d);
+            let _ = cache::private_dir(d);
         }
         use std::io::Write;
         // One write, so lines of two programs never mix.
-        let _ = std::fs::OpenOptions::new().append(true).create(true).open(path).and_then(|mut f| f.write_all(s.as_bytes()));
+        let _ = std::os::unix::fs::OpenOptionsExt::mode(std::fs::OpenOptions::new().append(true).create(true), 0o600).open(path).and_then(|mut f| f.write_all(s.as_bytes()));
     }
     /// Whether somebody else has asked about one of the files.
     pub fn wanted(&self, plan: &'static Plan, files: &[(String, Map)]) -> bool {
@@ -546,7 +546,7 @@ fn keep(p: &PathBuf, b: &[u8]) {
     }
     let d = p.parent().unwrap();
     let t = d.join(format!(".{}-{}.tmp", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
-    if std::fs::write(&t, b).is_err() && (std::fs::create_dir_all(d).is_err() || std::fs::write(&t, b).is_err()) || std::fs::rename(&t, p).is_err() {
+    if cache::private_file(&t, b).is_err() && (cache::private_dir(d).is_err() || cache::private_file(&t, b).is_err()) || std::fs::rename(&t, p).is_err() {
         let _ = std::fs::remove_file(&t);
     }
 }
