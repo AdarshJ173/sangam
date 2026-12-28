@@ -1,0 +1,14 @@
+// A whole JSON document: one object or an array, indented or not. `{str: str}` holds keys you can't name.
+struct Package { name: str, dependencies: {str: str} = {}, dev_dependencies: {str: str} = {} }
+
+fn main(path: str) reads path {
+    for p in json(path, Package) {                // one record here; an array gives one for each element
+        print("{p.name}: {p.dependencies.len()} dependencies")
+        for name in p.dependencies.keys().sorted() {
+            let v = p.dependencies[name]
+            if !v.starts_with("^") and !v.starts_with("~") { print("pinned {name} {v}") }
+        }
+    }
+    let r = from_json(r#"{"name": "inline", "dependencies": {"left-pad": "1.3.0"}}"#, Package)   // from text
+    print(r.name, r.dependencies["left-pad"])
+}

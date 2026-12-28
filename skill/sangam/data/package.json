@@ -1,0 +1,10 @@
+{
+  "name": "shop",
+  "version": "2.1.0",
+  "dependencies": {
+    "express": "^4.21.2",
+    "qs": "6.13.0",
+    "debug": "2.6.9"
+  },
+  "devDependencies": { "mocha": "~10.8.0" }
+}
