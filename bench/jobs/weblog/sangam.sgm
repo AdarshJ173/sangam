@@ -1,0 +1,14 @@
+fn main(log: str) reads log {
+    var codes: {int: int} = {}
+    var lost: {str: int} = {}
+    flow r in scan(log, "{} - {} [{}] \"{} {path} {}\" {status:int} {} {}") {
+        codes[r.status] += 1
+        if r.status == 404 { lost[r.path] += 1 }
+    }
+    var cs = codes.keys()
+    cs.sort()
+    for c in cs { print("{c} {codes[c]}") }
+    var paths = lost.keys()
+    paths.sort(by: -lost[it], it)
+    for p in paths.first(10) { print("{lost[p]} {p}") }
+}

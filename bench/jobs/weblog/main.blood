@@ -1,0 +1,44 @@
+namespace weblog
+
+struct Row { key: str, n: i64 }
+
+fn add(mut m: Map<str, i64>, k: [u8]) {
+    let slot = m.ensure_str(std.text.from_utf8_slice(k) ?? "", 0)
+    m.with_value_mut(slot) { v => v += 1 }
+}
+
+fn rows(m: Map<str, i64>) -> Vec<Row> {
+    let v: Vec<Row> = []
+    m.for_each { k, n => v.push(Row { key: k.clone(), n }) }
+    v
+}
+
+pub fn main() fails { std.sys.IoError, std.os.Errno } {
+    provide { std.sys.Host } {
+        let m = std.sys.Fs.mmap_ro_os(std.path.OsPath.from_str(std.os.args()[0]))?
+        let d = m.view_of()
+        let codes: Map<str, i64> = Map.new()
+        let lost: Map<str, i64> = Map.new()
+        let at: u64 = 0
+        while at < d.len() {
+            let q = d.find_byte(at, d.len(), '"') + 1
+            let e = d.find_byte(q, d.len(), '"')
+            let c = std.text.from_utf8_slice(d[e + 2..e + 5]) ?? ""
+            add(mut codes, d[e + 2..e + 5])
+            if c == "404" {
+                let p = d.find_byte(q, e, ' ') + 1
+                add(mut lost, d[p..d.find_byte(p, e, ' ')])
+            }
+            at = d.find_byte(e, d.len(), '\n') + 1
+        }
+        let cs = rows(codes)
+        cs.sort_by { a, b => a.key.cmp(b.key) }
+        let ps = rows(lost)
+        ps.sort_by { a, b => match b.n.cmp(a.n) { .Equal => a.key.cmp(b.key), o => o } }
+        let out = ""
+        for r in cs { out.push("${r.key} ${r.n}\n") }
+        for i in 0..std.num.min(ps.len(), 10) { out.push("${ps[i].n} ${ps[i].key}\n") }
+        m.close()?
+        std.sys.Stdio.write_out(out)?
+    }
+}
