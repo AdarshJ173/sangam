@@ -24,3 +24,40 @@ share four cores, so afterwards each run's final programs are timed again alone,
 fast; round 2 is the other half of the picture and should be read beside it.
 
 ---
+
+# Results
+
+2026-12-28, 18 runs. Sangam and its skill file at commit b163c2c. Numbers per run: [results.csv](results.csv).
+Full transcripts: [runs/](runs/).
+
+| | Sangam | Python |
+|---|---|---|
+| Right answers, line for line | 27 of 27 | 27 of 27 |
+| Seconds per run, median (range) | 38 (20-49) | 37 (27-104) |
+| Turns per run, mean | 3.9 | 3.8 |
+| Program runs that failed | 0 of 45 | 0 of 37 |
+| Tokens per run, mean, as the harness reports them | 154,000 | 148,000 |
+| The final programs alone, seconds per run, median | 1.2 | 9.3 |
+
+| Median seconds per run | Sangam | Python | Programs alone, Sangam | Programs alone, Python |
+|---|---|---|---|---|
+| E, 936 MB of JSON | 38 | 65 | 1.2 | 33.0 |
+| F, 65,549 source files | 45 | 31 | 2.2 | 2.1 |
+| G, 98 MB CSV | 26 | 37 | 0.5 | 10.8 |
+
+**What it says.** Overall the two are level: 38 seconds against 37. Sangam's programs ran several times faster,
+and most of that never reached the total, because an agent spends its time thinking and writing. Sangam was
+ahead where Python needs ten seconds or more (E and G), and behind on the source tree, where every Python agent
+answered all three tasks with one program and one pass, on all cores.
+
+**A fault of ours that hurt Python.** Our call recorder numbered calls by counting files, so programs started at
+the same moment could take the same number. E-python-3 ran its four programs side by side, met this, and ran
+them again one by one: its 104 seconds are too high. The run is kept; without it, Python's median is 36. The
+recorder is fixed.
+
+**What broke or was missing**
+- `files("dir/**/*.[ch]")` matches nothing and says nothing (F-sangam-3).
+- The skill file didn't say that a JSON null takes the field's default. All three E agents tested it.
+
+**Not shown.** Nine tasks with one model. The files were already in memory, so a cold disk isn't measured. The
+Python agents used several cores in some runs and one in others, by their own choice.
