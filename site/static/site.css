@@ -75,6 +75,7 @@ code i { font-style: normal; color: #6b5a3a } code b { font-weight: 400; color: 
 .says { grid-column: 1 / 7; position: relative }
 .says .lead { margin-top: clamp(22px, 2.6vw, 38px); max-width: 24em }
 .proof { margin-top: 1.6rem; max-width: 25.5em; padding-top: 1.1rem; border-top: 1px solid var(--line) }
+@media (min-width: 861px) and (max-width: 1500px) { .says .lead { max-width: 21.5em } .proof { max-width: 23.5em } }
 .proof strong { font-weight: 600; color: var(--deep) }
 .labels i { position: absolute; font: italic 400 1.22rem/1 var(--display); color: var(--deep); letter-spacing: .14em; white-space: nowrap; text-shadow: 0 0 6px var(--paper), 0 0 6px var(--paper), 0 0 10px var(--paper) }
 html:not(.js) .labels { display: none } .js .labels i { opacity: 0; transition: opacity 1.2s } .js .drawn .labels i { opacity: 1 }
@@ -96,7 +97,7 @@ html:not(.js) .labels { display: none } .js .labels i { opacity: 0; transition: 
 .plot { position: relative; height: var(--plot); margin-right: clamp(0px, 19vw, 290px); touch-action: pan-y }
 .plot svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible }
 .plot path { fill: none; vector-effect: non-scaling-stroke; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; stroke: var(--ochre) }
-.plot path.process { stroke: color-mix(in srgb, var(--ochre) 55%, var(--paper)) } .plot path.columns { stroke-dasharray: 2 5 }
+.plot path.process { stroke: color-mix(in srgb, var(--ochre) 55%, var(--paper)) } .plot path.columns { stroke: var(--clay) }
 .plot path.sangam { stroke: var(--water); stroke-width: 3 } .plot path.next { stroke-dasharray: 3 6; stroke-width: 2 }
 .grid { position: absolute; inset: 0; border-bottom: 1px solid var(--soft) }
 .grid .y { position: absolute; left: 0; right: 0; border-bottom: 1px solid var(--line); font-size: .9rem; line-height: 1.5; color: var(--soft); font-variant-numeric: tabular-nums }
@@ -104,8 +105,8 @@ html:not(.js) .labels { display: none } .js .labels i { opacity: 0; transition: 
 .ends .end { position: absolute; left: calc(100% + 16px); width: clamp(150px, 17vw, 270px); transform: translateY(50%); font-size: .98rem; line-height: 1.25; color: var(--soft) }
 .ends b { display: block; font-weight: 600; font-size: 1.5rem; line-height: 1; color: var(--ink); margin-bottom: 3px }
 .ends .sangam b { color: var(--deep) }
-.ends .end::before { content: ""; position: absolute; left: -20px; top: 50%; width: 9px; height: 9px; margin-top: -4.5px; border-radius: 50%; background: var(--ochre); box-shadow: 0 0 0 2px var(--paper) }
-.ends.plain .end::before { display: none } .ends .sangam::before { background: var(--water) } .ends .process::before { background: color-mix(in srgb, var(--ochre) 55%, var(--paper)) }
+.ends .end::before { content: ""; position: absolute; left: -20px; top: calc(50% + var(--off, 0px)); width: 9px; height: 9px; margin-top: -4.5px; border-radius: 50%; background: var(--ochre); box-shadow: 0 0 0 2px var(--paper) }
+.ends.plain .end::before { display: none } .ends .sangam::before { background: var(--water) } .ends .process::before { background: color-mix(in srgb, var(--ochre) 55%, var(--paper)) } .ends .columns::before { background: var(--clay) }
 .xaxis { display: flex; justify-content: space-between; margin: 8px clamp(0px, 19vw, 290px) 0 0; font-size: .9rem; color: var(--soft) }
 .ask { margin: 30px clamp(0px, 19vw, 290px) 0 0; display: grid; grid-template-columns: 5fr 7fr; gap: var(--gap); align-items: start }
 .ask label span { display: block; font-size: 1.05rem } .ask output { font-weight: 600 }
@@ -115,6 +116,8 @@ input[type=range]::-webkit-slider-runnable-track { height: 1.5px; background: va
 input[type=range]::-webkit-slider-thumb { appearance: none; width: 24px; height: 24px; margin-top: -11px; border-radius: 50%; background: var(--water); border: 5px solid var(--paper); box-shadow: 0 0 0 1.5px var(--water) }
 input[type=range]::-moz-range-thumb { width: 14px; height: 14px; border-radius: 50%; background: var(--water); border: 5px solid var(--paper); box-shadow: 0 0 0 1.5px var(--water) }
 .table { margin-top: 26px } summary { cursor: pointer } .table summary { color: var(--soft); width: fit-content }
+
+.disputed { grid-column: 1 / -1; margin-bottom: 38px; padding: 18px 0 18px 22px; border-left: 3px solid var(--clay) } .disputed p { max-width: 52em } .disputed b { color: var(--clay) }
 
 /* ---- tables ---- */
 .scroll { overflow-x: auto; grid-column: 1 / -1 }
@@ -132,7 +135,7 @@ thead th { color: var(--soft); font-size: .92rem; vertical-align: bottom }
 .tryline > .code { padding: 10px 0; white-space: pre-wrap }
 .tryline details { border-top: 1px solid var(--line); padding-left: 2ch } .tryline details:last-of-type { border-bottom: 1px solid var(--line) }
 .tryline summary { display: flex; justify-content: space-between; gap: 20px; align-items: baseline; padding: 11px 0; list-style: none } .tryline summary::-webkit-details-marker { display: none }
-.tryline summary code { font-size: .95rem; background: none } .tryline summary code .m { background: none; padding: 0; margin: 0 } .tryline .yes summary code .m { color: var(--water) }
+.tryline summary code { font-size: .95rem; background: none; min-width: 0; overflow-wrap: anywhere } .tryline summary code .m { background: none; padding: 0; margin: 0 } .tryline .yes summary code .m { color: var(--water) }
 .tryline summary span:last-child { font-size: .95rem; color: var(--water); flex: none } .tryline .no > summary > span { color: var(--clay) }
 .tryline summary > span::after { content: " +"; font-family: var(--mono) } .tryline [open] summary > span::after { content: " –" }
 .tryline .out { white-space: pre-wrap; overflow-wrap: anywhere; font-size: .82rem; line-height: 1.6; padding: 4px 0 20px; color: var(--soft) } .tryline details p { font-size: .98rem; color: var(--soft) }
@@ -148,6 +151,7 @@ thead th { color: var(--soft); font-size: .92rem; vertical-align: bottom }
 .set .track i { position: absolute; top: 50%; width: 11px; height: 11px; margin: -5.5px 0 0 -5.5px; border-radius: 50%; background: color-mix(in srgb, var(--soft) 55%, var(--paper)); box-shadow: 0 0 0 2px var(--paper) }
 .set .track b { position: absolute; top: 5px; bottom: 5px; width: 2px; margin-left: -1px; background: var(--soft) }
 .set .me .track i { background: var(--water) } .set .me .track b { background: var(--deep) } .set .me .who, .set .me .v { font-weight: 600; color: var(--deep) }
+.crowd li { grid-template-columns: 11em 1fr 4.4em } .crowd em { position: absolute; left: 0; top: 50%; height: 8px; margin-top: -4px; min-width: 2px; border-radius: 0 4px 4px 0; background: color-mix(in srgb, var(--soft) 45%, var(--paper)) } .crowd .me em { background: var(--water) } .crowd + .table { grid-column: 1 / -1 }
 .axis span { position: absolute; transform: translateX(-50%) } .axis span:first-child { transform: none }
 
 /* ---- something else ---- */
@@ -219,7 +223,7 @@ footer { margin-top: var(--air); position: relative; padding: clamp(180px, 24vw,
   .plot, .xaxis, .ask { margin-right: 0 } .plot { margin-bottom: 0 } .ends { position: absolute; inset: 0 } .race { --plot: 320px } .ends .end { left: auto; right: 0; width: auto; text-align: right; transform: translateY(-6px); font-size: .85rem; text-shadow: 0 0 5px var(--paper), 0 0 5px var(--paper) } .ends b { font-size: 1.15rem; margin: 0 } .ends .end::before { display: none } .ends .sangam { transform: translateY(100%) translateY(6px) }
   .far { margin-left: 0 } .ask { display: block } .asked { margin-top: 14px }
   .standing thead { display: none } .standing tr { display: block; padding: 18px 0; border-bottom: 1px solid var(--line) } .standing th, .standing td { display: block; border: 0; padding: 3px 0; width: auto !important } .standing td { padding: 8px 0 } .standing td::before { content: "After an edit: "; color: var(--soft); font-size: .92rem } .standing td:last-child::before { content: "Run only: " } .standing td b { display: inline } .standing .loss { background: none }
-  .tryline { margin-top: 34px } .strip { margin-top: 30px } .set { display: block } .set h3 { margin-bottom: 6px } .set li { grid-template-columns: 4.6em 1fr 3.4em }
+  .tryline { margin-top: 34px } .strip { margin-top: 30px } .set { display: block } .set h3 { margin-bottom: 6px } .set li { grid-template-columns: 4.6em 1fr 3.4em } .crowd li { grid-template-columns: 9.4em 1fr 4em }
   .other dl { margin-top: 30px } .other dl > div { display: block } .other dt { margin-bottom: 6px }
   .bed, .bed:nth-of-type(3), .bed:nth-of-type(4) { margin-top: 40px } .bed:nth-of-type(3) { margin-left: 12% } .bed:nth-of-type(4) { margin-left: 24% }
   .ask-us h2 { margin-bottom: 24px } .ask-us.full .qa { display: block } .prose > h2 { margin-bottom: 20px } .example { display: block !important } .example > div:first-child { margin-bottom: 18px }

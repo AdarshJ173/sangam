@@ -42,6 +42,16 @@ def about(x):
     return f"{round(x, -1):.0f}" if x >= 100 else f"{x:.0f}"
 
 
+def span(a, b):
+    """Two rough numbers as a range, or one if they are the same."""
+    a, b = about(a), about(b)
+    return a if a == b else f"{a} to {b}"
+
+
+def between(file, who):
+    return span(*f.race[file]["between"][who])
+
+
 def versus(n):
     """Median seconds of the other two tools in a round, said once if they are the same."""
     d, p = (round(f.agents[n]["tools"][t]["median"]) for t in ("duckdb", "python"))
@@ -88,8 +98,8 @@ def commit(h):
 
 # ---- code ----
 
-WORDS = "flow for in if else let var fn struct return break continue while loop test assert reads writes mut and or not".split()
-TOKEN = re.compile(r'''(?P<c>//[^\n]*)|(?P<s>r\#".*?"\#|r?"(?:\\.|[^"\\])*")|(?P<m>\b(?:max|min)=|\+=|-=|\|=|&=|\.(?:push|add)\b)|(?P<n>\b\d[\d_.]*\b)|(?P<w>\b\w+\b)''', re.S)
+WORDS = "flow for in if else elif lambda def import from let var fn struct return break continue while loop test assert reads writes mut and or not".split()
+TOKEN = re.compile(r'''(?P<c>//[^\n]*|\#[^\n]*)|(?P<s>r\#".*?"\#|r?"(?:\\.|[^"\\])*")|(?P<m>\b(?:max|min)=|\+=|-=|\|=|&=|\.(?:push|append|add)\b)|(?P<n>\b\d[\d_.]*\b)|(?P<w>\b\w+\b)''', re.S)
 
 
 def color(code):
@@ -117,13 +127,19 @@ def output(t, label="What it prints"):
 def markdown(t):
     """Enough Markdown for the language guide: paragraphs, lists and `code`."""
     def inline(s):
-        parts = re.split(r"(`[^`]+`)", s)
-        return "".join(f"<code>{esc(p[1:-1], quote=False)}</code>" if p.startswith("`") and len(p) > 1 else re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", esc(p, quote=False)) for p in parts)
+        parts = re.split(r"(`[^`]+`)", s)  # words that a pair of ** encloses may hold code, whose own stars stay as they are
+        done = [f"<code>{esc(p[1:-1], quote=False)}</code>" if p.startswith("`") and len(p) > 1 else esc(p, quote=False).replace("**", "\x01") for p in parts]
+        return re.sub("\x01(.+?)\x01", r"<strong>\1</strong>", "".join(done))
     out = []
     for block in re.split(r"\n\s*\n", t.strip()):
         if block.startswith("- "):
             items = re.split(r"\n- ", "\n" + block)[1:]
             out.append("<ul>" + "".join(f"<li>{inline(re.sub(chr(10) + r' +', ' ', i))}</li>" for i in items) + "</ul>")
+        elif block.startswith("1. "):
+            items = re.split(r"\n\d+\. ", "\n" + block)[1:]
+            out.append("<ol>" + "".join(f"<li>{inline(re.sub(chr(10) + r' +', ' ', i))}</li>" for i in items) + "</ol>")
+        elif block.startswith("```"):
+            out.append(code(re.sub(r"^```\w*\n|\n```$", "", block)))
         else:
             out.append(f"<p>{inline(block.replace(chr(10), ' '))}</p>")
     return "\n".join(out)
@@ -131,7 +147,7 @@ def markdown(t):
 
 # ---- the race ----
 
-RACE_NAMES = {"sangam": "Sangam", "open": "DuckDB, one open session", "process": "DuckDB, a new process each time", "columns": "DuckDB, only the columns needed"}
+RACE_NAMES = {"sangam": "Sangam", "columns": "DuckDB kept open, only the needed columns", "open": "DuckDB kept open", "process": "DuckDB, a new process each time", "raw": "DuckDB on the raw file, no load"}
 RACE_FILES = {"crates": "936 MB of JSON", "covid": "98 MB of CSV"}
 
 
@@ -146,18 +162,26 @@ def nice(x):
             return s * p
 
 
+def drawn(d):
+    return {k: v for k, v in d.items() if k != "raw"}
+
+
 def race():
-    data = {k: {"name": RACE_FILES[k], "tools": r["tools"], "load": r["load"], "pace": r["pace"], "meet": r["meet"], "each": r["each"], "questions": r["questions"]} for k, r in f.race.items()}
+    data = {k: {"name": RACE_FILES[k], "tools": drawn(r["tools"]), "loads": r["loads"], "pace": drawn(r["pace"]), "meet": max(r["meet"].values()), "each": r["each"], "questions": r["questions"]} for k, r in f.race.items()}
     r = f.race["crates"]
-    top = nice(max(v[-1] for v in r["tools"].values()) / 1000)
+    shown = drawn(r["tools"])
+    top = nice(max(v[-1] for v in shown.values()) / 1000)
     n = r["n"]
     def line(k):
         v = r["tools"][k]
-        pts = [(0, 0)] + ([] if k == "sangam" else [(0, r["load"] / 1000)]) + [(i + 1, x / 1000) for i, x in enumerate(v)]
+        pts = [(0, 0)] + ([(0, r["loads"][k] / 1000)] if r["loads"][k] else []) + [(i + 1, x / 1000) for i, x in enumerate(v)]
         return "M" + "L".join(f"{x / n * 100:.2f} {100 - y / top * 100:.2f}" for x, y in pts)
     ticks = "".join(f'<span class="y" style="bottom:{i * 25}%">{top * i / 4:g}{" s" if i == 4 else ""}</span>' for i in range(5))
-    lines = "".join(f'<path class="{k}" d="{line(k)}"/>' for k in r["tools"])
-    ends = "".join(f'<span class="end {k}" style="bottom:{min(98, v[-1] / 1000 / top * 100):.2f}%"><b>{sec(v[-1])}</b> {RACE_NAMES[k]}</span>' for k, v in r["tools"].items())
+    lines = "".join(f'<path class="{k}" d="{line(k)}"/>' for k in shown)
+    places, low = {}, -99
+    for k, v in sorted(shown.items(), key=lambda x: x[1][-1]):  # keeps the words of lines that end close together apart
+        low = places[k] = max(low + 13, v[-1] / 1000 / top * 100)
+    ends = "".join(f'<span class="end {k}" style="bottom:{places[k]:.2f}%"><b>{sec(v[-1])}</b> {RACE_NAMES[k]}</span>' for k, v in shown.items())
     rows = ""
     for file, x in f.race.items():
         for i in sorted({1, 2, 5, 10, 20, x["n"]}):
@@ -169,7 +193,7 @@ def race():
 <div class="choice" role="group" aria-label="File"><button type="button" aria-pressed="true" data-file="crates">936 MB of JSON</button><button type="button" aria-pressed="false" data-file="covid">98 MB of CSV</button></div>
 <button type="button" class="far" aria-pressed="false" data-far>Go on until DuckDB catches up</button>
 </div>
-<div class="plot" role="img" aria-label="Total time against the number of questions asked. After {n} questions: {'; '.join(f"{RACE_NAMES[k]} {sec(v[-1])}" for k, v in r['tools'].items())}.">
+<div class="plot" role="img" aria-label="Total time against the number of questions asked. After {n} questions: {'; '.join(f"{RACE_NAMES[k]} {sec(v[-1])}" for k, v in shown.items())}.">
 <div class="grid">{ticks}</div>
 <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">{lines}</svg>
 <div class="ends">{ends}</div>
@@ -178,6 +202,26 @@ def race():
 <div class="ask" hidden><label><span>Question <output>{n}</output></span><input type="range" min="1" max="{n}" value="{n}"></label><div class="asked"></div></div>
 <details class="table"><summary>The same as a table</summary><div class="scroll" tabindex="0" role="group" aria-label="Table"><table><thead><tr><th scope="col">File</th><th scope="col">Questions</th>{head}</tr></thead><tbody>{rows}</tbody></table></div></details>
 </figure>'''
+
+
+# ---- what the independent review disputes ----
+
+R = json.load(open(os.path.join(HERE, "data/review.json")))
+
+
+def issue(n, words):
+    return f'<a href="{C["repository"]}/issues{"/" + str(n) if n else ""}">{esc(words)}</a>'
+
+
+def disputed():
+    """Stands beside the race for as long as the comparison is open."""
+    r = R["race"]
+    if not r["open"]:
+        return ""
+    a, b = r["crates"], r["covid"]
+    return (f'<div class="disputed" role="note"><p><b>Under review.</b> We had DuckDB keep its table on disk. An independent review timed it with the table in memory, which is the ordinary way, and with only the needed columns loaded. '
+            f'The two were then level after 35 questions: {a["sangam"]} s for Sangam and {a["columns_in_memory"]} s for DuckDB on the JSON file, {b["sangam"]:.2f} s and {b["columns_in_memory"]:.2f} s on the CSV. '
+            f'With every column loaded DuckDB took {a["all_in_memory"]} s and {b["all_in_memory"]} s. We are timing it ourselves and will redraw this chart. {issue(r["issue"], "The reviewer’s method and figures")}</p></div>')
 
 
 # ---- single jobs ----
@@ -215,9 +259,41 @@ def standing():
         cells = ""
         for what in ("loop", "run"):
             x = j[what]
-            cells += f'<td class="{"win" if x["win"] else "loss"}"><b>{"Wins" if x["win"] else "Loses"}</b> {x["times"]:.1f}× {"faster" if x["win"] else "slower"} than {esc(x["rival"])}</td>'
+            said = f'Level</b> with {esc(x["rival"])}, {dur(x["me"])} against {dur(x["other"])}' if x["how"] == "level" else f'{"Wins" if x["how"] == "win" else "Loses"}</b> {x["times"]:.1f}× {"faster" if x["how"] == "win" else "slower"} than {esc(x["rival"])}'
+            cells += f'<td class="{x["how"]}"><b>{said}</td>'
         rows += f'<tr><th scope="row"><a href="{url("benchmarks/")}#{k}">{esc(facts.JOBS[k][1])}</a> <small>{esc(facts.JOBS[k][0])}</small></th>{cells}</tr>'
     return f'<table class="standing"><thead><tr><th scope="col">Job</th><th scope="col">Answer after an edit</th><th scope="col">Run time only</th></tr></thead><tbody>{rows}</tbody></table>'
+
+
+def crowd():
+    """Bars for the most processes at once, and a table of all."""
+    bars, rows, sizes = "", "", sorted({n for s in f.swarms.values() for t in s["tools"].values() for n in t})
+    for k, s in f.swarms.items():
+        m = s["most"]
+        done = sorted(((t[m]["s"], name) for name, t in s["tools"].items() if m in t))
+        bars += f'<div class="set"><h3>{esc(facts.SWARMS[k])}</h3><ol>' + "".join(f'<li class="{"me" if name == "Sangam" else ""}"><span class="who">{esc(name)}</span><span class="track"><em style="width:{x / done[-1][0] * 100:.2f}%"></em></span><span class="v">{dur(x * 1000)}</span></li>' for x, name in done) + "</ol></div>"
+        for name, t in sorted(s["tools"].items(), key=lambda x: x[1][max(x[1])]["s"] / max(x[1])):
+            rows += f'<tr><th scope="row">{esc(name)}</th><td>{"98 MB CSV" if k == "table" else "Linux source"}</td>' + "".join(f"<td>{dur(t[n]['s'] * 1000) if n in t else 'not run'}</td>" for n in sizes) + "</tr>"
+    head = "".join(f'<th scope="col">{n} at once</th>' for n in sizes)
+    return f'<figure class="strip crowd">{bars}</figure><details class="table"><summary>From {sizes[0]} to {sizes[-1]} at once, as a table</summary><div class="scroll" tabindex="0" role="group" aria-label="Table"><table><thead><tr><th scope="col">Tool</th><th scope="col">Data</th>{head}</tr></thead><tbody>{rows}</tbody></table></div></details>'
+
+
+def against(k, tool, what):
+    """How another tool did against Sangam on one job, in words that hold whichever way it went."""
+    rows = {r["id"]: r for r in f.bench[k]["rows"]}
+    a, b = rows[tool][what], rows["sangam"][what]
+    return "as fast" if max(a, b) / min(a, b) < 1.1 else f"{b / a:.1f} times as fast" if a < b else f"{a / b:.1f} times slower"
+
+
+def tally(what):
+    """In how many of the jobs Sangam came first, level or behind."""
+    n = [sum(j[what]["how"] == h for j in f.bench.values()) for h in ("win", "level", "loss")]
+    said = [t.format(x) for x, t in zip(n, ("first in {}", "level with the fastest in {}", "behind in {}")) if x]
+    return ", ".join(said[:-1]) + " and " + said[-1] if len(said) > 1 else said[0]
+
+
+def twins():
+    return len(glob.glob(facts.path("tests/twins/*.py")))
 
 
 def rivals():
@@ -293,8 +369,17 @@ def tries_table():
 
 # ---- the language ----
 
+def guide_file():
+    """The guide that agents get. The short one takes the place of the long one when it is ready."""
+    return next(p for p in ("skill/sangam/SKILL.md", "skill/short/SKILL.md") if "\n## Small differences from Python\n" in facts.text(p))
+
+
+def differences():
+    return markdown(re.search(r"\n(1\. .*?)\n\n", facts.text(guide_file()), re.S).group(1))
+
+
 def guide(start, end):
-    t = facts.text("skill/sangam/SKILL.md")
+    t = facts.text(guide_file())
     a = t.index(f"\n## {start}\n") + len(start) + 5
     b = t.index(f"\n## {end}\n") if end else len(t)
     return markdown(t[a:b])
@@ -413,7 +498,7 @@ def main():
     write("robots.txt", f"User-agent: *\nAllow: /\n\nSitemap: {C['site']}sitemap.xml\n")
     write("llms.txt", fill(open(os.path.join(HERE, "pages/llms.txt"), encoding="utf-8").read(), pages=pages))
     write("llms-full.txt", "\n\n\n".join(texts) + "\n")
-    write("data/results.json", json.dumps({"updated": f.updated, "commit": f.head, "machine": f"{f.bench['crates']['cores']} cores, {f.bench['crates']['cpu']}", "race": {k: {x: y for x, y in r.items() if x != "questions"} for k, r in f.race.items()}, "jobs": {k: {"rows": j["rows"], "when": j["when"], "compiler": j["compiler"]} for k, j in f.bench.items()}, "agents": f.agents}, indent=1))
+    write("data/results.json", json.dumps({"updated": f.updated, "commit": f.head, "machine": f"{f.bench['crates']['cores']} cores, {f.bench['crates']['cpu']}", "race": {k: {x: y for x, y in r.items() if x != "questions"} for k, r in f.race.items()}, "at_once": f.swarms, "jobs": {k: {"rows": j["rows"], "when": j["when"], "compiler": j["compiler"]} for k, j in f.bench.items()}, "agents": f.agents}, indent=1))
     write(".nojekyll", "")
     size = sum(os.path.getsize(os.path.join(d, x)) for d, _, fs in os.walk(DIST) for x in fs)
     print(f"{len(pages)} pages, {size / 1024:.0f} KB, from commit {f.head}")

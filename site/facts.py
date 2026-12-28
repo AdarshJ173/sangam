@@ -41,38 +41,42 @@ def questions():
     return {k: [p.strip() for p, _ in getattr(m, k)(f)] for k, f in names.items()}
 
 
+# Our names for the contenders of bench/followups.py. The last one is shown in the table only.
+CONTENDERS = {"sangam": ("sangam", "sangam_each_ms"), "columns": ("duckdb_columns_open", "duckdb_columns_query_each_ms"), "open": ("duckdb_kept_open", "duckdb_query_each_ms"),
+              "process": ("duckdb_cli", "duckdb_cli_each_ms"), "raw": ("duckdb_raw", "duckdb_raw_each_ms")}
+
+
 def race():
     lines = [json.loads(l) for l in text("experiments/followups/results.jsonl").splitlines() if l.strip()]
     asked, out = questions(), {}
     for f in ("crates", "covid"):
-        rs = [r for r in lines if r["file"] == f]
-        newest = [r for r in rs if r.get("compiler")]
-        if newest:  # runs of the current script name their compiler; take the last compiler's
-            rs = [r for r in newest if r["compiler"] == newest[-1]["compiler"]]
-        def total(r, each, load=0):
-            t, v = r.get(load, 0) if load else 0, []
-            for x in r[each]:
+        rs = [r for r in lines if r["file"] == f and r.get("compiler")]  # older lines are single runs, without a compiler's name
+        rs = [r for r in rs if r["compiler"] == rs[-1]["compiler"]]
+        # Each contender loads for itself, so its load is what its total has beyond its questions.
+        def load(r, who):
+            name, each = CONTENDERS[who]
+            return max(0, r["total_ms"]["35"][name] - sum(r[each]))
+        def total(r, who):
+            t, v = load(r, who), []
+            for x in r[CONTENDERS[who][1]]:
                 t += x
                 v.append(t)
             return v
-        def middle(each, load=0):
-            return [round(statistics.median(x), 1) for x in zip(*(total(r, each, load) for r in rs))]
-        cli = all("duckdb_cli_each_ms" in r for r in rs)
-        tools = {"sangam": middle("sangam_each_ms"),
-                 "open": middle("duckdb_query_each_ms", "duckdb_load_ms"),
-                 "process": middle("duckdb_cli_each_ms" if cli else "duckdb_process_each_ms", "duckdb_load_ms")}
-        if all("duckdb_columns_query_each_ms" in r for r in rs):
-            tools["columns"] = middle("duckdb_columns_query_each_ms", "duckdb_columns_load_ms")
+        tools = {k: [round(statistics.median(x), 1) for x in zip(*(total(r, k) for r in rs))] for k in CONTENDERS}
         n = len(tools["sangam"])
-        # Where the open database would catch up, if both went on at the pace of the last 15 questions.
-        pace = {k: (tools[k][-1] - tools[k][-16]) / 15 for k in ("sangam", "open")}
-        meet = n + (tools["open"][-1] - tools["sangam"][-1]) / (pace["sangam"] - pace["open"]) if pace["sangam"] > pace["open"] else None
-        same_order = all(r.get("question_order", list(range(n))) == list(range(n)) for r in rs)
-        out[f] = {"tools": tools, "n": n, "runs": len(rs), "bytes": rs[0]["bytes"], "load": statistics.median(r["duckdb_load_ms"] for r in rs),
-                  "each": [statistics.median(x) for x in zip(*(r["sangam_each_ms"] for r in rs))], "open_each": [statistics.median(x) for x in zip(*(r["duckdb_query_each_ms"] for r in rs))],
-                  "kept": rs[0]["questions_from_kept_fields"], "sangam_disk": rs[0]["sangam_disk_mb"], "duckdb_disk": rs[0]["duckdb_disk_mb"],
-                  "differ": sum(r["answers_that_differ"] for r in rs), "pace": pace, "meet": meet, "questions": asked[f] if same_order else None,
-                  "date": rs[-1].get("date", "2026-12-28")[:10], "compiler": rs[-1].get("compiler")}
+        # Where an open database would catch up, if both went on at the pace of the last 15 questions: for the drawing from
+        # the median pace, and in words the earliest and latest of the repeats, because it is only an estimate.
+        paces = {k: [sum(r[CONTENDERS[k][1]][-15:]) / 15 for r in rs] for k in tools}
+        pace = {k: statistics.median(v) for k, v in paces.items()}
+        meet = {k: n + (tools[k][-1] - tools["sangam"][-1]) / (pace["sangam"] - pace[k]) for k in ("open", "columns")}
+        alone = {k: [n + (total(r, k)[-1] - total(r, "sangam")[-1]) / (a - b) for r, a, b in zip(rs, paces["sangam"], paces[k])] for k in meet}
+        each = lambda k: [statistics.median(x) for x in zip(*(r[k] for r in rs))]
+        out[f] = {"tools": tools, "n": n, "runs": len(rs), "bytes": rs[0]["bytes"], "loads": {k: round(statistics.median(load(r, k) for r in rs), 1) for k in tools},
+                  "each": each("sangam_each_ms"), "open_each": each("duckdb_query_each_ms"),
+                  "kept": min(r["questions_from_kept_fields"] for r in rs), "sangam_disk": statistics.median(r["sangam_disk_mb"] for r in rs), "duckdb_disk": statistics.median(r["duckdb_disk_mb"] for r in rs),
+                  "differ": sum(r["answers_that_differ"] for r in rs), "pace": pace, "meet": meet, "between": {k: (min(v), max(v)) for k, v in alone.items()}, "questions": asked[f],
+                  "in_order": sum(r["question_order"] == list(range(n)) for r in rs), "ahead": all(r["total_ms"]["35"]["sangam"] < min(v for k, v in r["total_ms"]["35"].items() if k != "sangam") for r in rs),
+                  "date": rs[-1]["date"][:10], "compiler": rs[-1]["compiler"]}
     return out
 
 
@@ -81,7 +85,7 @@ def race():
 JOBS = {
     "crates": ("936 MB of JSON lines", "Which Rust crates have the most yanked versions?", "crates.io index, every eighth crate"),
     "covid": ("98 MB of CSV, 67 columns", "Which places had the most cases, and their worst day?", "Our World in Data COVID-19 table"),
-    "tree": ("The Linux source, 98,264 files", "How many lines export a symbol, in how many files?", "torvalds/linux"),
+    "tree": (f"The Linux source, {quote('bench/RESULTS.md', r'in the Linux kernel, ([0-9,]+) files')} files", "How many lines export a symbol, in how many files?", "torvalds/linux"),
     "weblog": ("A 2.4 MB web log", "How many requests by status, and which pages are missing?", "a public access log from May 2015"),
 }
 
@@ -104,7 +108,7 @@ def bench():
                     continue
                 cpu = [s["cpu"] for s in x["run"] if "failed" not in s]
                 mb = [s["mb"] for s in x["run"] if "failed" not in s]
-                rows.append({"id": t, "name": names[t], "run": statistics.median(run), "low": min(run), "high": max(run), "loop": statistics.median(loop), "cpu": statistics.median(cpu), "mb": statistics.median(mb),
+                rows.append({"id": t, "name": names[t], "run": statistics.median(run), "low": min(run), "high": max(run), "loop": statistics.median(loop), "loop_low": min(loop), "loop_high": max(loop), "cpu": statistics.median(cpu), "mb": statistics.median(mb),
                              "report": statistics.median(good(x["report"])) if good(x.get("report")) else None, "build": statistics.median(good(x["rebuild"])) if good(x.get("rebuild")) else 0,
                              "load": statistics.median(good(x["load"])) if good(x.get("load")) else 0, "runs": len(run)})
             s = j["rows"]["sangam"]
@@ -115,8 +119,35 @@ def bench():
             for what in ("loop", "run"):
                 rest = [x for x in rows if x["id"] not in ("sangam", "ducktab")]
                 b = min(rest, key=lambda x: x[what])
-                jobs[k][what] = {"rival": b["name"], "win": me[what] < b[what], "times": max(b[what] / me[what], me[what] / b[what])}
+                ends = {"loop": ("loop_low", "loop_high"), "run": ("low", "high")}[what]
+                ratio = max(b[what] / me[what], me[what] / b[what])
+                # As in bench/RESULTS.md: level if some runs of the two overlap and the medians are within a quarter.
+                level = ratio < 1.25 and me[ends[0]] <= b[ends[1]] and b[ends[0]] <= me[ends[1]]
+                jobs[k][what] = {"rival": b["name"], "how": "level" if level else "win" if me[what] < b[what] else "loss", "times": ratio, "me": me[what], "other": b[what]}
     return {k: jobs[k] for k in JOBS if k in jobs}
+
+
+# ---- many processes at once ----
+
+SWARMS = {"table": "Each asks the 98 MB CSV for the ten highest places by another column", "tree": "Each counts another word in the Linux source"}
+
+
+def swarms():
+    """For each question, how long until the last of n processes had answered. The newest full run counts."""
+    runs = sorted((r for r in (json.load(open(p)) for p in glob.glob(path("bench/results/*swarm*.json"))) if r.get("kind") == "swarm"), key=lambda r: r["when"])
+    out = {}
+    for r in runs:
+        seen = {}
+        for x in r["rows"]:
+            if x["cores"]:  # held to fewer cores: another question
+                continue
+            s = [y for y in x["samples"] if "failed" not in y]
+            if s:
+                seen.setdefault(x["job"], {}).setdefault(x["tool"], {})[x["n"]] = {"s": statistics.median(y["total"] for y in s), "cpu": statistics.median(y["cpu"] for y in s), "right": all(y["agrees"] == x["n"] for y in s)}
+        for k, tools in seen.items():
+            if k in SWARMS:
+                out[k] = {"tools": tools, "most": max(n for t in tools.values() for n in t), "when": r["when"][:10], "compiler": r["compiler"], "right": all(y["right"] for t in tools.values() for y in t.values())}
+    return {k: out[k] for k in SWARMS if k in out}
 
 
 # ---- agents ----
@@ -173,7 +204,7 @@ def load():
     c = commits()
     P, A, R = "experiments/python/RESULTS.md", "experiments/agent-time/RESULTS.md", "experiments/repeated-steps/RESULTS.md"
     f = types.SimpleNamespace(
-        race=race(), bench=bench(), agents=agents(), tries=tries(), commits=c, ncommits=len(c), head=git("rev-parse", "--short", "HEAD"),
+        race=race(), bench=bench(), swarms=swarms(), agents=agents(), tries=tries(), commits=c, ncommits=len(c), head=git("rev-parse", "--short", "HEAD"),
         updated=git("log", "-1", "--format=%cI"), started=next(iter(c.values()))["when"],
         compiler=json.load(open(os.path.join(HERE, "data/compiler.json"))),
         lengths=dict(zip(("python", "before", "now"), lengths())),
@@ -182,6 +213,8 @@ def load():
         repeated=quote(R, r"\*\*Saved, after bringing the state back\*\* \| \*\*([\d.]+%)\*\* \| \*\*([\d.]+%)\*\*"),
         reader=quote("experiments/001-json-reader/README.md", r"\*\*(90, 92, 97) ms\*\*.*?\| (437, 311, 304) ms"),
     )
+    f.query = sorted(statistics.median(r["open_each"]) for r in f.race.values())
+    f.start = sorted(statistics.median(r["each"]) for r in f.race.values())
     f.by_set = lambda n, letter, tool: by_set(f.agents, n, letter, tool)
     return f
 
@@ -189,7 +222,7 @@ def load():
 if __name__ == "__main__":
     f = load() if os.path.exists(os.path.join(HERE, "data/compiler.json")) else None
     for k, r in race().items():
-        print(k, r["runs"], "runs", {t: v[-1] for t, v in r["tools"].items()}, "meet", r["meet"], "load", r["load"])
+        print(k, r["runs"], "runs", {t: v[-1] for t, v in r["tools"].items()}, "meet", r["meet"], r["between"], "loads", r["loads"], "each", statistics.median(r["each"]), statistics.median(r["open_each"]), r["ahead"])
     for k, j in bench().items():
         print(k, j["loop"], j["run"])
     for n, a in agents().items():

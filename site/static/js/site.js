@@ -74,7 +74,7 @@ if (foot) river(foot, delta(), (w, h) => { const k = Math.max(w / 1600, h / 360)
 const seconds = (ms, d = 1) => (ms / 1000).toFixed(d) + " s";
 const nice = (x) => { const p = 10 ** Math.floor(Math.log10(x)); return [1, 1.5, 2, 3, 4, 5, 6, 8, 10].map((s) => s * p).find((s) => s >= x); };
 const short = (ms) => (ms >= 1000 ? seconds(ms) : Math.round(ms) + " ms");
-const NAMES = { sangam: "Sangam", open: "DuckDB, one open session", process: "DuckDB, a new process each time", columns: "DuckDB, only the columns needed" };
+const NAMES = { sangam: "Sangam", columns: "DuckDB kept open, only the needed columns", open: "DuckDB kept open", process: "DuckDB, a new process each time" };
 
 for (const fig of $$("[data-race]")) {
   const all = JSON.parse($("script", fig).textContent);
@@ -84,7 +84,7 @@ for (const fig of $$("[data-race]")) {
 
   const state = () => {
     const d = all[file], total = d.tools.sangam.length, last = on ? Math.ceil((d.meet * 1.12) / 10) * 10 : total;
-    const upto = on ? total : n, tools = Object.keys(d.tools).filter((k) => !on || k === "sangam" || k === "open"), at = (k, i) => {
+    const upto = on ? total : n, tools = Object.keys(d.tools).filter((k) => !on || k !== "process"), at = (k, i) => {
       const v = d.tools[k];
       return i <= total ? v[i - 1] : v[total - 1] + (i - total) * d.pace[k];
     };
@@ -95,15 +95,19 @@ for (const fig of $$("[data-race]")) {
   function paint(s, x1, top) {
     const X = (i) => ((i / x1) * 100).toFixed(2), Y = (ms) => (100 - (ms / 1000 / top) * 100).toFixed(2);
     svg.innerHTML = s.tools.slice().reverse().map((k) => {
-      const v = s.d.tools[k].slice(0, s.upto), load = k === "sangam" ? [] : [[0, k === "columns" ? s.d.columns_load ?? s.d.load : s.d.load]];
+      const v = s.d.tools[k].slice(0, s.upto), load = s.d.loads[k] > 1 ? [[0, s.d.loads[k]]] : [];
       const main = [[0, 0], ...load, ...v.map((y, i) => [i + 1, y])].map(([x, y]) => `${X(x)} ${Y(y)}`).join("L");
       const next = on ? `<path class="${k} next" d="M${X(s.total)} ${Y(v[v.length - 1])}L${X(s.last)} ${Y(s.at(k, s.last))}"/>` : "";
       return `<path class="${k}" d="M${main}"/>${next}`;
     }).join("");
-    $$(".end", ends).forEach((e) => {
-      const k = e.dataset.k, i = on ? s.last : s.upto, y = Math.max(0, Math.min(99, (s.at(k, i) / 1000 / top) * 100));
-      e.style.bottom = y + "%";
-      e.style.left = innerWidth > 860 ? `calc(${X(Math.min(i, x1))}% + 16px)` : "";
+    // Lines that end close together: the words move apart and the dots stay on the lines.
+    const wide = innerWidth > 860, room = wide ? 66 : 38, high = $(".plot", fig).clientHeight || 1;
+    let low = -99;
+    $$(".end", ends).map((e) => [e, (Math.max(0, Math.min(99, (s.at(e.dataset.k, on ? s.last : s.upto) / 1000 / top) * 100)) * high) / 100]).sort((a, b) => a[1] - b[1]).forEach(([e, y]) => {
+      const at = (low = Math.max(low + room, y));
+      e.style.bottom = at + "px";
+      e.style.setProperty("--off", at - y + "px");
+      e.style.left = wide ? `calc(${X(Math.min(on ? s.last : s.upto, x1))}% + 16px)` : "";
     });
   }
 
@@ -111,10 +115,6 @@ for (const fig of $$("[data-race]")) {
     const s = state();
     ends.innerHTML = s.tools.map((k) => `<span class="end ${k}" data-k="${k}"><b>${seconds(s.at(k, on ? s.last : s.upto))}</b> ${NAMES[k]}</span>`).join("");
     ends.classList.toggle("plain", on);
-    if (on) { // both lines end close together: keep the words apart
-      const [a, b] = ["sangam", "open"].map((k) => $(`.${k}`, ends));
-      a.style.marginBottom = "26px"; b.style.marginBottom = "-30px";
-    }
     grid.innerHTML = [0, 1, 2, 3, 4].map((i) => `<span class="y" style="bottom:${i * 25}%">${+((s.top * i) / 4).toFixed(2)}${i === 4 ? " s" : ""}</span>`).join("");
     $(".xend", fig).textContent = on ? s.last : s.total;
     $(".xname", fig).textContent = on ? `questions asked; dashed from ${s.total} on, at the pace of the last 15` : "questions asked";
