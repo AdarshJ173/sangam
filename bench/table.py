@@ -151,6 +151,11 @@ def main():
     if gen:
         out += ["## Generated data and pure computing", "", "Made by `gen.py`, whose block of 60,000 records repeats, so these say less about real use.",
                 "The computing jobs show what each compiler makes of plain code. Sangam's uses vector instructions by itself where it can; none of the C, Rust or Go programs does so by hand, and one tuned that way could be faster.", ""] + [l for k, j in gen.items() for l in job_table(k, j)]
+    out += ["## Not measured", "",
+            "- Compilers newer than the one named above. Work on Sangam went on after this round.",
+            "- The Linux search with several processes on 2, 1 and a quarter of a core.",
+            "- For the two generated jobs marked \"only the report was changed\", an edit of the loop that reads the file. `edits.py` has it, but it wasn't timed.",
+            "- Any other machine. All of this comes from one virtual machine with 4 cores.", ""]
     out += ["## Versions", "", ", ".join(x if " " in x and "," not in k or "-" in x else f"{k} {x}" for k, x in v.items()) + ".", ""]
     open(f"{HERE}/RESULTS.md", "w").write("\n".join(out))
 

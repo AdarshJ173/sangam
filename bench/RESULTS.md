@@ -139,8 +139,8 @@ Seconds until the last answer, and in brackets the processor seconds of all proc
 | Polars | 0.23 (0.3) | 0.45 (1.6) | 1.79 (7.1) | 7.59 (30.1) |
 | DuckDB | 0.20 (0.5) | 0.56 (2.1) | 1.97 (7.9) | 8.40 (33.4) |
 | Python | 2.13 (2.1) | 3.42 (12.4) | 13.39 (53.4) | 49.48 (197.6) |
-| Blood, dev build | 1.09 (1.8) | 1.93 (7.3) | 9.03 (35.6) |  |
 | Blood | 1.86 (3.0) | 3.62 (13.9) | 17.20 (68.4) |  |
+| Blood, dev build | 1.09 (1.8) | 1.93 (7.3) | 9.03 (35.6) |  |
 
 ### Each process counts a different word in the Linux kernel source, all 4 cores
 
@@ -446,6 +446,13 @@ Compiler `484e065`, 2026-12-28 14:37 UTC.
 | Python | 9,379 |  | 8,061 (7,827–8,294) |  |  | 8.03 | ≤ 35 |
 
 Sangam, run again unchanged: 199 (164–288) ms. The program and then five edits of its reading part, one after another: 190, 169, 195, 268, 344, 239 ms.
+
+## Not measured
+
+- Compilers newer than the one named above. Work on Sangam went on after this round.
+- The Linux search with several processes on 2, 1 and a quarter of a core.
+- For the two generated jobs marked "only the report was changed", an edit of the loop that reads the file. `edits.py` has it, but it wasn't timed.
+- Any other machine. All of this comes from one virtual machine with 4 cores.
 
 ## Versions
 
