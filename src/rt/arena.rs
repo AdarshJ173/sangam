@@ -27,6 +27,10 @@ impl Arena {
         loop {
             let p = unsafe { mmap(std::ptr::null_mut(), size, 3, 0x2 | 0x20 | 0x4000, -1, 0) };
             if p as isize != -1 {
+                // From a few megabytes on, ask for pages of 2 MB: fewer to fetch, and lookups all over a
+                // large map find their page at once.
+                let from = (p as usize + (4 << 20)).next_multiple_of(2 << 20);
+                unsafe { madvise(from as *mut u8, p as usize + size - from, 14) };
                 return Arena { ptr: p, base: p, end: unsafe { p.add(size) }, grow: Default::default(), guard: p };
             }
             size /= 2;

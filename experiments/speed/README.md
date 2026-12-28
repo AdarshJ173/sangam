@@ -32,6 +32,9 @@ the ones `bench/run.py` uses. Rivals, where given, are optimised builds without 
 | 21 | Starting up (`hello`) | A third of the time went into loading shared libraries. The compiler is now one static file | 2.4 ms | 1.8 ms (C 1.3, Rust 1.6) | yes |
 | 22 | Dates: `time(ts)` and `format_time(t, "%Y-%m-%d %H")` on 5.7 million rows | Found by trying ten everyday log questions. Each call went through a general format and Rust's text formatting. The two commonest ways of writing a time are now read directly, and digits are written directly; anything unusual still takes the general way, and 200,000 random texts agree | 1,125 ms | 360 ms | yes |
 | 23 | A regular expression with two groups on each of 5 million lines | Each search looked up its first state in a hash table; now it is remembered. `\w` was four or more instructions tried one after another; now one with a bit table. Finding the groups cleared a table to never try a place twice; now it first tries without, for a limited number of steps | 1,014 ms | 458 ms | yes |
+| 24 | Counting every word of 534 MB (60 million words) | The chunks of a thread already share one map when the order can't show (row 12), but only if the additions per line could be counted beforehand, so not with a loop inside. Now each addition is watched as it happens, and `flow`s over ranges share too | 1,592 ms, 2,084 MB | 1,050 ms, 654 MB | yes |
+| 25 | `split` and `words` | Each made a list of pieces and copied it into the array. Now the places to cut come from comparing 16 bytes at a time, and the pieces go straight into the array | words 1,050 ms; `split` on each line 430 ms | 800 ms (575 when the machine is quiet); 200 to 237 ms | yes |
+| 26 | Pages of 2 MB for a thread's memory beyond its first 4 MB | Fewer page faults and fewer address lookups | filling an array with 60 million ints 230 ms, sort 93, 95th percentiles per path 419 | 148, 85, 321 ms; the word count and `sieve` don't change beyond the noise | yes |
 
 Vector and scalar code must agree on every bit and every error message. `tests/fuzz_flows.py` checks
 that with random programs; 11,000 ran without a difference before 2 to 4 went in, and the vector version
@@ -48,4 +51,5 @@ by text that could belong to it (`{a:float}e{b}`) was read past its end; the tex
 rows of backslashes, and damaged lines. All agree with the byte-by-byte reader and, where every line is
 sound, with Python. With one planted mistake in the handling of backslashes, 4 of 200 files differ.
 
-`tests/fuzz_regex.py`: random patterns against Python's `re`: 30,000 searches, every match and group the same.
+`tests/fuzz_regex.py`: random patterns against Python's `re`. In 60,000 searches 3 differed, all because `\B`
+matched between the two bytes of an `é`; since that is fixed, none does.

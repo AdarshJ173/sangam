@@ -14,7 +14,10 @@ use std::collections::HashSet;
 use std::path::PathBuf;
 
 /// Flows quicker than this aren't worth a file.
-pub const WORTH: std::time::Duration = std::time::Duration::from_millis(15);
+pub fn worth() -> std::time::Duration {
+    // (The tests store everything.)
+    std::time::Duration::from_millis(if std::env::var_os("SANGAM_SHARE_ALL").is_some() { 0 } else { 15 })
+}
 /// Bigger results aren't stored.
 const MAX_STATE: usize = 64 << 20;
 /// Oldest files go once the directory is larger than this.
@@ -108,12 +111,23 @@ pub fn code_hash(h: &Hir, f: &Flow, vars: &[Var], sp: Span, src: &str) -> u64 {
     for sp in &h.decls {
         text(*sp, &mut out, &mut words);
     }
+    // What the text leaves open, such as a pattern that `p = re.compile(..)` names somewhere else: which
+    // values and built-in functions came out of it.
+    let made = |b: &[HS], out: &mut Hash| {
+        crate::lower::deep(b, &mut |_| {}, &mut |e| match &e.k {
+            HK::Str(_) | HK::Int(_) | HK::Float(_) | HK::Bool(_) => *out = out.bytes(format!("{:?}", e.k).as_bytes()),
+            HK::B(b, _) => *out = out.bytes(format!("{:?}", b).as_bytes()),
+            _ => {}
+        })
+    };
+    made(&f.body, &mut out);
     while let Some(sp) = todo.pop() {
         text(sp, &mut out, &mut words);
         for (i, g) in h.fns.iter().enumerate() {
             if !seen[i] && g.test.is_none() && words.contains(&g.name) {
                 seen[i] = true;
                 todo.push(g.whole);
+                made(&g.body, &mut out);
             }
         }
     }
@@ -127,7 +141,7 @@ pub fn code_hash(h: &Hir, f: &Flow, vars: &[Var], sp: Span, src: &str) -> u64 {
     out.0
 }
 /// Another build of the compiler may compute something else.
-fn build_id() -> u64 {
+pub fn build_id() -> u64 {
     use std::os::unix::fs::MetadataExt;
     std::env::current_exe().and_then(std::fs::metadata).map(|m| mix(m.size() ^ 77, m.mtime_nsec() as u64 ^ (m.mtime() as u64) << 20)).unwrap_or(0)
 }
@@ -166,15 +180,15 @@ impl Stat {
         now < self.w[3].max(self.w[5]) + 2
     }
 }
-/// The same file can be cut in more than one way: `csv` leaves out the header that `lines` reads.
 fn stat_path(path: &str, cut: &[(usize, usize)]) -> Option<PathBuf> {
     let c = std::fs::canonicalize(path).ok()?;
     use std::os::unix::ffi::OsStrExt;
-    let h = cut.iter().fold(Hash(3, 4).bytes(c.as_os_str().as_bytes()), |h, c| h.word(c.0 as u64).word(c.1 as u64));
+    let h = cut.iter().fold(Hash(3, 4).word(build_id()).bytes(c.as_os_str().as_bytes()), |h, c| h.word(c.0 as u64).word(c.1 as u64));
     Some(dir()?.join("files").join(h.hex()))
 }
-/// The hashes of a file's chunks, if the file is exactly as it was when they were computed. `cut` says
-/// where each chunk starts and ends in the file.
+/// The hashes of a file's chunks, if the file is exactly as it was when they were computed.
+/// `cut` says where each chunk starts and ends: programs that cut it at other places have hashes of their
+/// own. (`csv` leaves out the header that `lines` reads.)
 pub fn known(path: &str, st: &Stat, cut: &[(usize, usize)]) -> Option<Vec<Hash>> {
     let b = std::fs::read(stat_path(path, cut)?).ok()?;
     let w = words(&b)?;

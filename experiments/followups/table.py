@@ -5,10 +5,10 @@
 import json, os, statistics
 
 rows = [json.loads(l) for l in open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "results.jsonl"))]
-rows = [r for r in rows if "repeat" in r]
+rows = [r for r in rows if "repeat" in r and "duckdb_memory_load_ms" in r]
 rows = [r for r in rows if r["compiler"] == rows[-1]["compiler"]]
 NAMES = {"crates": "crates.io index, 936 MB JSON", "covid": "Our World in Data COVID, 98 MB CSV"}
-WHO = {"sangam": "**Sangam**, a process each", "duckdb_columns_open": "DuckDB, only the needed columns, kept open", "duckdb_kept_open": "DuckDB, kept open", "duckdb_columns": "DuckDB, only the needed columns, a process each",
+WHO = {"sangam": "**Sangam**, a process each", "duckdb_columns_memory": "DuckDB, only the needed columns, in memory, kept open", "duckdb_memory": "DuckDB, in memory, kept open", "duckdb_columns_open": "DuckDB, only the needed columns, kept open", "duckdb_kept_open": "DuckDB, kept open", "duckdb_columns": "DuckDB, only the needed columns, a process each",
        "duckdb_cli": "DuckDB, a process each", "duckdb": "DuckDB from Python, a process each", "duckdb_raw": "DuckDB on the raw file, no load"}
 for f, title in NAMES.items():
     rs = [r for r in rows if r["file"] == f]

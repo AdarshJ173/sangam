@@ -14,6 +14,8 @@ repeats keep the original order, the others shuffle it), and the contenders take
   duckdb_columns         loads only the columns that the 35 questions use, with their types, which someone has to know beforehand;
                          then its command line for each question
   duckdb_columns_open    that smaller table in one process that stays open
+  duckdb_memory          loads the file into memory in one process that stays open, and writes nothing to disk
+  duckdb_columns_memory  the same with only the needed columns: the fastest way for someone who knows them and keeps a session open
   duckdb_raw             never loads: its command line reads the raw file for each question, with the types given
 
 Lists of times are in the order in which the questions were asked. Answers are compared in every repeat.
@@ -84,9 +86,16 @@ def ask(who, qs, path, reader, tmp):
     if "columns" in who:
         names, raw = source(path, reader, " ".join(q for _, q in qs))
         what = f"select {', '.join(names)} from {raw}"
-    load, _ = clock(["duckdb", "-batch", db, "-c", f"create table t as {what}"])
-    if who.endswith("open"):
-        c = duckdb.connect(db, read_only=True)
+    if who.endswith("memory"):
+        t = time.perf_counter()
+        c = duckdb.connect()
+        c.execute(f"create table t as {what}")
+        load = time.perf_counter() - t
+    else:
+        load, _ = clock(["duckdb", "-batch", db, "-c", f"create table t as {what}"])
+    if who.endswith(("open", "memory")):
+        if who.endswith("open"):
+            c = duckdb.connect(db, read_only=True)
         for _, q in qs:
             t = time.perf_counter()
             r = c.execute(q).fetchall()
@@ -102,7 +111,7 @@ def ask(who, qs, path, reader, tmp):
     return load, times, outs, kept
 
 
-WHO = ("sangam", "duckdb", "duckdb_kept_open", "duckdb_cli", "duckdb_columns", "duckdb_columns_open", "duckdb_raw")
+WHO = ("sangam", "duckdb", "duckdb_kept_open", "duckdb_cli", "duckdb_columns", "duckdb_columns_open", "duckdb_memory", "duckdb_columns_memory", "duckdb_raw")
 
 
 def main():
@@ -147,7 +156,8 @@ def main():
                  "total_ms": {n: {w: ms(R[w][0] + sum(R[w][1][:n])) for w in WHO} for n in Q.MARKS},
                  "date": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "compiler": m["compiler"], "machine": m["machine"], "cores": m["cores"], "busy_before": state["busy_before"], "repeat": i + 1, "question_order": order, "contender_order": turns,
                  "duckdb_columns_disk_mb": size(f"{tmp}/duckdb_columns.db"), "duckdb_columns_load_ms": ms(R["duckdb_columns"][0]), "duckdb_cli_each_ms": each("duckdb_cli"), "duckdb_columns_each_ms": each("duckdb_columns"),
-                 "duckdb_columns_query_each_ms": each("duckdb_columns_open"), "duckdb_raw_each_ms": each("duckdb_raw")}
+                 "duckdb_columns_query_each_ms": each("duckdb_columns_open"), "duckdb_raw_each_ms": each("duckdb_raw"),
+                 "duckdb_memory_load_ms": ms(R["duckdb_memory"][0]), "duckdb_memory_query_each_ms": each("duckdb_memory"), "duckdb_columns_memory_load_ms": ms(R["duckdb_columns_memory"][0]), "duckdb_columns_memory_query_each_ms": each("duckdb_columns_memory")}
             shutil.rmtree(tmp)
             lines.append(r)
             print(name, "repeat", i + 1, "done", flush=True)

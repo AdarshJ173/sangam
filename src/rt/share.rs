@@ -123,7 +123,7 @@ impl Share {
         let T::Struct(sid) = t.get(rec) else { return None };
         let sd = &t.structs[sid as usize];
         let (mut own, mut wants) = (vec![], vec![]);
-        let base = Hash(0, 9).bytes(env!("CARGO_PKG_VERSION").as_bytes());
+        let base = Hash(0, 9).word(cache::build_id());
         let (alone, set) = match plan {
             Plan::Json(s, skip) => {
                 if s[0].late.iter().any(|l| t.has_container(l.2)) {
