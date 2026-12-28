@@ -19,6 +19,7 @@ python3 -m http.server -d site/dist 8000       # then open http://localhost:8000
 | `static/js/site.js` | the race, the job charts, the walk through a run, the story's river |
 | `capture.py` | asks the real compiler about the example lines and keeps its answers in `data/compiler.json`, and runs `programs/` on the real files for `data/examples.json`. Run it when the language changes |
 | `crawl.py` | visits the live site as search engines and AI agents do, after every publishing, and says what is wrong |
+| `static/google….html` | shows Google that the site is the author's. It must stay, unchanged: Google looks again from time to time |
 | `fonts.mjs`, `images.mjs` | made `static/fonts` and `static/img`. Only needed when those change |
 | `config.json` | the address, and whether visitors can open the repository |
 
