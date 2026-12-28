@@ -1,0 +1,5 @@
+// Expected: the last element, or an error with the fix `xs[xs.len() - 1]`.
+// Got: error[E023]: `last` takes 1 argument, not 0
+fn main() {
+    print("a b c".split(" ").last())
+}
