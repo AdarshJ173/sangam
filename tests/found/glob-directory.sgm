@@ -1,0 +1,7 @@
+// Expected: a match, or an error that says `*` only works in the last part of a path.
+// Got: error[R004]: can't read `*/rt/*.rs`: no such file
+fn main() reads "*/rt/*" {
+    var n = 0
+    flow l in lines("*/rt/*.rs") { n += 1 }
+    print(n)
+}
