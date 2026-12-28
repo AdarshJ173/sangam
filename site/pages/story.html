@@ -17,7 +17,7 @@ description: How Sangam started, which ideas failed their tests, what two experi
 <h3>Open questions</h3>
 <ul>
 <li>Whether fewer surprises in the language make agents quicker. The programs take a small part of a run now, and agents lost the gain in extra turns.</li>
-<li>{{ src("experiments/harder/README.md", "Twenty harder questions") }} with joins, distinct counts and percentiles, against DuckDB.</li>
+<li>Lists. Sangam doesn't keep them on disk, so a question that needs one reads the whole file again. That cost it the harder questions on the JSON file.</li>
 <li>Whether agents really write programs as short as we do. Eight tasks took us {{ f"{f.lengths['now']:,}" }} characters in today's Sangam. Agents had needed {{ f"{f.lengths['before']:,}" }} in an earlier one and {{ f"{f.lengths['python']:,}" }} in Python.</li>
 <li>Small containers, laptops, large servers and cold disks. So far everything was timed on 4 cores with the files in memory.</li>
 </ul>

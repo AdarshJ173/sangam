@@ -45,11 +45,11 @@ description: Ask questions of big JSON, CSV, logs and source trees without loadi
 <section class="racing" id="race" aria-labelledby="h-race">
 <div class="head">
 <h2 id="h-race">{{ f.race["crates"]["n"] }} questions, one after another</h2>
-<p>What Sangam offers here is that you need no loading step, no session that stays open and no list of the columns you will ask about. A database is quicker per question once the file is in it. Sangam reads the raw file for the first questions and leaves the fields it met on disk, so later programs seldom go back: {{ f.race["crates"]["kept"] }} of the {{ f.race["crates"]["n"] }} answers on the JSON file came from kept fields. The questions are of one kind: group by a field, count or add up, show the top five.</p>
+<p>What Sangam offers here is that you need no loading step, no session that stays open and no list of the columns you will ask about. A database is quicker per question once the file is in it. Sangam reads the raw file for the first questions and leaves the fields it met on disk, so later programs seldom go back: {{ f.race["crates"]["kept"] }} of the {{ f.race["crates"]["n"] }} answers on the JSON file came from kept fields. The {{ f.race["crates"]["n"] }} questions are of one kind: group by a field, count or add up, show the top five. The harder ones have joins, distinct counts, percentiles and order in time. There DuckDB’s engine shows.</p>
 </div>
 {{ race() }}
 <div class="under">
-<p class="cond">Total time so far, with DuckDB's load. {{ runs_word(f.race["crates"]).capitalize() }}, {{ day(f.race["crates"]["date"]) }}, 4 cores of a virtual machine, files already in memory. Every answer was compared with DuckDB's, and {{ "none differed" if f.race["crates"]["differ"] == 0 else str(f.race["crates"]["differ"]) + " differed" }}. We wrote the questions. None has a join, a distinct count or a percentile, which a database is made for. {{ src("experiments/followups/README.md", "Method and limits") }}</p>
+<p class="cond">Total time so far, with DuckDB's load. {{ runs_word(f.race["crates"]).capitalize() }}, {{ day(f.race["crates"]["date"]) }}, 4 cores of a virtual machine, files already in memory. Every answer was compared with DuckDB's, and {{ "none differed" if f.race["crates"]["differ"] == 0 else str(f.race["crates"]["differ"]) + " differed" }}. We wrote both sets. Most repeats shuffled the order. {{ src("experiments/followups/README.md", "Method and limits") }}, {{ src("experiments/harder/README.md", "the harder ones") }}</p>
 <p class="loses"><b>DuckDB catches up, and then it stays ahead.</b> {{ compared() }} {{ crossing() }} A query in an open session takes {{ span(*f.query) }} ms, a new Sangam program {{ span(*f.start) }}.</p>
 </div>
 </section>

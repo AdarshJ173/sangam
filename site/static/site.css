@@ -89,7 +89,7 @@ html:not(.js) .labels { display: none } .js .labels i { opacity: 0; transition: 
 .race { grid-column: 1 / -1; --plot: clamp(300px, 40vw, 520px) }
 .controls { display: flex; flex-wrap: wrap; gap: 14px 34px; margin-bottom: 44px }
 .controls[hidden], .ask[hidden] { display: none }
-.choice { display: flex; gap: 26px }
+.choice { display: flex; flex-wrap: wrap; gap: 4px 26px; align-items: baseline } .choice span { font: italic 400 1.15rem/1 var(--display); flex-basis: 100% }
 .choice button, .far { color: var(--soft); padding: 6px 0; border-bottom: 1.5px solid transparent; transition: color .2s, border-color .2s }
 .choice button:hover, .far:hover { color: var(--ink) }
 .choice button[aria-pressed=true], .far[aria-pressed=true] { color: var(--ink); border-color: var(--water) }
@@ -107,7 +107,7 @@ html:not(.js) .labels { display: none } .js .labels i { opacity: 0; transition: 
 .ends .sangam b { color: var(--deep) }
 .ends .end::before { content: ""; position: absolute; left: -20px; top: calc(50% + var(--off, 0px)); width: 9px; height: 9px; margin-top: -4.5px; border-radius: 50%; background: var(--ochre); box-shadow: 0 0 0 2px var(--paper) }
 .ends.plain .end::before { display: none } .ends .sangam::before { background: var(--water) } .ends .process::before { background: color-mix(in srgb, var(--ochre) 55%, var(--paper)) } .ends .columns::before { background: var(--clay) }
-.xaxis { display: flex; justify-content: space-between; margin: 8px clamp(0px, 19vw, 290px) 0 0; font-size: .9rem; color: var(--soft) }
+.xaxis { display: flex; gap: 14px; justify-content: space-between; margin: 8px clamp(0px, 19vw, 290px) 0 0; font-size: .9rem; color: var(--soft) }
 .ask { margin: 30px clamp(0px, 19vw, 290px) 0 0; display: grid; grid-template-columns: 5fr 7fr; gap: var(--gap); align-items: start }
 .ask label span { display: block; font-size: 1.05rem } .ask output { font-weight: 600 }
 .asked { min-width: 0; min-height: 8.6em; font-size: .95rem; color: var(--soft) } .asked pre { font-size: .82rem; line-height: 1.6; color: var(--ink) } .asked p { margin-top: 8px }
@@ -218,7 +218,7 @@ footer { margin-top: var(--air); position: relative; padding: clamp(180px, 24vw,
   main > section { display: block } .hero { padding-top: 104px !important; min-height: 0 } .hero canvas, .hero .still { position: relative; display: block; width: calc(100% + var(--edge) * 2); margin: 0 calc(var(--edge) * -1); height: 108vw; margin-top: -10px; mask: linear-gradient(transparent, #000 14%, #000 78%, transparent) } .hero { display: flex !important; flex-direction: column } .says { order: -1 } .hero .labels { position: absolute; inset: auto 0 clamp(36px, 6vw, 84px); height: 108vw } .labels i { font-size: 1rem }
   .program .sheet, .start .sheet { margin: 34px calc(var(--edge) * -1) 0; padding: 24px var(--edge) } pre { font-size: .82rem }
   .under { display: block } .under > * + * { margin-top: 24px }
-  .plot, .xaxis, .ask { margin-right: 0 } .plot { margin-bottom: 0 } .ends { position: absolute; inset: 0 } .race { --plot: 320px } .ends .end { left: auto; right: 0; width: auto; text-align: right; transform: translateY(-6px); font-size: .85rem; text-shadow: 0 0 5px var(--paper), 0 0 5px var(--paper) } .ends b { font-size: 1.15rem; margin: 0 } .ends .end::before { display: none } .ends .sangam { transform: translateY(100%) translateY(6px) }
+  .plot, .xaxis, .ask { margin-right: 0 } .plot { margin-bottom: 0 } .ends { position: absolute; inset: 0 } .race { --plot: 320px } .ends .end { left: auto; right: 0; width: auto; text-align: right; transform: translateY(-6px); font-size: .85rem; text-shadow: 0 0 5px var(--paper), 0 0 5px var(--paper) } .ends b { font-size: 1.15rem; margin: 0 } .ends .end::before { display: none } .ends .under { transform: translateY(100%) translateY(6px) }
   .far { margin-left: 0 } .ask { display: block } .asked { margin-top: 14px }
   .standing thead { display: none } .standing tr { display: block; padding: 18px 0; border-bottom: 1px solid var(--line) } .standing th, .standing td { display: block; border: 0; padding: 3px 0; width: auto !important } .standing td { padding: 8px 0 } .standing td::before { content: "After an edit: "; color: var(--soft); font-size: .92rem } .standing td:last-child::before { content: "Run only: " } .standing td b { display: inline } .standing .loss { background: none }
   .tryline { margin-top: 34px } .strip { margin-top: 30px } .set { display: block } .set h3 { margin-bottom: 6px } .set li { grid-template-columns: 4.6em 1fr 3.4em } .crowd li { grid-template-columns: 9.4em 1fr 4em }

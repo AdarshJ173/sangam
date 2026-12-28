@@ -164,7 +164,8 @@ def drawn(d):
 
 
 def race():
-    data = {k: {"name": RACE_FILES[k], "tools": drawn(r["tools"]), "loads": r["loads"], "pace": drawn(r["pace"]), "meet": max(r["meet"].values()), "names": drawn(RACE_NAMES), "each": r["each"], "questions": r["questions"]} for k, r in f.race.items()}
+    sets = {**f.race, **{"hard_" + k: r for k, r in f.hard.items()}}
+    data = {k: {"name": RACE_FILES[k.replace("hard_", "")], "tools": drawn(r["tools"]), "loads": r["loads"], "pace": drawn(r["pace"]), "meet": max(r["meet"].values()), "names": drawn(RACE_NAMES), "each": r["own"], "theirs": r["own_columns"], "questions": r["questions"]} for k, r in sets.items()}
     r = f.race["crates"]
     shown = drawn(r["tools"])
     top = nice(max(v[-1] for v in shown.values()) / 1000)
@@ -180,14 +181,15 @@ def race():
         low = places[k] = max(low + 13, v[-1] / 1000 / top * 100)
     ends = "".join(f'<span class="end {k}" style="bottom:{places[k]:.2f}%"><b>{sec(v[-1])}</b> {RACE_NAMES[k]}</span>' for k, v in shown.items())
     rows = ""
-    for file, x in f.race.items():
-        for i in sorted({1, 2, 5, 10, 20, x["n"]}):
-            rows += f'<tr><th scope="row">{RACE_FILES[file]}</th><td>{i}</td>' + "".join(f"<td>{sec(x['tools'][k][i - 1], 2)}</td>" if k in x["tools"] else "<td></td>" for k in r["tools"]) + "</tr>"
+    for file, x in sets.items():
+        for i in sorted(j for j in {1, 2, 5, 10, 20, x["n"]} if j <= x["n"]):
+            rows += f'<tr><th scope="row">{RACE_FILES[file.replace("hard_", "")]}{", harder" if "hard" in file else ""}</th><td>{i}</td>' + "".join(f"<td>{sec(x['tools'][k][i - 1], 2)}</td>" if k in x["tools"] else "<td></td>" for k in r["tools"]) + "</tr>"
     head = "".join(f'<th scope="col">{RACE_NAMES[k]}</th>' for k in r["tools"])
     return f'''<figure class="race" data-race>
 <script type="application/json">{json.dumps(data, separators=(",", ":")).replace("</", "<" + chr(92) + "/")}</script>
 <div class="controls" hidden>
-<div class="choice" role="group" aria-label="File"><button type="button" aria-pressed="true" data-file="crates">936 MB of JSON</button><button type="button" aria-pressed="false" data-file="covid">98 MB of CSV</button></div>
+<div class="choice" role="group" aria-label="{n} questions of one kind"><span>{n} of one kind</span><button type="button" aria-pressed="true" data-file="crates">936 MB of JSON</button><button type="button" aria-pressed="false" data-file="covid">98 MB of CSV</button></div>
+<div class="choice" role="group" aria-label="{f.hard["crates"]["n"]} harder questions"><span>{f.hard["crates"]["n"]} harder ones</span><button type="button" aria-pressed="false" data-file="hard_crates">936 MB of JSON</button><button type="button" aria-pressed="false" data-file="hard_covid">98 MB of CSV</button></div>
 <button type="button" class="far" aria-pressed="false" data-far>Go on past the last question</button>
 </div>
 <div class="plot" role="img" aria-label="Total time against the number of questions asked. After {n} questions: {'; '.join(f"{RACE_NAMES[k]} {sec(v[-1])}" for k, v in shown.items())}.">
@@ -210,9 +212,9 @@ def issue(n, words):
     return f'<a href="{C["repository"]}/issues{"/" + str(n) if n else ""}">{esc(words)}</a>'
 
 
-def ending(file, n=0):
+def ending(file, n=0, series=None):
     """How the race stood after question n (the last), against DuckDB at its best, in words that hold whichever way it went."""
-    r = f.race[file]
+    r = (series or f.race)[file]
     x, y = (r["tools"][k][n - 1] for k in ("sangam", "columns"))
     ratio = max(x, y) / min(x, y)
     how = "level with it" if ratio < 1.05 else ("slightly " if ratio < 1.15 else "") + ("ahead" if x < y else "behind")
@@ -223,7 +225,8 @@ def compared():
     """How Sangam did against DuckDB at its best. Other pages say it with this too."""
     a, b = (ending(k, 20) for k in ("crates", "covid"))
     return (f"DuckDB is at its best with its table in memory and only the needed columns loaded. After 20 questions Sangam was {a} on the JSON file and {b} on the CSV. "
-            f"After all {f.race['crates']['n']} it was {ending('crates')} on the JSON file and {ending('covid')} on the CSV.")
+            f"After all {f.race['crates']['n']} it was {ending('crates')} on the JSON file and {ending('covid')} on the CSV. "
+            f"After {f.hard['crates']['n']} harder questions, with joins, distinct counts and percentiles, it was {ending('crates', series=f.hard)} on the JSON file and {ending('covid', series=f.hard)} on the CSV.")
 
 
 def crossing():
@@ -231,7 +234,7 @@ def crossing():
     said = re.search(r"meet at about question (\d+) on the JSON file and (\d+) on the CSV.*?meet at about\s+(\d+) and (\d+)", facts.text("experiments/followups/README.md"), re.S)
     a, b, c, d = said.groups() if said else (about(f.race[k]["meet"][w]) for w in ("columns", "open") for k in ("crates", "covid"))
     guess = f" Beyond question {f.race['crates']['n']} these are estimates." if max(map(int, (a, b, c, d))) > f.race["crates"]["n"] else ""
-    return f"It overtakes Sangam at about question {a} on the JSON file and {b} on the CSV, or at {c} and {d} if every column is loaded.{guess}"
+    return f"In the row of {f.race['crates']['n']} DuckDB overtakes at about question {a} on the JSON file and {b} on the CSV, or at {c} and {d} if every column is loaded.{guess}"
 
 
 # ---- single jobs ----
@@ -516,7 +519,7 @@ def main():
     write("robots.txt", f"User-agent: *\nAllow: /\n\nSitemap: {C['site']}sitemap.xml\n")
     write("llms.txt", fill(open(os.path.join(HERE, "pages/llms.txt"), encoding="utf-8").read(), pages=pages))
     write("llms-full.txt", "\n\n\n".join(texts) + "\n")
-    write("data/results.json", json.dumps({"updated": f.updated, "commit": f.head, "machine": f"{f.bench['crates']['cores']} cores, {f.bench['crates']['cpu']}", "race": {k: {x: y for x, y in r.items() if x != "questions"} for k, r in f.race.items()}, "at_once": f.swarms, "jobs": {k: {"rows": j["rows"], "when": j["when"], "compiler": j["compiler"]} for k, j in f.bench.items()}, "agents": f.agents}, indent=1))
+    write("data/results.json", json.dumps({"updated": f.updated, "commit": f.head, "machine": f"{f.bench['crates']['cores']} cores, {f.bench['crates']['cpu']}", "race": {k: {x: y for x, y in r.items() if x != "questions"} for k, r in f.race.items()}, "harder": {k: {x: y for x, y in r.items() if x != "questions"} for k, r in f.hard.items()}, "at_once": f.swarms, "jobs": {k: {"rows": j["rows"], "when": j["when"], "compiler": j["compiler"]} for k, j in f.bench.items()}, "agents": f.agents}, indent=1))
     write(".nojekyll", "")
     size = sum(os.path.getsize(os.path.join(d, x)) for d, _, fs in os.walk(DIST) for x in fs)
     print(f"{len(pages)} pages, {size / 1024:.0f} KB, from commit {f.head}")

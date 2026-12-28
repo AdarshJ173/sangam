@@ -14,10 +14,10 @@ description: Timings of Sangam and {{ rivals() }} other tools on real public fil
 </section>
 
 <section class="racing" id="race" aria-labelledby="h-race">
-<div class="head"><h2 id="h-race">{{ f.race["crates"]["n"] }} questions in a row</h2>
-<p>Total time so far, load included. Choose a file, move along the questions, or let it go on past the last one. The questions are of one kind: group by a field, count or add up, show the top five.</p></div>
+<div class="head"><h2 id="h-race">{{ f.race["crates"]["n"] }} questions in a row, and {{ f.hard["crates"]["n"] }} harder ones</h2>
+<p>Total time so far, load included. Choose a file, move along the questions, or let it go on past the last one. The {{ f.race["crates"]["n"] }} are of one kind: group by a field, count or add up, show the top five. The harder ones, with joins, distinct counts, percentiles and order in time, were written down before any of them was tried.</p></div>
 {{ race() }}
-<div class="under"><p class="cond">{{ runs_word(f.race["crates"]).capitalize() }}, {{ day(f.race["crates"]["date"]) }}. {{ f.race["crates"]["in_order"] }} of the repeats asked the questions in the order shown, the others shuffled them. Loading only the needed columns means that someone knew all {{ f.race["crates"]["n"] }} questions beforehand. {{ src("experiments/followups/README.md", "Method and limits") }}</p>
+<div class="under"><p class="cond">{{ runs_word(f.race["crates"]).capitalize() }}, {{ day(f.race["crates"]["date"]) }}. {{ f.race["crates"]["in_order"] }} of the repeats asked the questions in the order shown, the others shuffled them. Loading only the needed columns means that someone knew all {{ f.race["crates"]["n"] }} questions beforehand. {{ src("experiments/followups/README.md", "Method and limits") }}, {{ src("experiments/harder/README.md", "the harder ones, one by one") }}</p>
 <p class="loses"><b>After enough questions DuckDB wins.</b> {{ compared() }} {{ crossing() }}</p></div>
 </section>
 

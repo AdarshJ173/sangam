@@ -103,8 +103,11 @@ for (const fig of $$("[data-race]")) {
     // Lines that end close together: the words move apart and the dots stay on the lines.
     const wide = innerWidth > 860, room = wide ? 66 : 38, high = $(".plot", fig).clientHeight || 1;
     let low = -99;
-    $$(".end", ends).map((e) => [e, (Math.max(0, Math.min(99, (s.at(e.dataset.k, on ? s.last : s.upto) / 1000 / top) * 100)) * high) / 100]).sort((a, b) => a[1] - b[1]).forEach(([e, y]) => {
-      const at = (low = Math.max(low + room, y));
+    $$(".end", ends).map((e) => [e, (Math.max(0, Math.min(99, (s.at(e.dataset.k, on ? s.last : s.upto) / 1000 / top) * 100)) * high) / 100]).sort((a, b) => a[1] - b[1]).forEach(([e, y], i) => {
+      const under = !wide && !i && y > 44; // on a narrow screen the lowest line has its words below it
+      e.classList.toggle("under", under);
+      const at = under ? y : (low = Math.max(low + room, y));
+      if (under) low = y - room;
       e.style.bottom = at + "px";
       e.style.setProperty("--off", at - y + "px");
       e.style.left = wide ? `calc(${X(Math.min(on ? s.last : s.upto, x1))}% + 16px)` : "";
@@ -117,7 +120,7 @@ for (const fig of $$("[data-race]")) {
     ends.classList.toggle("plain", on);
     grid.innerHTML = [0, 1, 2, 3, 4].map((i) => `<span class="y" style="bottom:${i * 25}%">${+((s.top * i) / 4).toFixed(2)}${i === 4 ? " s" : ""}</span>`).join("");
     $(".xend", fig).textContent = on ? s.last : s.total;
-    $(".xname", fig).textContent = on ? `questions asked; dashed from ${s.total} on, at the pace of the last 15` : "questions asked";
+    $(".xname", fig).textContent = on ? `dashed from ${s.total} on, at the pace of the last 15` : "questions asked";
     const goal = [s.last, s.top];
     cancelAnimationFrame(timer);
     if (!smooth || calm || !from) { from = goal; paint(s, ...goal); } else {
@@ -135,7 +138,7 @@ for (const fig of $$("[data-race]")) {
     asked.replaceChildren();
     if (q) { const pre = document.createElement("pre"); pre.textContent = q; pre.tabIndex = 0; pre.setAttribute("aria-label", "The program that asked"); asked.append(pre); }
     const p = document.createElement("p");
-    p.textContent = `Sangam answered this one in ${short(s.d.each[n - 1])}. So far: ${s.tools.map((k) => `${NAMES[k]} ${seconds(s.d.tools[k][n - 1], 2)}`).join("; ")}.`;
+    p.textContent = `This one takes Sangam ${short(s.d.each[n - 1])}, and DuckDB with the needed columns already in memory ${short(s.d.theirs[n - 1])}. After ${n}: ${s.tools.map((k) => `${NAMES[k]} ${seconds(s.d.tools[k][n - 1], 2)}`).join("; ")}.`;
     asked.append(p);
     $(".ask", fig).hidden = on;
   }
@@ -145,6 +148,10 @@ for (const fig of $$("[data-race]")) {
   $$("[data-file]", fig).forEach((b) => b.addEventListener("click", () => {
     file = b.dataset.file;
     $$("[data-file]", fig).forEach((x) => x.setAttribute("aria-pressed", x === b));
+    const hard = file.startsWith("hard_"); // too few questions to say how they would go on
+    if (hard && on) far.click();
+    far.style.visibility = hard ? "hidden" : "";
+    n = range.max = range.value = all[file].tools.sangam.length;
     render(true);
   }));
   far.addEventListener("click", () => { on = !on; far.setAttribute("aria-pressed", on); far.textContent = on ? "Back to the questions we asked" : "Go on past the last question"; render(true); });
