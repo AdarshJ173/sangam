@@ -385,3 +385,20 @@ fn look() {
     assert!(o.contains("2 lines") && o.contains("10:02 stop"), "{}", o);
     let _ = std::fs::remove_dir_all(&d);
 }
+
+/// The programs in `twins` are Python and Sangam at once.
+#[test]
+fn twins() {
+    if std::process::Command::new("python3").arg("-V").output().is_err() {
+        return;
+    }
+    for e in std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/twins")).unwrap() {
+        let f = e.unwrap().path();
+        let run = |c: &str, a: &[&str]| {
+            let o = std::process::Command::new(c).args(a).arg(&f).output().unwrap();
+            assert!(o.status.success(), "{} {}\n{}", c, f.display(), String::from_utf8_lossy(&o.stderr));
+            String::from_utf8_lossy(&o.stdout).to_string()
+        };
+        assert_eq!(run(env!("CARGO_BIN_EXE_sangam"), &["--no-cache", "run"]), run("python3", &["-I"]), "{}", f.display());
+    }
+}

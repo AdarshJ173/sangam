@@ -1182,6 +1182,56 @@ pub unsafe extern "C" fn rt_builtin(c: C, b: i64, ty: Ty, a: *const i64, o: *mut
             }
             *o = h as i64;
         }
+        // A tuple as a map's key: its parts one after another, texts with their length in front.
+        Bi::Pack => {
+            fn put(t: &Types, ty: Ty, a: &mut *const i64, v: &mut Vec<u8>) {
+                unsafe {
+                    match t.get(ty) {
+                        T::Struct(s) => t.structs[s as usize].fields.iter().for_each(|f| put(t, f.ty, a, v)),
+                        T::Str => {
+                            let s = str_of(*a);
+                            v.extend((s.len() as u32).to_le_bytes());
+                            v.extend(s);
+                            *a = a.add(2);
+                        }
+                        // The two zeros are one key.
+                        T::Float if f64::from_bits(**a as u64) == 0.0 => {
+                            v.extend([0; 8]);
+                            *a = a.add(1);
+                        }
+                        _ => {
+                            v.extend((**a).to_le_bytes());
+                            *a = a.add(1);
+                        }
+                    }
+                }
+            }
+            let mut v = Vec::with_capacity(64);
+            put(op.t, ty, &mut (a as *const i64), &mut v);
+            out_str!(v)
+        }
+        Bi::Unpack => {
+            fn get(t: &Types, ty: Ty, s: &mut *const u8, o: &mut *mut i64) {
+                unsafe {
+                    match t.get(ty) {
+                        T::Struct(x) => t.structs[x as usize].fields.iter().for_each(|f| get(t, f.ty, s, o)),
+                        T::Str => {
+                            let n = (*s as *const u32).read_unaligned() as usize;
+                            **o = s.add(4) as i64;
+                            *o.add(1) = n as i64;
+                            *s = s.add(4 + n);
+                            *o = o.add(2);
+                        }
+                        _ => {
+                            **o = (*s as *const i64).read_unaligned();
+                            *s = s.add(8);
+                            *o = o.add(1);
+                        }
+                    }
+                }
+            }
+            get(op.t, *a.add(2) as Ty, &mut (*a as *const u8), &mut { o });
+        }
         Bi::ToJson => {
             let mut v = vec![];
             op.show(ty, a, &mut v);

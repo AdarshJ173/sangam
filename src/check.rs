@@ -64,6 +64,8 @@ pub struct Checker<'a> {
     /// Whole numbers are wanted from the next expression, so `/` between ints drops the fraction there: 1 if
     /// that is only so when it is a division itself, 2 if also in the parts of a sum or product.
     cut: u8,
+    /// `sorted(m.items(), key=..)` leaves equal ones in the order they came, unlike `m.sorted(by: ..)`.
+    stable: bool,
 }
 
 /// A type written where a value could stand, as in `from_json(text, [Record])`.
@@ -180,6 +182,10 @@ fn same_method(n: &str, args: usize) -> Option<&'static str> {
         _ => return None,
     })
 }
+fn unpacked(e: HExpr, t: Ty) -> HExpr {
+    let span = e.span;
+    HExpr { k: HK::B(Bi::Unpack, vec![e, HExpr { k: HK::Int(t as i64), ty: INT, span }]), ty: t, span }
+}
 fn as_int(e: HExpr) -> HExpr {
     let span = e.span;
     HExpr { k: HK::B(Bi::ToInt, vec![e]), ty: INT, span }
@@ -211,7 +217,7 @@ pub fn check(src: &str, p: Program) -> (Hir, Vec<Diag>) {
         let mut c = Checker {
             src, types: Types::default(), struct_ids: HashMap::new(), sigs: vec![], fn_ids: HashMap::new(), consts: HashMap::new(), errs: vec![],
             vars: vec![], scopes: vec![], flows: vec![], looping: vec![], loops: 0, ret: VOID, cur: 0, calls: vec![], effects: vec![], outs: vec![], texts: HashMap::new(),
-            written: HashMap::new(), loose: HashMap::new(), shapes, scans, new: false, hoisted: vec![], cut: 0,
+            written: HashMap::new(), loose: HashMap::new(), shapes, scans, new: false, hoisted: vec![], cut: 0, stable: false,
         };
         for (i, (at, name, s)) in c.shapes.iter().enumerate().filter(|s| s.1 .2.known()) {
             let same = c.shapes[..i].iter().filter(|s| s.1 == *name).count();
@@ -379,6 +385,14 @@ impl<'a> Checker<'a> {
             }
         }
         h.types = std::mem::take(&mut self.types);
+        // From here on tuples as keys are texts, which `pack` made.
+        for i in 0..h.types.t.len() {
+            if let T::Map(k, v) = h.types.t[i] {
+                if matches!(h.types.t[k as usize], T::Struct(_)) {
+                    h.types.t[i] = T::Map(STR, v);
+                }
+            }
+        }
         h.decls = p.decls.clone();
         h.reads = reads;
         h
@@ -498,8 +512,8 @@ impl<'a> Checker<'a> {
             }
             TyKind::Map(k, v) => {
                 let kt = self.ty(k)?;
-                if !matches!(self.types.get(kt), T::Int | T::Float | T::Str | T::Bool) {
-                    return Err(Diag::new("E022", k.span, format!("a map key must be int, float, str or bool, not {}", self.types.name(kt))));
+                if !self.is_key(kt) {
+                    return Err(Diag::new("E022", k.span, format!("a map key must be int, float, str, bool or a tuple of those, not {}", self.types.name(kt))));
                 }
                 let v = self.ty(v)?;
                 self.types.map(kt, v)
@@ -628,6 +642,58 @@ impl<'a> Checker<'a> {
             T::Struct(s) if self.types.structs[s as usize].name.starts_with('(') => Some(self.types.structs[s as usize].fields.iter().map(|f| f.ty).collect()),
             _ => None,
         }
+    }
+
+    /// Can a map have such keys?
+    fn is_key(&self, t: Ty) -> bool {
+        matches!(t, INT | FLOAT | STR | BOOL | ERR) || self.is_tuple(t).is_some_and(|v| v.iter().all(|t| self.is_key(*t)))
+    }
+    /// Values that have a text form.
+    fn shown(&self, t: Ty, span: Span) -> R<()> {
+        fn has(c: &Checker, t: Ty) -> bool {
+            match c.types.get(t) {
+                T::Map(k, v) => c.is_tuple(k).is_some() || has(c, v),
+                T::Array(e) => has(c, e),
+                T::Struct(s) => c.types.structs[s as usize].fields.iter().any(|f| has(c, f.ty)),
+                _ => false,
+            }
+        }
+        if has(self, t) {
+            return Err(Diag::new("E022", span, "a map whose keys are tuples can't be printed whole").note(None, "print it in a loop: `for (a, b), v in m.items(): print(a, b, v)`"));
+        }
+        Ok(())
+    }
+    /// What decides the order of a value: a tuple's parts, or the value itself.
+    fn parts(&self, h: HExpr) -> Vec<HExpr> {
+        let Some(ts) = self.is_tuple(h.ty) else { return vec![h] };
+        ts.iter().enumerate().flat_map(|(i, t)| self.parts(HExpr { span: h.span, k: HK::Field(Box::new(h.clone()), i), ty: *t })).collect()
+    }
+    /// A map keeps a tuple as a text that holds its parts.
+    fn pack(&self, h: HExpr) -> HExpr {
+        if self.is_tuple(h.ty).is_none() {
+            return h;
+        }
+        let span = h.span;
+        HExpr { k: HK::B(Bi::Pack, vec![h]), ty: STR, span }
+    }
+    fn key(&mut self, e: &Expr, k: Ty) -> R<HExpr> {
+        let h = self.index(e, k)?;
+        Ok(self.pack(h))
+    }
+    /// The keys of a map, in an array.
+    fn keys(&mut self, m: HExpr, k: Ty) -> HExpr {
+        let sp = m.span;
+        let ks = self.types.array(k);
+        let mk = |k, ty| HExpr { k, ty, span: sp };
+        if self.is_tuple(k).is_none() {
+            return mk(HK::B(Bi::MapKeys, vec![m]), ks);
+        }
+        let raw = self.types.array(STR);
+        let (x, out) = (self.temp(STR, sp), self.temp(ks, sp));
+        let all = mk(HK::B(Bi::MapKeys, vec![m]), raw);
+        let to = Place { root: out, proj: vec![], ty: ks, span: sp };
+        let push = HS { k: SK::Push(to, unpacked(mk(HK::Var(x), STR), k)), span: sp };
+        mk(HK::Block(vec![HS { k: SK::Let(out, mk(HK::Array(vec![]), ks)), span: sp }, HS { k: SK::For(It::Arr(None, x, all), vec![push]), span: sp }], Box::new(mk(HK::Var(out), ks))), ks)
     }
 
     /// Something goes into `l`: if its variable has no written type, what does that say about it?
@@ -870,7 +936,7 @@ impl<'a> Checker<'a> {
                         p.ty = t;
                     }
                     T::Map(k, v) => {
-                        p.proj.push(Proj::Key(self.index(i, k)?));
+                        p.proj.push(Proj::Key(self.key(i, k)?));
                         p.ty = v;
                     }
                     T::Err => return Err(Diag::new("", e.span, "")),
@@ -1404,8 +1470,14 @@ impl<'a> Checker<'a> {
                         T::Map(k, v) if names.len() == 1 && pairs(it) => H::Map(h, k, v),
                         // One name goes over the keys.
                         T::Map(k, _) if names.len() == 1 => {
-                            let ks = self.types.array(k);
-                            H::Arr(HExpr { k: HK::B(Bi::MapKeys, vec![h]), ty: ks, span: it.span }, k)
+                            H::Arr(self.keys(h, k), k)
+                        }
+                        T::Map(..) if counted && names.len() == 2 => {
+                            // Numbered keys, or numbered pairs for `m.items()`.
+                            let list = Expr { k: ExprKind::Call(Box::new(Expr { k: ExprKind::Name("list".into()), span: it.span }), vec![Arg { name: None, mutable: None, e: it.clone() }]), span: it.span };
+                            let h = self.expr(&list, None)?;
+                            let T::Array(e) = self.types.get(h.ty) else { return Err(Diag::new("E022", it.span, "this can't be numbered")) };
+                            H::Arr(h, e)
                         }
                         T::Map(k, v) => H::Map(h, k, v),
                         T::Err => return Err(Diag::new("", it.span, "")),
@@ -1450,6 +1522,7 @@ impl<'a> Checker<'a> {
         let mut pushed = false;
         let two = names.len() == 2;
         let mut idx = None;
+        let mut packed = None;
         let mut lets = vec![];
         let hit = match head {
             H::Range(a, b) => {
@@ -1479,7 +1552,17 @@ impl<'a> Checker<'a> {
                     self.looping.push((r, it.span));
                     pushed = true;
                 }
-                let k = self.declare(&names[0], k, false);
+                let k = if self.is_tuple(k).is_some() {
+                    // The map holds it packed.
+                    let raw = self.temp(STR, names[0].span);
+                    let x = self.declare(&names[0], k, false);
+                    let sp = names[0].span;
+                    lets.push(HS { k: SK::Let(x, unpacked(HExpr { k: HK::Var(raw), ty: STR, span: sp }, k)), span: sp });
+                    packed = Some(raw);
+                    x
+                } else {
+                    self.declare(&names[0], k, false)
+                };
                 let vt = v;
                 let v = self.declare(&names[1], v, false);
                 if pair {
@@ -1491,7 +1574,7 @@ impl<'a> Checker<'a> {
                     let part = |v, ty| HExpr { k: HK::Var(v), ty, span: sp };
                     lets.push(HS { k: SK::Let(x, HExpr { k: HK::Struct(vec![part(k, kt), part(v, vt)]), ty: t, span: sp }), span: sp });
                 }
-                It::Map(k, v, h)
+                It::Map(packed.unwrap_or(k), v, h)
             }
             H::Src(s) => {
                 let i = if two { Some(self.declare(&names[0], INT, false)) } else { None };
@@ -1755,7 +1838,12 @@ impl<'a> Checker<'a> {
                 SK::Push(p, v)
             }
             ("sort", T::Array(e)) => {
-                let (v, keys) = self.sort_keys(a, e, sp)?;
+                let (v, keys, flip) = self.sort_keys(a, e, sp)?;
+                if flip {
+                    let s = |k| HS { k, span: sp };
+                    let yes = HExpr { k: HK::Bool(true), ty: BOOL, span: sp };
+                    return Ok(Some(SK::If(yes, vec![s(SK::Reverse(p.clone())), s(SK::Sort(p.clone(), v, keys)), s(SK::Reverse(p))], vec![])));
+                }
                 SK::Sort(p, v, keys)
             }
             ("reverse", T::Array(_)) => {
@@ -1768,7 +1856,7 @@ impl<'a> Checker<'a> {
             }
             ("remove", T::Map(k, _)) => {
                 count(self, 1)?;
-                let k = self.expr_as(&a[0].e, k)?;
+                let k = self.key(&a[0].e, k)?;
                 SK::Remove(p, k)
             }
             ("remove", T::Array(_)) => {
@@ -1780,10 +1868,11 @@ impl<'a> Checker<'a> {
             _ => return Err(Diag::new("E024", n.span, format!("{} has no `{}`", self.types.name(p.ty), name))),
         }))
     }
-    fn sort_keys(&mut self, a: &[Arg], e: Ty, sp: Span) -> R<(VarId, Vec<HExpr>)> {
+    fn sort_keys(&mut self, a: &[Arg], e: Ty, sp: Span) -> R<(VarId, Vec<HExpr>, bool)> {
         self.scopes.push(vec![]);
         let it = self.declare(&Name { s: "it".into(), span: sp }, e, false);
         let mut keys = vec![];
+        let mut flip = false;
         let mut fail = None;
         let named = |x: &Arg, s: &str| x.name.as_ref().is_some_and(|n| n.s == s);
         let back = a.last().is_some_and(|x| named(x, "reverse") && matches!(x.e.k, ExprKind::Bool(true)));
@@ -1794,7 +1883,7 @@ impl<'a> Checker<'a> {
                 break;
             }
             match self.expr(&x.e, None) {
-                Ok(h) if matches!(h.ty, INT | FLOAT | STR | BOOL) => keys.push(h),
+                Ok(h) if self.is_key(h.ty) => keys.extend(self.parts(h)),
                 Ok(h) => fail = Some(Diag::new("E022", x.e.span, format!("{} has no order; sort by an int, float, bool or str", self.types.name(h.ty)))),
                 Err(d) => fail = Some(d),
             }
@@ -1807,22 +1896,23 @@ impl<'a> Checker<'a> {
             if keys.is_empty() && matches!(e, INT | FLOAT) {
                 keys.push(HExpr { k: HK::Var(it), ty: e, span: sp });
             }
-            if keys.is_empty() || keys.iter().any(|k| !matches!(k.ty, INT | FLOAT)) {
-                return Err(Diag::new("E023", sp, "`reverse` works on numbers here").note(None, "sort, then call `.reverse()` on the variable"));
-            }
+            // The other way round, and equal ones still in the order they came: turned over before and after.
+            flip = keys.is_empty() || keys.iter().any(|k| !matches!(k.ty, INT | FLOAT));
+        }
+        if back && !flip {
             keys = keys.into_iter().map(|k| HExpr { ty: k.ty, span: k.span, k: HK::Neg(Box::new(k)) }).collect();
         }
         if let (true, Some(ts)) = (keys.is_empty(), self.is_tuple(e)) {
             // By the first part, then the second, and so on.
-            if let Some(t) = ts.iter().find(|t| !matches!(**t, INT | FLOAT | STR | BOOL)) {
+            if let Some(t) = ts.iter().find(|t| !self.is_key(**t)) {
                 return Err(Diag::new("E022", sp, format!("{} has no order; say what to sort by, as in `by: it[0]`", self.types.name(*t))));
             }
-            keys = ts.iter().enumerate().map(|(i, t)| HExpr { k: HK::Field(Box::new(HExpr { k: HK::Var(it), ty: e, span: sp }), i), ty: *t, span: sp }).collect();
+            keys = self.parts(HExpr { k: HK::Var(it), ty: e, span: sp });
         }
         if keys.is_empty() && !matches!(e, INT | FLOAT | STR | BOOL) {
             return Err(Diag::new("E023", sp, format!("{} has no order of its own; say what to sort by", self.types.name(e))).note(None, "example: `rows.sort(by: -it.count, it.name)`"));
         }
-        Ok((it, keys))
+        Ok((it, keys, flip))
     }
 
     /// `m.sorted(by: -it.n)`, `m.top(5)` and `m.first(5)` give a map: its entries keep that order.
@@ -1830,6 +1920,7 @@ impl<'a> Checker<'a> {
     fn map_sorted(&mut self, h: HExpr, k: Ty, v: Ty, m: &str, a: &[Arg], sp: Span) -> R<HExpr> {
         let t = h.ty;
         let ks = self.types.array(k);
+        let stable = std::mem::take(&mut self.stable);
         let count = if m == "sorted" || m == "most_common" && a.is_empty() { None } else { Some(self.args(m, a, &[INT], sp)?.remove(0)) };
         if matches!(m, "top" | "most_common") && !matches!(v, INT | FLOAT) {
             return Err(Diag::new("E022", sp, format!("`top` puts the biggest numbers first, and these values are {}", self.types.name(v))).note(None, "say what to go by: `m.sorted(by: -it.count).first(5)`"));
@@ -1841,7 +1932,7 @@ impl<'a> Checker<'a> {
         self.scopes.push(vec![]);
         let key = self.declare(&name("key"), k, false);
         let it = self.declare(&name("it"), v, false);
-        let value = ex(HK::MapGet(Box::new(ex(HK::Var(src), t)), Box::new(ex(HK::Var(key), k))), v);
+        let value = ex(HK::MapGet(Box::new(ex(HK::Var(src), t)), Box::new(self.pack(ex(HK::Var(key), k)))), v);
         let mut by = vec![];
         let mut fail = None;
         let last = a.last().filter(|x| m == "sorted" && x.name.as_ref().is_some_and(|n| n.s == "reverse"));
@@ -1853,11 +1944,11 @@ impl<'a> Checker<'a> {
                 break;
             }
             match self.expr(&x.e, None) {
-                Ok(mut h) if matches!(h.ty, INT | FLOAT | STR | BOOL) => {
+                Ok(mut h) if self.is_key(h.ty) => {
                     if !put_for(&mut h, it, &value) {
                         fail = Some(Diag::new("E022", x.e.span, "this is too much for a sort key; put it in the map first"));
                     }
-                    by.push(h)
+                    by.extend(self.parts(h))
                 }
                 Ok(h) => fail = Some(Diag::new("E022", x.e.span, format!("{} has no order; sort by an int, float, bool or str", self.types.name(h.ty)))),
                 Err(d) => fail = Some(d),
@@ -1867,22 +1958,29 @@ impl<'a> Checker<'a> {
         if let Some(d) = fail {
             return Err(d);
         }
+        let mut flip = false;
         if back {
-            if by.is_empty() || by.iter().any(|k| !matches!(k.ty, INT | FLOAT)) {
-                return Err(Diag::new("E023", sp, "`reverse` works on numbers here").note(None, "say what to sort by, as in `m.sorted(by: -it)`"));
-            }
+            flip = by.is_empty() || by.iter().any(|k| !matches!(k.ty, INT | FLOAT));
+        }
+        if back && !flip {
             by = by.into_iter().map(|k| HExpr { ty: k.ty, span: k.span, k: HK::Neg(Box::new(k)) }).collect();
         }
         if matches!(m, "top" | "most_common") {
             by.push(ex(HK::Neg(Box::new(value.clone())), v));
         }
-        // As in Python, `most_common` leaves equal counts in the order they came.
-        if m != "most_common" {
-            by.push(ex(HK::Var(key), k));
+        // As in Python, `most_common` and `sorted` leave equal ones in the order they came.
+        if m != "most_common" && !(stable && !by.is_empty()) {
+            by.extend(self.parts(ex(HK::Var(key), k)));
         }
-        let mut s = vec![SK::Let(src, h), SK::Let(keys, ex(HK::B(Bi::MapKeys, vec![ex(HK::Var(src), t)]), ks))];
+        let mut s = vec![SK::Let(src, h), SK::Let(keys, self.keys(ex(HK::Var(src), t), k))];
         if m != "first" {
+            if flip {
+                s.push(SK::Reverse(at(keys, ks)));
+            }
             s.push(SK::Sort(at(keys, ks), key, by));
+            if flip {
+                s.push(SK::Reverse(at(keys, ks)));
+            }
         }
         s.push(SK::Let(out, ex(HK::Map(vec![]), t)));
         let mut list = ex(HK::Var(keys), ks);
@@ -1890,8 +1988,9 @@ impl<'a> Checker<'a> {
             list = ex(HK::B(Bi::ArrFirst, vec![list, n]), ks);
         }
         let each = self.temp(k, sp);
-        let val = ex(HK::MapGet(Box::new(ex(HK::Var(src), t)), Box::new(ex(HK::Var(each), k))), v);
-        let place = Place { root: out, proj: vec![Proj::Key(ex(HK::Var(each), k))], ty: v, span: sp };
+        let to = self.pack(ex(HK::Var(each), k));
+        let val = ex(HK::MapGet(Box::new(ex(HK::Var(src), t)), Box::new(to.clone())), v);
+        let place = Place { root: out, proj: vec![Proj::Key(to)], ty: v, span: sp };
         s.push(SK::For(It::Arr(None, each, list), vec![HS { k: SK::Assign(place, AssignOp::Set, val), span: sp }]));
         Ok(ex(HK::Block(s.into_iter().map(|k| HS { k, span: sp }).collect(), Box::new(ex(HK::Var(out), t))), t))
     }
@@ -1950,6 +2049,7 @@ impl<'a> Checker<'a> {
                                     h = HExpr { k: HK::B(Bi::StrFirst, vec![h, HExpr { k: HK::Int(n as i64), ty: INT, span }]), ty: STR, span };
                                 }
                             }
+                            self.shown(h.ty, x.span)?;
                             out.push(Piece::Val(h, *dec));
                         }
                     }
@@ -2024,7 +2124,7 @@ impl<'a> Checker<'a> {
                         Ok(block(s, HExpr { k: HK::Index(Box::new(h), Box::new(i)), ty: t, span: sp }))
                     }
                     T::Map(k, v) => {
-                        let i = self.index(i, k)?;
+                        let i = self.key(i, k)?;
                         mk(HK::MapGet(Box::new(h), Box::new(i)), v)
                     }
                     T::Str => {
@@ -2186,12 +2286,12 @@ impl<'a> Checker<'a> {
                     Some(x) => x,
                     None => (self.expr(&v[0].0, None)?.ty, self.expr(&v[0].1, None)?.ty),
                 };
-                if !matches!(kt, INT | FLOAT | STR | BOOL) {
-                    return Err(Diag::new("E022", v[0].0.span, format!("a map key must be int, float, str or bool, not {}", self.types.name(kt))));
+                if !self.is_key(kt) {
+                    return Err(Diag::new("E022", v[0].0.span, format!("a map key must be int, float, str, bool or a tuple of those, not {}", self.types.name(kt))));
                 }
                 let mut out = vec![];
                 for (k, x) in v {
-                    out.push((self.expr_as(k, kt)?, self.expr_as(x, vt)?));
+                    out.push((self.key(k, kt)?, self.expr_as(x, vt)?));
                 }
                 let t = self.types.map(kt, vt);
                 mk(HK::Map(out), t)
@@ -2263,14 +2363,14 @@ impl<'a> Checker<'a> {
                         let k = me.expr(&kv.0, hint.0)?;
                         let v = me.expr(&kv.1, hint.1)?;
                         let v = match hint.1 { Some(t) => me.want(v, t)?, None => v };
-                        if !matches!(k.ty, INT | FLOAT | STR | BOOL) {
-                            return Err(Diag::new("E022", kv.0.span, format!("a map key must be int, float, str or bool, not {}", me.types.name(k.ty))));
+                        if !me.is_key(k.ty) {
+                            return Err(Diag::new("E022", kv.0.span, format!("a map key must be int, float, str, bool or a tuple of those, not {}", me.types.name(k.ty))));
                         }
                         if v.ty == VOID {
                             return Err(Diag::new("E022", kv.1.span, "this has no value"));
                         }
                         me.vars[tmp as usize].ty = me.types.map(k.ty, v.ty);
-                        let p = Place { root: tmp, ty: v.ty, proj: vec![Proj::Key(k)], span: sp };
+                        let p = Place { root: tmp, ty: v.ty, proj: vec![Proj::Key(me.pack(k))], span: sp };
                         me.merge(&p, Merge::Last, sp)?;
                         let set = HS { k: SK::Assign(p, AssignOp::Set, v), span: sp };
                         Ok(match c { Some(c) => vec![HS { k: SK::If(c, vec![set], vec![]), span: sp }], None => vec![set] })
@@ -2337,7 +2437,7 @@ impl<'a> Checker<'a> {
                     mk(HK::B(Bi::ArrContains, vec![y, x]), BOOL)
                 }
                 T::Map(k, _) => {
-                    let x = self.expr_as(a, k)?;
+                    let x = self.key(a, k)?;
                     mk(HK::B(Bi::MapHas, vec![y, x]), BOOL)
                 }
                 T::Str => {
@@ -2536,6 +2636,7 @@ impl<'a> Checker<'a> {
                     if h.ty == VOID {
                         return Err(Diag::new("E022", x.e.span, "this has no value"));
                     }
+                    self.shown(h.ty, x.e.span)?;
                     v.push(h);
                 }
                 self.effects.push((self.cur, 'p', sp, None, inflow));
@@ -2564,6 +2665,7 @@ impl<'a> Checker<'a> {
                 if h.ty == t {
                     return Ok(h);
                 }
+                self.shown(h.ty, a[0].e.span)?;
                 mk(b, vec![h], t)
             }
             "abs" => {
@@ -2616,6 +2718,20 @@ impl<'a> Checker<'a> {
                 let k = ExprKind::Comp(Box::new(x()), vec![Name { s: "x".into(), span: sp }], Box::new(a[0].e.clone()), None);
                 self.expr(&e(k), want)
             }
+            "reversed" if a.len() == 1 => {
+                let h = self.expr(&a[0].e, None)?;
+                let h = if matches!(self.types.get(h.ty), T::Array(_)) { h } else {
+                    if matches!(h.ty, INT | FLOAT | STR | BOOL) {
+                        return Err(Diag::new("E022", a[0].e.span, format!("`reversed` turns an array round, not {}", self.types.name(h.ty))));
+                    }
+                    let list = Expr { k: ExprKind::Call(Box::new(Expr { k: ExprKind::Name("list".into()), span: ns }), a.to_vec()), span: sp };
+                    self.expr(&list, None)?
+                };
+                let t = h.ty;
+                let tmp = self.temp(t, sp);
+                let p = Place { root: tmp, proj: vec![], ty: t, span: sp };
+                Ok(block(vec![HS { k: SK::Let(tmp, h), span: sp }, HS { k: SK::Reverse(p), span: sp }], HExpr { k: HK::Var(tmp), ty: t, span: sp }))
+            }
             "enumerate" if matches!(a.len(), 1 | 2) => {
                 let e = |k| Expr { k, span: sp };
                 let name = |s: &str| e(ExprKind::Name(s.into()));
@@ -2641,15 +2757,27 @@ impl<'a> Checker<'a> {
             }
             "min" | "max" if a.len() > 1 && a[1].name.as_ref().is_some_and(|x| x.s == "by") => {
                 // `max(rows, key=lambda r: r.n)`: the first in that order.
-                let e = |k, span| Expr { k, span };
-                let by = a[1..].iter().map(|x| Arg { name: x.name.clone(), mutable: None, e: if n == "min" { x.e.clone() } else { e(ExprKind::Neg(Box::new(x.e.clone())), x.e.span) } }).collect();
-                let m = |s: &str| Name { s: s.into(), span: ns };
-                let sorted = e(ExprKind::Method(Box::new(a[0].e.clone()), m("sorted"), by), sp);
-                self.expr(&e(ExprKind::Method(Box::new(sorted), m("first"), vec![]), sp), want)
+                let e = |k| Expr { k, span: sp };
+                let call = |f: &str, a| e(ExprKind::Call(Box::new(Expr { k: ExprKind::Name(f.into()), span: ns }), a));
+                let mut all = a.to_vec();
+                if n == "max" {
+                    all.push(Arg { name: Some(Name { s: "reverse".into(), span: ns }), mutable: None, e: e(ExprKind::Bool(true)) });
+                }
+                let mut x = call("sorted", all);
+                if pairs(&a[0].e) {
+                    x = call("list", vec![Arg { name: None, mutable: None, e: x }]);
+                }
+                self.expr(&e(ExprKind::Method(Box::new(x), Name { s: "first".into(), span: ns }, vec![])), want)
             }
             "min" | "max" => {
                 if a.len() < 2 {
                     if let Some(x) = a.first() {
+                        let t = self.expr(&x.e, None)?.ty;
+                        if matches!(self.types.get(t), T::Map(..)) || matches!(self.types.get(t), T::Array(e) if self.is_tuple(e).is_some()) {
+                            // The biggest key, or tuple.
+                            let whole = Arg { name: Some(Name { s: "by".into(), span: ns }), mutable: None, e: Expr { k: ExprKind::Name("it".into()), span: x.e.span } };
+                            return self.builtin(n, ns, &[x.clone(), whole], sp, want);
+                        }
                         return self.method(&x.e, &Name { s: n.into(), span: ns }, &[], sp);
                     }
                     one(2)?;
@@ -2740,6 +2868,7 @@ impl<'a> Checker<'a> {
                 if h.ty == VOID {
                     return Err(self.op_err(sp, n, h.ty));
                 }
+                self.shown(h.ty, a[0].e.span)?;
                 mk(Bi::ToJson, vec![h], STR)
             }
             "from_json" => {
@@ -2852,11 +2981,21 @@ impl<'a> Checker<'a> {
                         }
                     }
                 }
-                let r = self.method(&a[0].e, &Name { s: n.into(), span: ns }, &rest, sp)?;
+                let mut from = a[0].e.clone();
+                if n == "sorted" && !rest.is_empty() && !pairs(&from) {
+                    let t = self.expr(&from, None)?.ty;
+                    if matches!(self.types.get(t), T::Map(..)) {
+                        // Over a map or a set: its keys.
+                        from = Expr { span: from.span, k: ExprKind::Call(Box::new(Expr { k: ExprKind::Name("list".into()), span: ns }), vec![Arg { name: None, mutable: None, e: from }]) };
+                    }
+                }
+                self.stable = n == "sorted";
+                let r = self.method(&from, &Name { s: n.into(), span: ns }, &rest, sp);
+                self.stable = false;
+                let r = r?;
                 if let T::Map(k, BOOL) = self.types.get(r.ty) {
                     // A sorted set is an array.
-                    let t = self.types.array(k);
-                    return mk(Bi::MapKeys, vec![r], t);
+                    return Ok(self.keys(r, k));
                 }
                 Ok(r)
             }
@@ -3005,10 +3144,14 @@ impl<'a> Checker<'a> {
                     "max" if num || e == STR => with(self, Bi::ArrMax, &[], e),
                     "min" if num || e == STR => with(self, Bi::ArrMin, &[], e),
                     "sorted" => {
-                        let (it, keys) = self.sort_keys(a, e, sp)?;
+                        let (it, keys, flip) = self.sort_keys(a, e, sp)?;
                         let tmp = self.temp(t, sp);
                         let p = Place { root: tmp, proj: vec![], ty: t, span: sp };
-                        let s = vec![HS { k: SK::Let(tmp, h), span: sp }, HS { k: SK::Sort(p, it, keys), span: sp }];
+                        let mut s = vec![HS { k: SK::Let(tmp, h), span: sp }, HS { k: SK::Sort(p.clone(), it, keys), span: sp }];
+                        if flip {
+                            s.insert(1, HS { k: SK::Reverse(p.clone()), span: sp });
+                            s.push(HS { k: SK::Reverse(p), span: sp });
+                        }
                         Ok(HExpr { k: HK::Block(s, Box::new(HExpr { k: HK::Var(tmp), ty: t, span: sp })), ty: t, span: sp })
                     }
                     "sum" | "max" | "min" | "join" => Err(Diag::new("E024", n.span, format!("`{}` works on arrays of {}, not {}", m, if m == "join" { "str" } else { "int or float" }, self.types.name(t)))),
@@ -3017,8 +3160,15 @@ impl<'a> Checker<'a> {
                 };
             }
             T::Map(k, v) => {
-                let ks = self.types.array(k);
                 let vs = self.types.array(v);
+                let with = |me: &mut Self, b: Bi, want: &[Ty], ty: Ty| -> R<HExpr> {
+                    let mut all = vec![h.clone()];
+                    let v = me.args(m, a, want, sp)?;
+                    for (i, x) in v.into_iter().enumerate() {
+                        all.push(if i == 0 && want[0] == k { me.pack(x) } else { x });
+                    }
+                    Ok(HExpr { k: HK::B(b, all), ty, span: sp })
+                };
                 return match m {
                     "len" => with(self, Bi::Len, &[], INT),
                     "get" if a.len() == 1 => Err(Diag::new("E023", sp, "`get` needs a value to use when the key is missing").fix("add one", Span { lo: sp.hi - 1, hi: sp.hi - 1 }, ", 0")),
@@ -3028,7 +3178,10 @@ impl<'a> Checker<'a> {
                         self.args(m, a, &[], sp)?;
                         Ok(h)
                     }
-                    "keys" => with(self, Bi::MapKeys, &[], ks),
+                    "keys" => {
+                        self.args(m, a, &[], sp)?;
+                        Ok(self.keys(h, k))
+                    }
                     "values" => with(self, Bi::MapValues, &[], vs),
                     "sorted" | "top" | "most_common" | "first" => self.map_sorted(h, k, v, m, a, sp),
                     _ => Err(self.no_method(t, n)),
