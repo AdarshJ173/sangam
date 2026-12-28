@@ -10,12 +10,16 @@ BEFORE = re.compile(r"((?:^|[|:\"'&,(\[]|\\t|\\n|\b(?:by|to|from)\b)[ \t]*)([^|:
 AFTER = re.compile(r"(^|\\n|[|\"' ])((?:    )?" + WHO + r":[ \t]+)(?!\[)([^<>\n|\"'\\:(){}=*$%^]{3,60})(?=\s*(?:<|$|\\n|\||\"))", re.M)
 CREDIT = re.compile(r"(\"credits\":\s*)\[.*?\](?=\s*[,}])", re.S)
 # What is left: `Name <name at host>`, two names before one address, and addresses hidden in other ways.
-HID = r"[\w.+\- ]+ (?:at|\(\)) [\w.\-! ]+|[\w.+-]+ [\w-]+ com|at [\w.-]+|\(address hidden\)|\[address\](?:, \[address\])*"
+HID = r"[\w-]+(?:\.[\w-]+){2,}|[\w.+\- ]+ (?:at|\(\)) [\w.\-! ]+|[\w.+-]+ [\w-]+ com|at [\w.-]+|\(address hidden\)|\[address\](?:, \[address\])*"
 LOOSE = re.compile(r"((?:^|[|\"])[ \t]*(?:" + WHO + r":[ \t]+)?)([^|<>\n\"'(){}=;]{3,70}?)([ \t]*<)(?:" + HID + r")(?=>)", re.M)
 CELL = re.compile(r"(?<=\| )(?:[\w.+-]+ (?:at|\(\)) [\w.-]+(?: ! \w+)?|\(address hidden\))(?= \|)")
+# `sangam look` shows examples of a CVE record's credits; `ps` shows how the harness starts a shell.
+SEEN = re.compile(r"^([ \t]+(?:value|reporter)[ \t]+str[ \t]+(?:in [\d.]+%, )?)\".*$", re.M)
+SHELL = re.compile(r"^(\S+ +\d+ .*?/bin/bash -c ).*shell-snapshots.*$", re.M)
 isname = lambda s: len(s) > 5 and re.fullmatch(r"\S+(?: \S+){1,4}", s) and any(c.isupper() for c in s) and not re.search(r"[{}$*\\;/]|\d\d", s)
 def mask(t):
     t = CREDIT.sub(r'\1["[names]"]', t)
+    t = SHELL.sub(r"\1[the harness's own command]", SEEN.sub(r"\1[examples]", t))
     t = ADDR.sub("[address]", t)
     names = {m[2].strip() for m in BEFORE.finditer(t)} | {m[3].strip() for m in AFTER.finditer(t)}
     t = BEFORE.sub(lambda m: m[1] + ("[name]" if re.search(r"\w", m[2]) else m[2]) + m[3], t)

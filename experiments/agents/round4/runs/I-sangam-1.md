@@ -330,7 +330,7 @@ Result:
 ~~~
 authors 1531081 domains 9295 skipped 89
 20 Author: [name]<thomas-at-tungstengraphics-dot-com>
-9 Author: [name]<dirk.behme_at_gmail.com>
+[name]<[address]>
 [name]<[address]>
 5 Author: [name]<StephenM.Cameron>
 [name]<[address]>
