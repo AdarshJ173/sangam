@@ -5,6 +5,8 @@ made for coding agents, and for people who would otherwise write a throwaway scr
 
 *Sangam* (संगम, సంగమం) is the place where rivers merge.
 
+**Website: [adarshj173.github.io/sangam](https://adarshj173.github.io/sangam/)**, with interactive charts, a short guide and the whole story.
+
 ```python
 by = {}
 flow r in json("crates.jsonl", {name, yanked = false}):
