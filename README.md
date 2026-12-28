@@ -53,6 +53,8 @@ All on real public files, on 4 cores of a virtual machine, with the files alread
 
 At 35 questions Sangam is level with the fastest DuckDB on the JSON file and slightly behind it on the CSV; at 20 it was ahead of it on both
 (0.90 s against 1.09, 0.30 against 0.40). All 35 group by one field, count, add up or take the largest, and print the top five.
+[Ten harder ones](experiments/harder/README.md) for each file, with joins, distinct counts and percentiles, were written down before anything was timed.
+On the JSON file that DuckDB wins, 1.92 s against 2.65 after ten questions, having passed Sangam at the third to sixth. On the CSV the two are level, 0.30 s.
 Medians of 6 runs on 2026-12-28, compiler 484e065; [method, spread and limits](experiments/followups/README.md). [bench/RESULTS.md](bench/RESULTS.md)
 compares single jobs with twelve or so other tools, wins and losses alike.
 
