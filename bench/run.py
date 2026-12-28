@@ -309,7 +309,7 @@ def main():
                 elif os.path.isdir(x):
                     sh(f"grep -rqF nothing-has-this-text --exclude-dir=.git {x}")
             r = res["jobs"][job] = bench(job, args, a, only)
-            r["real"] = job in REAL
+            r |= {"real": job in REAL, "compiler": res["compiler"], "when": res["when"]}
             print(f"\n{job}  ({', '.join(r['args'])})   {'cold':>8} {'rebuild':>8} {'run':>8} {'loop':>8} {'report':>8} ms")
             f = lambda v: f"{v:8.1f}" if v is not None else "       -"
             for n, w in sorted(r["rows"].items(), key=lambda x: med(x[1].get("loop") or x[1].get("report") or []) or 1e9):

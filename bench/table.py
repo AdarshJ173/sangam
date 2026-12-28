@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Writes bench/RESULTS.md from the raw results of run.py and swarm.py.
 
-    python3 bench/table.py RUN.json [SWARM.json...]
+    python3 bench/table.py RUN.json... [SWARM.json...]
+
+Where several runs have a job, the last one counts, whole: a job's tools are always timed in the same run.
 """
 import json, os, statistics, sys
 
@@ -34,7 +36,7 @@ def key(r):
 
 def job_table(job, j):
     rows = sorted(j["rows"].items(), key=lambda x: key(x[1]))
-    out = [f"### {TITLES[job]}", ""]
+    out = [f"### {TITLES[job]}", "", f"Compiler `{j['compiler']}`, {j['when'][:16].replace('T', ' ')} UTC.", ""]
     if wrong := outliers(j):
         out += [f"**{', '.join(NAMES[n] for n in wrong)} printed a different answer** from all the others here.", ""]
     out += ["| Tool | Answer after an edit | … of the report only | Run | First build | Rebuild | CPU s | Peak MB |", "|---|--:|--:|--:|--:|--:|--:|--:|"]
@@ -111,11 +113,17 @@ def swarm_table(d):
 
 
 def main():
-    d = json.load(open(sys.argv[1]))
+    files = [json.load(open(p)) for p in sys.argv[1:]]
+    runs, swarms = [f for f in files if "jobs" in f], [f for f in files if "rows" in f]
+    d = runs[-1] | {"jobs": {}}
+    for f in runs:
+        for k, j in f["jobs"].items():
+            d["jobs"][k] = {"compiler": f["compiler"], "when": f["when"]} | j
+    d["jobs"] = {k: d["jobs"][k] for k in TITLES if k in d["jobs"]}
     real = {k: v for k, v in d["jobs"].items() if v["real"]}
     gen = {k: v for k, v in d["jobs"].items() if not v["real"]}
     v = d["versions"]
-    out = ["# Results", "", f"Compiler at commit `{d['compiler']}`, measured {d['when'][:16].replace('T', ' ')} UTC on {d['cores']} cores of a virtual machine ({d['cpu']}).",
+    out = ["# Results", "", f"Measured on {d['cores']} cores of a virtual machine ({d['cpu']}). Each job names the compiler commit it ran with.",
            "All tools ran on that machine, with the same input, and printed the same answer unless it says otherwise. Times are medians in milliseconds, with the fastest and slowest run in brackets.",
            "\"Answer after an edit\" is what someone waits for after changing the program: building it again, where the language needs that, and running it. \"Run\" leaves building out.",
            "Peak memory counts the parts of a file that a tool maps into memory, so tools that map files (Sangam, Rust, Go, Blood) look larger than tools that read them.",
@@ -125,8 +133,7 @@ def main():
     out += ["## Where Sangam stands", "", "Against the fastest other tool that starts from the raw file, on each job.", ""] + standing(d["jobs"]) + [""]
     if real:
         out += ["## Real data", ""] + [l for k, j in real.items() for l in job_table(k, j)]
-    for s in sys.argv[2:]:
-        s = json.load(open(s))
+    for s in swarms:
         out += ["## Many agents at once", "", f"Compiler at commit `{s['compiler']}`, on the real data. `swarm.py` has the questions and programs.", ""] + swarm_table(s)
     if gen:
         out += ["## Generated data and pure computing", "", "Made by `gen.py`, whose block of 60,000 records repeats, so these say less about real use.", ""] + [l for k, j in gen.items() for l in job_table(k, j)]
