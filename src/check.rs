@@ -1,0 +1,1794 @@
+//! Names, types and the merge rule. Produces `hir`.
+
+use crate::ast::*;
+use crate::diag::{Diag, Span};
+use crate::hir::*;
+use std::collections::HashMap;
+
+type R<X> = Result<X, Diag>;
+
+struct Sig {
+    name: String,
+    params: Vec<(String, Ty, bool, Option<Expr>)>,
+    ret: Ty,
+    span: Span,
+}
+
+struct FlowCtx {
+    accs: Vec<(VarId, Merge, Span)>,
+    reads: Vec<(VarId, Span)>,
+    /// The loop's own index over a range, for `out[i] = e`.
+    index: Option<VarId>,
+}
+
+pub struct Checker<'a> {
+    src: &'a str,
+    pub types: Types,
+    struct_ids: HashMap<String, u32>,
+    sigs: Vec<Sig>,
+    fn_ids: HashMap<String, u32>,
+    consts: HashMap<String, Expr>,
+    pub errs: Vec<Diag>,
+    // Per function:
+    vars: Vec<Var>,
+    scopes: Vec<Vec<(String, VarId)>>,
+    flows: Vec<FlowCtx>,
+    looping: Vec<(VarId, Span)>,
+    loops: usize,
+    ret: Ty,
+    cur: u32,
+    /// (function, callee, span, inside a flow)
+    calls: Vec<(u32, u32, Span, bool)>,
+    /// (function, `r`ead / `w`rite / `p`rint, span, text for a fix, inside a flow)
+    effects: Vec<(u32, char, Span, Option<String>, bool)>,
+}
+
+fn closest<'b>(name: &str, options: impl Iterator<Item = &'b str>) -> Option<String> {
+    let dist = |a: &str, b: &str| {
+        let (a, b): (Vec<char>, Vec<char>) = (a.to_lowercase().chars().collect(), b.to_lowercase().chars().collect());
+        let mut row: Vec<usize> = (0..=b.len()).collect();
+        for i in 1..=a.len() {
+            let mut prev = row[0];
+            row[0] = i;
+            for j in 1..=b.len() {
+                let c = row[j];
+                row[j] = (prev + (a[i - 1] != b[j - 1]) as usize).min(row[j] + 1).min(row[j - 1] + 1);
+                prev = c;
+            }
+        }
+        row[b.len()]
+    };
+    options.map(|o| (dist(name, o), o)).filter(|(d, o)| *d <= 1 + o.len().min(name.len()) / 4).min_by_key(|(d, _)| *d).map(|(_, o)| o.to_string())
+}
+
+fn is_place(e: &Expr) -> bool {
+    match &e.k {
+        ExprKind::Name(_) => true,
+        ExprKind::Field(a, _) | ExprKind::Index(a, _) => is_place(a),
+        _ => false,
+    }
+}
+fn same_expr(a: &Expr, b: &Expr) -> bool {
+    match (&a.k, &b.k) {
+        (ExprKind::Name(x), ExprKind::Name(y)) => x == y,
+        (ExprKind::Int(x), ExprKind::Int(y)) => x == y,
+        (ExprKind::Field(x, n), ExprKind::Field(y, m)) => n.s == m.s && same_expr(x, y),
+        (ExprKind::Index(x, i), ExprKind::Index(y, j)) => same_expr(x, y) && same_expr(i, j),
+        _ => false,
+    }
+}
+
+pub fn check(src: &str, p: Program) -> (Hir, Vec<Diag>) {
+    let mut c = Checker {
+        src, types: Types::default(), struct_ids: HashMap::new(), sigs: vec![], fn_ids: HashMap::new(), consts: HashMap::new(), errs: vec![],
+        vars: vec![], scopes: vec![], flows: vec![], looping: vec![], loops: 0, ret: VOID, cur: 0, calls: vec![], effects: vec![],
+    };
+    let h = c.program(p);
+    (h, c.errs)
+}
+
+impl<'a> Checker<'a> {
+    fn text(&self, s: Span) -> &'a str {
+        &self.src[s.lo as usize..s.hi as usize]
+    }
+    fn err<X>(&mut self, r: R<X>) -> Option<X> {
+        match r {
+            Ok(x) => Some(x),
+            Err(d) => {
+                // Errors caused by an earlier error carry the code "".
+                if !d.code.is_empty() {
+                    self.errs.push(d);
+                }
+                None
+            }
+        }
+    }
+
+    fn program(&mut self, p: Program) -> Hir {
+        for (i, s) in p.structs.iter().enumerate() {
+            if self.struct_ids.insert(s.name.s.clone(), i as u32).is_some() {
+                self.errs.push(Diag::new("E021", s.name.span, format!("there are two structs named `{}`", s.name.s)));
+            }
+            self.types.structs.push(StructDef { name: s.name.s.clone(), fields: vec![], span: s.name.span });
+        }
+        for (n, e) in p.consts.clone() {
+            self.consts.insert(n.s, e);
+        }
+        for (i, s) in p.structs.iter().enumerate() {
+            let mut fs: Vec<FieldDef> = vec![];
+            for f in &s.fields {
+                let r = self.ty(&f.ty);
+                let ty = self.err(r).unwrap_or(ERR);
+                if fs.iter().any(|x| x.name == f.name.s) {
+                    self.errs.push(Diag::new("E021", f.name.span, format!("`{}` has two fields named `{}`", s.name.s, f.name.s)));
+                    continue;
+                }
+                fs.push(FieldDef { name: f.name.s.clone(), ty, default: None, span: f.name.span });
+            }
+            if fs.is_empty() {
+                self.errs.push(Diag::new("E021", s.name.span, "a struct needs at least one field"));
+            }
+            if fs.len() > 60 {
+                self.errs.push(Diag::new("E021", s.name.span, "a struct can have at most 60 fields"));
+            }
+            self.types.structs[i].fields = fs;
+        }
+        // A struct can't contain itself directly.
+        for i in 0..self.types.structs.len() {
+            if self.contains(i as u32, i as u32, 0) {
+                let s = &self.types.structs[i];
+                self.errs.push(Diag::new("E021", s.span, format!("`{}` contains itself; hold it in an array instead", s.name)));
+                self.types.structs[i].fields.clear();
+            }
+        }
+        for (i, s) in p.structs.iter().enumerate() {
+            for (j, f) in s.fields.iter().enumerate() {
+                if let (Some(d), Some(fd)) = (&f.default, self.types.structs[i].fields.get(j)) {
+                    let t = fd.ty;
+                    let r = self.expr_as(d, t);
+                    if let Some(e) = self.err(r) {
+                        self.types.structs[i].fields[j].default = Some(e);
+                    }
+                }
+            }
+        }
+        for f in &p.fns {
+            let mut ps = vec![];
+            for q in &f.params {
+                let r = self.ty(&q.ty);
+                let t = self.err(r).unwrap_or(ERR);
+                ps.push((q.name.s.clone(), t, q.mutable, q.default.clone()));
+            }
+            let ret = match &f.ret {
+                Some(t) => {
+                    let r = self.ty(t);
+                    self.err(r).unwrap_or(ERR)
+                }
+                None => VOID,
+            };
+            if self.fn_ids.insert(f.name.s.clone(), self.sigs.len() as u32).is_some() {
+                self.errs.push(Diag::new("E021", f.name.span, format!("there are two functions named `{}`", f.name.s)));
+            }
+            self.sigs.push(Sig { name: f.name.s.clone(), params: ps, ret, span: f.name.span });
+        }
+        let mut h = Hir::default();
+        for (i, f) in p.fns.iter().enumerate() {
+            self.start_fn(i as u32, self.sigs[i].ret);
+            let ps: Vec<_> = self.sigs[i].params.iter().map(|p| (p.1, p.2)).collect();
+            let params: Vec<VarId> = f.params.iter().zip(&ps).map(|(p, (t, m))| self.declare(&p.name, *t, *m)).collect();
+            let mut defaults = vec![];
+            for (q, (t, _)) in f.params.iter().zip(&ps) {
+                defaults.push(match &q.default {
+                    Some(e) => {
+                        let r = self.expr_as(e, *t);
+                        self.err(r)
+                    }
+                    None => None,
+                });
+            }
+            let mut acc = |list: &[Expr], me: &mut Self| -> Vec<HExpr> {
+                list.iter().filter_map(|e| { let r = me.expr_as(e, STR); me.err(r) }).collect()
+            };
+            let reads = acc(&f.reads, self);
+            let writes = acc(&f.writes, self);
+            if f.name.s != "main" && (!f.reads.is_empty() || !f.writes.is_empty()) {
+                let sp = f.reads.iter().chain(&f.writes).next().unwrap().span;
+                self.errs.push(Diag::new("E040", sp, "only `main` declares `reads` and `writes`; the list covers everything it calls"));
+            }
+            let body = self.block(&f.body);
+            if self.ret != VOID && self.ret != ERR && !returns(&f.body) {
+                let end = Span { lo: f.body.span.hi - 1, hi: f.body.span.hi };
+                self.errs.push(Diag::new("E025", end, format!("`{}` should return {}, but it can reach its end without `return`", f.name.s, self.types.name(self.ret))));
+            }
+            if f.name.s == "main" {
+                h.main = Some(i as u32);
+                if self.ret != VOID {
+                    self.errs.push(Diag::new("E025", f.name.span, "`main` returns nothing; print the result"));
+                }
+                for (q, (t, m)) in f.params.iter().zip(&ps) {
+                    if !matches!(*t, INT | FLOAT | BOOL | STR | ERR) || *m {
+                        self.errs.push(Diag::new("E025", q.name.span, "parameters of `main` come from the command line, so they are int, float, bool or str"));
+                    }
+                }
+            }
+            h.fns.push(HFn { name: f.name.s.clone(), vars: std::mem::take(&mut self.vars), params, ret: self.ret, body, reads, writes, span: f.name.span, test: None, defaults });
+        }
+        for t in &p.tests {
+            let id = h.fns.len() as u32;
+            self.start_fn(id, VOID);
+            let body = self.block(&t.body);
+            h.fns.push(HFn { name: format!("test {}", t.name), vars: std::mem::take(&mut self.vars), params: vec![], ret: VOID, body, reads: vec![], writes: vec![], span: t.span, test: Some(t.name.clone()), defaults: vec![] });
+        }
+        self.check_effects(&p);
+        h.types = std::mem::take(&mut self.types);
+        h
+    }
+    fn contains(&self, s: u32, target: u32, d: usize) -> bool {
+        d < 64 && self.types.structs[s as usize].fields.iter().any(|f| matches!(self.types.get(f.ty), T::Struct(x) if x == target || self.contains(x, target, d + 1)))
+    }
+    fn start_fn(&mut self, id: u32, ret: Ty) {
+        self.cur = id;
+        self.ret = ret;
+        self.vars.clear();
+        self.scopes = vec![vec![]];
+        self.flows.clear();
+        self.looping.clear();
+        self.loops = 0;
+    }
+
+    /// Files and printing: `main` must declare what it touches, and a `flow` can't do either.
+    fn check_effects(&mut self, p: &Program) {
+        let n = p.fns.len() + p.tests.len();
+        let mut has = vec![[None::<Span>; 3]; n];
+        let ix = |c: char| match c { 'r' => 0, 'w' => 1, _ => 2 };
+        for (f, c, s, ..) in &self.effects {
+            has[*f as usize][ix(*c)].get_or_insert(*s);
+        }
+        loop {
+            let mut ch = false;
+            for (f, g, s, _) in &self.calls {
+                for k in 0..3 {
+                    if has[*g as usize][k].is_some() && has[*f as usize][k].is_none() {
+                        has[*f as usize][k] = Some(*s);
+                        ch = true;
+                    }
+                }
+            }
+            if !ch {
+                break;
+            }
+        }
+        let mut out = vec![];
+        for (_, c, s, _, inflow) in &self.effects {
+            if *inflow {
+                out.push(Diag::new("E033", *s, format!("a `flow` can't {}: its iterations run in parallel and may be skipped when their result is already known", match c { 'p' => "print", 'r' => "open other files", _ => "write files" }))
+                    .note(None, "collect with `push` or `+=` inside the loop, and do this after it"));
+            }
+        }
+        for (_, g, s, inflow) in &self.calls {
+            if *inflow && has[*g as usize].iter().any(|x| x.is_some()) {
+                out.push(Diag::new("E033", *s, format!("`{}` prints or uses files, so it can't be called in a `flow`", self.sigs[*g as usize].name)));
+            }
+        }
+        if let Some((i, m)) = p.fns.iter().enumerate().find(|(_, f)| f.name.s == "main") {
+            for (k, word, list) in [(0, "reads", &m.reads), (1, "writes", &m.writes)] {
+                if let (Some(s), true) = (has[i][k], list.is_empty()) {
+                    let paths: Vec<String> = {
+                        let mut v: Vec<String> = vec![];
+                        for (f, c, _, t, _) in &self.effects {
+                            if ix(*c) == k && *f as usize == i {
+                                if let Some(t) = t {
+                                    if !v.contains(t) && (t.starts_with('"') && !t.contains('{') || m.params.iter().any(|p| p.name.s == *t)) {
+                                        v.push(t.clone())
+                                    }
+                                }
+                            }
+                        }
+                        v
+                    };
+                    let text = if paths.is_empty() { "\"*\"".to_string() } else { paths.join(", ") };
+                    let at = Span { lo: m.sig_end, hi: m.sig_end };
+                    out.push(Diag::new("E040", s, format!("`main` {} files here but doesn't declare it", if k == 0 { "reads" } else { "writes" }))
+                        .fix(format!("declare `{} {}`", word, text), at, format!(" {} {}", word, text)));
+                }
+            }
+        }
+        self.errs.extend(out);
+    }
+
+    fn ty(&mut self, t: &TyX) -> R<Ty> {
+        Ok(match &t.k {
+            TyKind::Named(n) => match n.as_str() {
+                "int" => INT,
+                "float" => FLOAT,
+                "bool" => BOOL,
+                "str" => STR,
+                _ => match self.struct_ids.get(n) {
+                    Some(i) => {
+                        let i = *i;
+                        self.types.intern(T::Struct(i))
+                    }
+                    None => {
+                        let d = Diag::new("E020", t.span, format!("there is no type `{}`", n));
+                        return Err(match closest(n, ["int", "float", "bool", "str"].into_iter().chain(self.struct_ids.keys().map(|s| s.as_str()))) {
+                            Some(c) => d.fix(format!("use `{}`", c), t.span, c),
+                            None => d,
+                        });
+                    }
+                },
+            },
+            TyKind::Array(e) => {
+                let e = self.ty(e)?;
+                self.types.array(e)
+            }
+            TyKind::Map(k, v) => {
+                let kt = self.ty(k)?;
+                if !matches!(self.types.get(kt), T::Int | T::Str | T::Bool) {
+                    return Err(Diag::new("E022", k.span, format!("a map key must be int, str or bool, not {}", self.types.name(kt))));
+                }
+                let v = self.ty(v)?;
+                self.types.map(kt, v)
+            }
+        })
+    }
+
+    fn declare(&mut self, n: &Name, ty: Ty, mutable: bool) -> VarId {
+        let id = self.vars.len() as VarId;
+        self.vars.push(Var { name: n.s.clone(), ty, mutable, span: n.span, depth: self.flows.len() });
+        if n.s != "_" {
+            self.scopes.last_mut().unwrap().push((n.s.clone(), id));
+        }
+        id
+    }
+    fn temp(&mut self, ty: Ty, span: Span) -> VarId {
+        self.vars.push(Var { name: "(temporary)".into(), ty, mutable: true, span, depth: self.flows.len() });
+        self.vars.len() as VarId - 1
+    }
+    fn lookup(&self, n: &str) -> Option<VarId> {
+        self.scopes.iter().rev().find_map(|s| s.iter().rev().find(|(m, _)| m == n).map(|(_, v)| *v))
+    }
+    fn read_var(&mut self, v: VarId, s: Span) {
+        let d = self.vars[v as usize].depth;
+        for f in self.flows.iter_mut().skip(d) {
+            f.reads.push((v, s));
+        }
+    }
+
+    fn block(&mut self, b: &Block) -> Vec<HS> {
+        self.scopes.push(vec![]);
+        let mut out = vec![];
+        for s in &b.stmts {
+            let r = self.stmt(s, &mut out);
+            if self.err(r).is_none() {
+                // Keep the name known so that one mistake doesn't cause a chain of errors.
+                if let StmtKind::Let { name, .. } = &s.k {
+                    if self.scopes.last().unwrap().last().map(|x| &x.0) != Some(&name.s) {
+                        self.declare(name, ERR, true);
+                    }
+                }
+            }
+        }
+        self.scopes.pop();
+        out
+    }
+
+    fn mismatch(&self, span: Span, want: Ty, got: Ty) -> Diag {
+        if want == ERR || got == ERR {
+            return Diag::new("", span, "");
+        }
+        let d = Diag::new("E022", span, format!("expected {}, found {}", self.types.name(want), self.types.name(got)));
+        let t = self.text(span);
+        let wrap = |f: &str| format!("{}({})", f, t);
+        match (want, got) {
+            (FLOAT, INT) => d.fix("convert to float", span, wrap("float")),
+            (INT, FLOAT) => d.fix("convert to int (drops the fraction)", span, wrap("int")),
+            (STR, INT | FLOAT | BOOL) => d.fix("convert to str", span, wrap("str")),
+            (INT, STR) => d.fix("parse the number", span, wrap("int")),
+            (FLOAT, STR) => d.fix("parse the number", span, wrap("float")),
+            _ => d,
+        }
+    }
+    fn want(&self, e: HExpr, t: Ty) -> R<HExpr> {
+        if e.ty == t {
+            Ok(e)
+        } else {
+            Err(self.mismatch(e.span, t, e.ty))
+        }
+    }
+    fn expr_as(&mut self, e: &Expr, t: Ty) -> R<HExpr> {
+        let h = self.expr(e, Some(t))?;
+        self.want(h, t)
+    }
+
+    fn place(&mut self, e: &Expr) -> R<Place> {
+        match &e.k {
+            ExprKind::Name(n) => match self.lookup(n) {
+                Some(v) => Ok(Place { root: v, proj: vec![], ty: self.vars[v as usize].ty, span: e.span }),
+                None => Err(self.unknown(n, e.span)),
+            },
+            ExprKind::Field(a, f) => {
+                let mut p = self.place(a)?;
+                let (i, t) = self.field(p.ty, f)?;
+                p.proj.push(Proj::Field(i));
+                p.ty = t;
+                p.span = e.span;
+                Ok(p)
+            }
+            ExprKind::Index(a, i) => {
+                let mut p = self.place(a)?;
+                match self.types.get(p.ty) {
+                    T::Array(t) => {
+                        p.proj.push(Proj::Index(self.expr_as(i, INT)?));
+                        p.ty = t;
+                    }
+                    T::Map(k, v) => {
+                        p.proj.push(Proj::Key(self.expr_as(i, k)?));
+                        p.ty = v;
+                    }
+                    T::Err => return Err(Diag::new("", e.span, "")),
+                    T::Str => return Err(Diag::new("E026", e.span, "strings can't be changed in place; build a new one")),
+                    _ => return Err(Diag::new("E022", e.span, format!("{} can't be indexed", self.types.name(p.ty)))),
+                }
+                p.span = e.span;
+                Ok(p)
+            }
+            _ => Err(Diag::new("E026", e.span, "this isn't something that can be assigned to")),
+        }
+    }
+    /// A place that is about to change.
+    fn mut_place(&mut self, e: &Expr) -> R<Place> {
+        let p = self.place(e)?;
+        let v = &self.vars[p.root as usize];
+        if v.ty == ERR {
+            return Err(Diag::new("", e.span, ""));
+        }
+        if !v.mutable {
+            let d = Diag::new("E026", e.span, format!("`{}` can't change because it was declared with `let`", v.name));
+            let before = Span { lo: v.span.lo.saturating_sub(4), hi: v.span.lo };
+            return Err(if self.text(before) == "let " {
+                d.note(Some(v.span), "declared here").fix("declare it with `var`", before, "var ")
+            } else if self.sigs.get(self.cur as usize).is_some_and(|s| s.params.iter().any(|p| p.0 == v.name)) && v.depth == 0 {
+                Diag::new("E026", e.span, format!("`{}` is a parameter, and parameters can't change unless they are declared `mut`", v.name))
+                    .note(Some(v.span), "declared here").note(None, "to change only a local copy: `var copy = ...`")
+                    .fix("make it `mut` (callers then pass `mut x`)", Span { lo: v.span.lo, hi: v.span.lo }, "mut ")
+            } else {
+                Diag::new("E026", e.span, format!("`{}` is a loop variable and can't change", v.name)).note(Some(v.span), "declared here")
+            });
+        }
+        if let Some((_, s)) = self.looping.iter().find(|(r, _)| *r == p.root) {
+            return Err(Diag::new("E034", e.span, format!("`{}` can't change while a loop goes over it", v.name)).note(Some(*s), "the loop is here")
+                .note(None, "loop over the indexes (`for i in 0..xs.len()`), or collect the changes and make them after the loop"));
+        }
+        Ok(p)
+    }
+    fn unknown(&self, n: &str, s: Span) -> Diag {
+        let names = self.scopes.iter().flatten().map(|(n, _)| n.as_str()).chain(self.consts.keys().map(|s| s.as_str()));
+        let d = Diag::new("E020", s, format!("there is no variable `{}` here", n));
+        match closest(n, names) {
+            Some(c) => d.fix(format!("use `{}`", c), s, c),
+            None => d,
+        }
+    }
+    fn field(&mut self, t: Ty, f: &Name) -> R<(usize, Ty)> {
+        match self.types.get(t) {
+            T::Struct(s) => {
+                let sd = &self.types.structs[s as usize];
+                if let Some(i) = sd.fields.iter().position(|x| x.name == f.s) {
+                    return Ok((i, sd.fields[i].ty));
+                }
+                let d = Diag::new("E020", f.span, format!("`{}` has no field `{}`", sd.name, f.s));
+                Err(match closest(&f.s, sd.fields.iter().map(|x| x.name.as_str())) {
+                    Some(c) => d.fix(format!("use `{}`", c), f.span, c),
+                    None => d.note(Some(sd.span), format!("its fields: {}", sd.fields.iter().map(|x| x.name.as_str()).collect::<Vec<_>>().join(", "))),
+                })
+            }
+            T::Err => Err(Diag::new("", f.span, "")),
+            _ => {
+                let d = Diag::new("E020", f.span, format!("{} has no field `{}`", self.types.name(t), f.s));
+                if METHODS.iter().any(|m| *m == f.s) || f.s == "length" || f.s == "size" {
+                    let n = if f.s == "length" || f.s == "size" { "len" } else { &f.s };
+                    return Err(d.fix("call it as a method", f.span, format!("{}()", n)));
+                }
+                Err(d)
+            }
+        }
+    }
+
+    // ---- the merge rule ----
+
+    /// Notes that `p` is changed by `m` for every enclosing flow that `p` is outside of.
+    fn merge(&mut self, p: &Place, m: Merge, what: Span) -> R<()> {
+        let depth = self.vars[p.root as usize].depth;
+        if depth >= self.flows.len() {
+            return Ok(());
+        }
+        let name = self.vars[p.root as usize].name.clone();
+        for fi in depth..self.flows.len() {
+            let mut m = m.clone();
+            let mut t = self.vars[p.root as usize].ty;
+            let mut wraps: Vec<(Option<usize>, usize, bool)> = vec![];
+            for (pi, pr) in p.proj.iter().enumerate() {
+                match pr {
+                    Proj::Field(i) => {
+                        let T::Struct(s) = self.types.get(t) else { unreachable!() };
+                        wraps.push((Some(*i), self.types.structs[s as usize].fields.len(), false));
+                        t = self.types.structs[s as usize].fields[*i].ty;
+                    }
+                    Proj::Index(ix) => {
+                        let own = pi == 0 && m == Merge::Last && matches!(&ix.k, HK::Var(v) if Some(*v) == self.flows[fi].index);
+                        if own && p.proj.len() == 1 {
+                            m = Merge::Slot;
+                        }
+                        wraps.push((None, 0, false));
+                        let T::Array(e) = self.types.get(t) else { unreachable!() };
+                        t = e;
+                    }
+                    Proj::Key(_) => {
+                        wraps.push((None, 0, true));
+                        let T::Map(_, v) = self.types.get(t) else { unreachable!() };
+                        t = v;
+                    }
+                }
+            }
+            if m == Merge::Last && !wraps.iter().any(|w| w.2) {
+                let idx = self.flows[fi].index.map(|v| self.vars[v as usize].name.clone());
+                let d = Diag::new("E030", what, format!("a `flow` can only merge into `{}`, and `=` overwrites it", name))
+                    .note(Some(self.vars[p.root as usize].span), format!("`{}` is declared outside the loop", name))
+                    .note(None, "iterations run in parallel, so what one writes the others can't see; use `+=`, `max=`, `min=`, `|=`, `&=` or `push`");
+                return Err(match (p.proj.first(), idx) {
+                    (Some(Proj::Index(_)), Some(i)) => d.note(None, format!("`{}[{}] = ...` is allowed: each iteration may write the slot of its own index", name, i)),
+                    _ => d.note(None, "if each step needs the one before, use `for`"),
+                });
+            }
+            let mut tree = m;
+            for (k, w) in wraps.iter().enumerate().rev() {
+                tree = match w {
+                    (Some(i), n, _) => {
+                        let mut v = vec![Merge::Keep; *n];
+                        v[*i] = tree;
+                        Merge::Struct(v)
+                    }
+                    (None, _, true) => Merge::Map(Box::new(tree)),
+                    _ if k == 0 && tree == Merge::Slot => tree,
+                    _ => Merge::Arr(Box::new(tree)),
+                };
+            }
+            let f = &mut self.flows[fi];
+            if let Some(a) = f.accs.iter_mut().find(|a| a.0 == p.root) {
+                match join(&a.1, &tree) {
+                    Some(j) => a.1 = j,
+                    None => {
+                        return Err(Diag::new("E031", what, format!("this loop already merges into `{}` in another way", name)).note(Some(a.2), "the first merge is here")
+                            .note(None, "one place can only be merged one way in a loop; use a second variable"))
+                    }
+                }
+            } else {
+                f.accs.push((p.root, tree, what));
+            }
+            // Key and index expressions were recorded as reads when they were checked.
+        }
+        Ok(())
+    }
+
+    fn stmt(&mut self, s: &Stmt, out: &mut Vec<HS>) -> R<()> {
+        let sp = s.span;
+        macro_rules! put {
+            ($k:expr) => {
+                out.push(HS { k: $k, span: sp })
+            };
+        }
+        match &s.k {
+            StmtKind::Let { mutable, name, ty, e } => {
+                let want = match ty {
+                    Some(t) => Some(self.ty(t)?),
+                    None => None,
+                };
+                let h = self.expr(e, want)?;
+                let h = match want {
+                    Some(t) => self.want(h, t)?,
+                    None => h,
+                };
+                if h.ty == VOID {
+                    return Err(Diag::new("E022", e.span, "this has no value"));
+                }
+                let v = self.declare(name, h.ty, *mutable);
+                put!(SK::Let(v, h));
+            }
+            StmtKind::Assign(l, op, r) => {
+                let p = self.mut_place(l)?;
+                // `x = max(x, e)` and `x = x + e` are merges written the long way.
+                if *op == AssignOp::Set && self.vars[p.root as usize].depth < self.flows.len() {
+                    let hint = match &r.k {
+                        ExprKind::Bin(b, x, y) if same_expr(x, l) => match b {
+                            BinOp::Add => Some(("+=", y.span)),
+                            BinOp::Sub => Some(("-=", y.span)),
+                            BinOp::Mul => Some(("*=", y.span)),
+                            BinOp::Or => Some(("|=", y.span)),
+                            BinOp::And => Some(("&=", y.span)),
+                            _ => None,
+                        },
+                        ExprKind::Call(f, a) if a.len() == 2 => match &f.k {
+                            ExprKind::Name(n) if n == "max" || n == "min" => {
+                                let o = if same_expr(&a[0].e, l) { Some(a[1].e.span) } else if same_expr(&a[1].e, l) { Some(a[0].e.span) } else { None };
+                                o.map(|o| (if n == "max" { "max=" } else { "min=" }, o))
+                            }
+                            _ => None,
+                        },
+                        _ => None,
+                    };
+                    if let Some((o, rest)) = hint {
+                        return Err(Diag::new("E030", sp, format!("a `flow` can only merge into `{}`, and `=` overwrites it", self.vars[p.root as usize].name))
+                            .fix(format!("write it as `{}`", o), sp, format!("{} {} {}", self.text(l.span), o, self.text(rest))));
+                    }
+                }
+                let t = p.ty;
+                let tn = self.types.name(t);
+                let h = self.expr_as(r, t)?;
+                let num = matches!(t, INT | FLOAT);
+                let (ok, m) = match op {
+                    AssignOp::Set => (true, Merge::Last),
+                    AssignOp::Add if t == STR => (true, Merge::Keep),
+                    AssignOp::Add | AssignOp::Sub => (num, Merge::Add),
+                    AssignOp::Mul => (num, Merge::Mul),
+                    AssignOp::Div | AssignOp::Rem => (num, Merge::Keep),
+                    AssignOp::Max => (num, Merge::Max),
+                    AssignOp::Min => (num, Merge::Min),
+                    AssignOp::Or => (matches!(t, BOOL | INT), Merge::Or),
+                    AssignOp::And => (matches!(t, BOOL | INT), Merge::And),
+                };
+                if !ok {
+                    let d = Diag::new("E022", sp, format!("this operator doesn't work on {}", tn));
+                    return Err(if matches!(self.types.get(t), T::Array(_)) && *op == AssignOp::Add {
+                        d.fix("use `push`", sp, format!("{}.push({})", self.text(l.span), self.text(r.span)))
+                    } else {
+                        d
+                    });
+                }
+                if m == Merge::Keep && self.vars[p.root as usize].depth < self.flows.len() {
+                    let d = Diag::new("E030", sp, if t == STR { "a `flow` can't append to a string" } else { "`/=` and `%=` depend on the order of the iterations, so a `flow` can't use them on an outside variable" });
+                    return Err(if t == STR { d.note(None, "push the pieces to a `[str]` and `join` them after the loop") } else { d });
+                }
+                if m != Merge::Keep {
+                    self.merge(&p, m, sp)?;
+                }
+                put!(SK::Assign(p, *op, h));
+            }
+            StmtKind::Expr(e) => {
+                if let ExprKind::Method(o, n, a) = &e.k {
+                    if let Some(k) = self.method_stmt(o, n, a, sp)? {
+                        put!(k);
+                        return Ok(());
+                    }
+                }
+                let h = self.expr(e, None)?;
+                if h.ty != VOID && !matches!(h.k, HK::Call(..) | HK::Pop(_)) {
+                    return Err(Diag::new("E027", e.span, "this value is computed and then dropped").note(None, "assign it, print it or remove it"));
+                }
+                put!(SK::Expr(h));
+            }
+            StmtKind::If(c, t, e) => {
+                let c = self.expr_as(c, BOOL)?;
+                let t = self.block(t);
+                let e = e.as_ref().map(|b| self.block(b)).unwrap_or_default();
+                put!(SK::If(c, t, e));
+            }
+            StmtKind::While(c, b) => {
+                let c = self.expr_as(c, BOOL)?;
+                self.loops += 1;
+                let b = self.block(b);
+                self.loops -= 1;
+                put!(SK::While(c, b));
+            }
+            StmtKind::For { flow, names, it, body } => {
+                let k = self.for_stmt(*flow, names, it, sp, |me| me.block(body))?;
+                put!(k);
+            }
+            StmtKind::Return(e) => {
+                if !self.flows.is_empty() {
+                    return Err(Diag::new("E032", sp, "a `flow` can't return: every iteration runs").note(None, "merge what you found into a variable, or use `for`"));
+                }
+                match e {
+                    None if self.ret == VOID => put!(SK::Return(None)),
+                    None => return Err(Diag::new("E025", sp, format!("this function returns {}", self.types.name(self.ret)))),
+                    Some(e) if self.ret == VOID => {
+                        return Err(Diag::new("E025", e.span, "this function has no return type").note(None, "write it after the parameters: `fn f() -> int`"));
+                    }
+                    Some(e) => {
+                        let h = self.expr_as(e, self.ret)?;
+                        put!(SK::Return(Some(h)));
+                    }
+                }
+            }
+            StmtKind::Break | StmtKind::Continue => {
+                let br = matches!(s.k, StmtKind::Break);
+                if self.loops == 0 {
+                    if br && !self.flows.is_empty() {
+                        return Err(Diag::new("E032", sp, "a `flow` can't stop early: its iterations run in parallel").note(None, "use `for` to stop at the first match, or merge the match with `min=`"));
+                    }
+                    if self.flows.is_empty() {
+                        return Err(Diag::new("E032", sp, "this isn't inside a loop"));
+                    }
+                }
+                put!(if br { SK::Break } else { SK::Continue });
+            }
+            StmtKind::Assert(e) => {
+                let h = self.expr_as(e, BOOL)?;
+                put!(SK::Assert(h));
+            }
+        }
+        Ok(())
+    }
+
+    /// Checks a loop header, then the body with `body`, and applies the rule for `flow`.
+    fn for_stmt(&mut self, flow: bool, names: &[Name], it: &Expr, sp: Span, body: impl FnOnce(&mut Self) -> Vec<HS>) -> R<SK> {
+        // The header is evaluated once, outside the loop.
+        enum H {
+            Range(HExpr, HExpr),
+            Arr(HExpr, Ty),
+            Map(HExpr, Ty, Ty),
+            Src(Source),
+        }
+        let head = match &it.k {
+            ExprKind::Range(a, b, inc) => {
+                let a = self.expr_as(a, INT)?;
+                let mut b = self.expr_as(b, INT)?;
+                if *inc {
+                    let s = b.span;
+                    b = HExpr { k: HK::Bin(BinOp::Add, Box::new(b), Box::new(HExpr { k: HK::Int(1), ty: INT, span: s })), ty: INT, span: s };
+                }
+                H::Range(a, b)
+            }
+            _ => {
+                if let Some(s) = self.source(it)? {
+                    H::Src(s)
+                } else {
+                    let h = self.expr(it, None)?;
+                    match self.types.get(h.ty) {
+                        T::Array(e) => H::Arr(h, e),
+                        T::Map(k, v) => H::Map(h, k, v),
+                        T::Err => return Err(Diag::new("", it.span, "")),
+                        T::Int => return Err(Diag::new("E022", it.span, "an int isn't something to loop over").fix("loop over a range", it.span, format!("0..{}", self.text(it.span)))),
+                        T::Str => return Err(Diag::new("E022", it.span, "loop over a string's lines or words").fix("use its lines", it.span, format!("{}.lines()", self.text(it.span)))),
+                        _ => return Err(Diag::new("E022", it.span, format!("{} isn't something to loop over", self.types.name(h.ty)))),
+                    }
+                }
+            }
+        };
+        let want = match head {
+            H::Range(..) => 1..=1,
+            H::Map(..) => 2..=2,
+            _ => 1..=2,
+        };
+        if !want.contains(&names.len()) {
+            let s = names[0].span.to(names.last().unwrap().span);
+            return Err(match head {
+                H::Map(..) => Diag::new("E022", s, "a map gives a key and a value").fix("name both", s, format!("{}, value", names[0].s)),
+                H::Range(..) => Diag::new("E022", s, "a range gives one value").fix("name one", s, names[0].s.clone()),
+                _ => Diag::new("E022", s, "expected one name, or an index and a value"),
+            });
+        }
+        if flow && matches!(head, H::Map(..)) {
+            return Err(Diag::new("E032", it.span, "`flow` goes over ranges, arrays and files, not maps").fix("use `for`", Span { lo: sp.lo, hi: sp.lo + 4 }, "for"));
+        }
+        if flow {
+            self.flows.push(FlowCtx { accs: vec![], reads: vec![], index: None });
+        }
+        let old_loops = self.loops;
+        self.loops = if flow { 0 } else { old_loops + 1 };
+        self.scopes.push(vec![]);
+        let mut pushed = false;
+        let two = names.len() == 2;
+        let mut idx = None;
+        let hit = match head {
+            H::Range(a, b) => {
+                let v = self.declare(&names[0], INT, false);
+                idx = Some(v);
+                It::Range(v, a, b)
+            }
+            H::Arr(h, e) => {
+                if let Some(r) = root_var(&h) {
+                    self.looping.push((r, it.span));
+                    pushed = true;
+                }
+                let i = if two { Some(self.declare(&names[0], INT, false)) } else { None };
+                idx = i;
+                let v = self.declare(&names[two as usize], e, false);
+                It::Arr(i, v, h)
+            }
+            H::Map(h, k, v) => {
+                if let Some(r) = root_var(&h) {
+                    self.looping.push((r, it.span));
+                    pushed = true;
+                }
+                let k = self.declare(&names[0], k, false);
+                let v = self.declare(&names[1], v, false);
+                It::Map(k, v, h)
+            }
+            H::Src(s) => {
+                let i = if two { Some(self.declare(&names[0], INT, false)) } else { None };
+                if flow && two {
+                    let sp = names[0].span;
+                    self.errs.push(Diag::new("E032", sp, "a `flow` over a file has no index, because chunks don't know how many records came before them").fix("remove the index", Span { lo: sp.lo, hi: names[1].span.lo }, ""));
+                }
+                let v = self.declare(&names[two as usize], s.rec, false);
+                It::Src(i, v, s)
+            }
+        };
+        if flow {
+            self.flows.last_mut().unwrap().index = idx;
+        }
+        let b = body(self);
+        self.scopes.pop();
+        if pushed {
+            self.looping.pop();
+        }
+        self.loops = old_loops;
+        if !flow {
+            return Ok(SK::For(hit, b));
+        }
+        let f = self.flows.pop().unwrap();
+        for (v, s) in &f.reads {
+            if let Some((_, m, at)) = f.accs.iter().find(|a| a.0 == *v) {
+                let name = &self.vars[*v as usize].name;
+                let mut d = Diag::new("E030", *s, format!("`{}` can't be read here, because this `flow` merges into it", name)).note(Some(*at), "the merge is here")
+                    .note(None, "iterations run in parallel, so a half-merged value has no meaning; read it after the loop");
+                if matches!(m, Merge::Max | Merge::Min) {
+                    let o = if *m == Merge::Max { "max=" } else { "min=" };
+                    d = d.note(None, format!("no `if` is needed around `{}`: it only keeps the better value", o));
+                }
+                self.errs.push(d);
+                break;
+            }
+        }
+        let mut caps: Vec<VarId> = f.reads.iter().map(|r| r.0).filter(|v| (self.vars[*v as usize].depth) <= self.flows.len()).collect();
+        caps.sort();
+        caps.dedup();
+        // Loop variables of this flow have depth len+1, so only true outside variables remain.
+        let accs = f.accs.into_iter().map(|a| (a.0, a.1)).collect();
+        Ok(SK::Flow(Box::new(Flow { it: hit, body: b, accs, caps })))
+    }
+
+    fn source(&mut self, e: &Expr) -> R<Option<Source>> {
+        let ExprKind::Call(f, a) = &e.k else { return Ok(None) };
+        let ExprKind::Name(n) = &f.k else { return Ok(None) };
+        if self.fn_ids.contains_key(n) {
+            return Ok(None);
+        }
+        let k = match n.as_str() {
+            "json" | "csv" | "lines" | "scan" => n.as_str(),
+            _ => return Ok(None),
+        };
+        let usage = match k {
+            "lines" => "lines(path)",
+            "scan" => "scan(path, \"{ip} {} [{time}] {status:int}\")",
+            "csv" => "csv(path, Record)",
+            _ => "json(path, Record)",
+        };
+        if a.len() != if k == "lines" { 1 } else { 2 } {
+            return Err(Diag::new("E023", e.span, format!("usage: `{}`", usage)));
+        }
+        let path = Box::new(self.expr_as(&a[0].e, STR)?);
+        let inflow = !self.flows.is_empty();
+        self.effects.push((self.cur, 'r', e.span, Some(self.text(a[0].e.span).to_string()), inflow));
+        match k {
+            "lines" => Ok(Some(Source { kind: SrcKind::Lines, path, rec: STR })),
+            "scan" => {
+                let ExprKind::Str(_, raw) = &a[1].e.k else {
+                    return Err(Diag::new("E023", a[1].e.span, "the pattern must be written out as a string").note(None, format!("usage: `{}`", usage)));
+                };
+                let (parts, fields) = self.pattern(raw, a[1].e.span)?;
+                let id = self.types.structs.len() as u32;
+                self.types.structs.push(StructDef { name: format!("scan#{}", id), fields, span: a[1].e.span });
+                let rec = self.types.intern(T::Struct(id));
+                Ok(Some(Source { kind: SrcKind::Scan(parts), path, rec }))
+            }
+            _ => {
+                let t = match &a[1].e.k {
+                    ExprKind::Name(n) => self.ty(&TyX { k: TyKind::Named(n.clone()), span: a[1].e.span })?,
+                    _ => return Err(Diag::new("E023", a[1].e.span, format!("name the record's struct: `{}`", usage))),
+                };
+                let T::Struct(s) = self.types.get(t) else {
+                    return Err(Diag::new("E022", a[1].e.span, "records are read into a struct").note(None, format!("usage: `{}`", usage)));
+                };
+                if k == "csv" {
+                    let bad = self.types.structs[s as usize].fields.iter().find(|f| !matches!(f.ty, INT | FLOAT | BOOL | STR | ERR)).map(|f| f.span);
+                    if let Some(b) = bad {
+                        return Err(Diag::new("E022", b, "a CSV column can be int, float, bool or str"));
+                    }
+                } else if let Some(m) = self.no_json(t) {
+                    return Err(Diag::new("E022", a[1].e.span, m));
+                }
+                Ok(Some(Source { kind: if k == "csv" { SrcKind::Csv } else { SrcKind::Json }, path, rec: t }))
+            }
+        }
+    }
+    fn no_json(&self, t: Ty) -> Option<String> {
+        match self.types.get(t) {
+            T::Map(..) => Some("maps can't be read from JSON yet; name the keys you need as fields".into()),
+            T::Array(e) => self.no_json(e),
+            T::Struct(s) => self.types.structs[s as usize].fields.iter().find_map(|f| self.no_json(f.ty)),
+            _ => None,
+        }
+    }
+    fn pattern(&mut self, raw: &str, sp: Span) -> R<(Vec<PatPart>, Vec<FieldDef>)> {
+        let mut parts = vec![];
+        let mut fields: Vec<FieldDef> = vec![];
+        let b: Vec<char> = raw.chars().collect();
+        let mut i = 0;
+        let mut text = String::new();
+        while i < b.len() {
+            match b[i] {
+                '\\' if i + 1 < b.len() => {
+                    text.push(match b[i + 1] { 't' => '\t', 'n' => '\n', c => c });
+                    i += 2;
+                }
+                '{' if b.get(i + 1) == Some(&'{') => {
+                    text.push('{');
+                    i += 2;
+                }
+                '}' if b.get(i + 1) == Some(&'}') => {
+                    text.push('}');
+                    i += 2;
+                }
+                '{' => {
+                    let e = b[i..].iter().position(|c| *c == '}').map(|x| x + i).ok_or_else(|| Diag::new("E002", sp, "this pattern has a `{` that is never closed"))?;
+                    let h: String = b[i + 1..e].iter().collect();
+                    if text.is_empty() && !parts.is_empty() {
+                        return Err(Diag::new("E023", sp, "two fields in a row need some text between them to tell where the first ends"));
+                    }
+                    if !text.is_empty() {
+                        parts.push(PatPart::Text(std::mem::take(&mut text)));
+                    }
+                    let (n, t) = h.split_once(':').map(|(a, b)| (a.trim(), b.trim())).unwrap_or((h.trim(), "str"));
+                    let ty = match t {
+                        "int" => INT,
+                        "float" => FLOAT,
+                        "str" => STR,
+                        _ => return Err(Diag::new("E023", sp, format!("a pattern field can be int, float or str, not `{}`", t))),
+                    };
+                    if n.is_empty() || n == "_" {
+                        parts.push(PatPart::Skip);
+                    } else if fields.iter().any(|f| f.name == n) {
+                        return Err(Diag::new("E023", sp, format!("the pattern names `{}` twice", n)));
+                    } else {
+                        parts.push(PatPart::Field(fields.len()));
+                        fields.push(FieldDef { name: n.to_string(), ty, default: None, span: sp });
+                    }
+                    i = e + 1;
+                }
+                c => {
+                    text.push(c);
+                    i += 1;
+                }
+            }
+        }
+        if !text.is_empty() {
+            parts.push(PatPart::Text(text));
+        }
+        if fields.is_empty() {
+            return Err(Diag::new("E023", sp, "this pattern has no named fields").note(None, "example: \"{ip} {} [{time}] {status:int}\""));
+        }
+        Ok((parts, fields))
+    }
+
+    // ---- methods that change something ----
+
+    fn method_stmt(&mut self, o: &Expr, n: &Name, a: &[Arg], sp: Span) -> R<Option<SK>> {
+        let name = match n.s.as_str() {
+            "append" | "add" | "push_back" | "insert" if is_place(o) => {
+                let p = self.place(o)?;
+                match self.types.get(p.ty) {
+                    T::Array(_) if n.s != "insert" => return Err(Diag::new("E024", n.span, format!("arrays have no `{}`", n.s)).fix("use `push`", n.span, "push")),
+                    T::Map(..) if a.len() == 2 => {
+                        return Err(Diag::new("E024", n.span, format!("maps have no `{}`", n.s)).fix("assign to the key", sp, format!("{}[{}] = {}", self.text(o.span), self.text(a[0].e.span), self.text(a[1].e.span))))
+                    }
+                    _ => return Ok(None),
+                }
+            }
+            "push" | "sort" | "reverse" | "clear" | "remove" => n.s.as_str(),
+            _ => return Ok(None),
+        };
+        if !is_place(o) {
+            return Err(Diag::new("E026", o.span, format!("`{}` changes its value, so it needs a variable", name)));
+        }
+        let p = self.mut_place(o)?;
+        let t = self.types.get(p.ty);
+        if name != "push" && self.vars[p.root as usize].depth < self.flows.len() {
+            return Err(Diag::new("E030", sp, format!("a `flow` can't `{}` an outside variable", name)).note(None, "do it after the loop"));
+        }
+        let count = |me: &Self, k: usize| if a.len() == k { Ok(()) } else { Err(Diag::new("E023", sp, format!("`{}` takes {} argument{}, not {}", name, k, if k == 1 { "" } else { "s" }, a.len())).note(None, me.text(sp).to_string())) };
+        Ok(Some(match (name, t) {
+            ("push", T::Array(e)) => {
+                count(self, 1)?;
+                let v = self.expr_as(&a[0].e, e)?;
+                self.merge(&p, Merge::Push, sp)?;
+                SK::Push(p, v)
+            }
+            ("sort", T::Array(e)) => {
+                let (v, keys) = self.sort_keys(a, e, sp)?;
+                SK::Sort(p, v, keys)
+            }
+            ("reverse", T::Array(_)) => {
+                count(self, 0)?;
+                SK::Reverse(p)
+            }
+            ("clear", T::Array(_) | T::Map(..)) => {
+                count(self, 0)?;
+                SK::Clear(p)
+            }
+            ("remove", T::Map(k, _)) => {
+                count(self, 1)?;
+                let k = self.expr_as(&a[0].e, k)?;
+                SK::Remove(p, k)
+            }
+            ("remove", T::Array(_)) => {
+                count(self, 1)?;
+                let k = self.expr_as(&a[0].e, INT)?;
+                SK::Remove(p, k)
+            }
+            (_, T::Err) => return Err(Diag::new("", sp, "")),
+            _ => return Err(Diag::new("E024", n.span, format!("{} has no `{}`", self.types.name(p.ty), name))),
+        }))
+    }
+    fn sort_keys(&mut self, a: &[Arg], e: Ty, sp: Span) -> R<(VarId, Vec<HExpr>)> {
+        self.scopes.push(vec![]);
+        let it = self.declare(&Name { s: "it".into(), span: sp }, e, false);
+        let mut keys = vec![];
+        let mut fail = None;
+        for (i, x) in a.iter().enumerate() {
+            if i == 0 && x.name.as_ref().map(|n| n.s.as_str()) != Some("by") {
+                fail = Some(Diag::new("E023", x.e.span, "say what to sort by with `by:` and `it`").note(None, "example: `rows.sort(by: -it.count, it.name)`"));
+                break;
+            }
+            match self.expr(&x.e, None) {
+                Ok(h) if matches!(h.ty, INT | FLOAT | STR | BOOL) => keys.push(h),
+                Ok(h) => fail = Some(Diag::new("E022", x.e.span, format!("{} has no order; sort by an int, float, bool or str", self.types.name(h.ty)))),
+                Err(d) => fail = Some(d),
+            }
+        }
+        self.scopes.pop();
+        if let Some(d) = fail {
+            return Err(d);
+        }
+        if keys.is_empty() && !matches!(e, INT | FLOAT | STR | BOOL) {
+            return Err(Diag::new("E023", sp, format!("{} has no order of its own; say what to sort by", self.types.name(e))).note(None, "example: `rows.sort(by: -it.count, it.name)`"));
+        }
+        Ok((it, keys))
+    }
+
+    // ---- expressions ----
+
+    pub fn expr(&mut self, e: &Expr, want: Option<Ty>) -> R<HExpr> {
+        let sp = e.span;
+        let mk = |k, ty| Ok(HExpr { k, ty, span: sp });
+        match &e.k {
+            ExprKind::Int(i) => {
+                if want == Some(FLOAT) {
+                    mk(HK::Float(*i as f64), FLOAT)
+                } else {
+                    mk(HK::Int(*i), INT)
+                }
+            }
+            ExprKind::Float(f) => mk(HK::Float(*f), FLOAT),
+            ExprKind::Bool(b) => mk(HK::Bool(*b), BOOL),
+            ExprKind::Str(parts, _) => {
+                if let [StrPieceX::Text(t)] = &parts[..] {
+                    return mk(HK::Str(t.clone()), STR);
+                }
+                let mut out = vec![];
+                for p in parts {
+                    match p {
+                        StrPieceX::Text(t) => out.push(Piece::Text(t.clone())),
+                        StrPieceX::Expr(x, dec) => {
+                            if let ExprKind::Name(n) = &x.k {
+                                if let Some(t) = n.strip_prefix('\0') {
+                                    return Err(Diag::new("E010", x.span, format!("`{}` isn't a valid expression", t)).note(None, "for a plain brace in a string write `{{` or `}}`"));
+                                }
+                            }
+                            let h = self.expr(x, None)?;
+                            if h.ty == VOID {
+                                return Err(Diag::new("E022", x.span, "this has no value"));
+                            }
+                            if dec.is_some() && h.ty != FLOAT {
+                                return Err(Diag::new("E022", x.span, format!("`:.n` rounds a float, and this is {}", self.types.name(h.ty))));
+                            }
+                            out.push(Piece::Val(h, *dec));
+                        }
+                    }
+                }
+                mk(HK::Interp(out), STR)
+            }
+            ExprKind::Name(n) => {
+                if let Some(v) = self.lookup(n) {
+                    self.read_var(v, sp);
+                    let t = self.vars[v as usize].ty;
+                    if t == ERR {
+                        return Err(Diag::new("", sp, ""));
+                    }
+                    return mk(HK::Var(v), t);
+                }
+                if let Some(c) = self.consts.get(n).cloned() {
+                    let mut h = self.expr(&c, want)?;
+                    h.span = sp;
+                    return Ok(h);
+                }
+                match n.as_str() {
+                    "pi" | "PI" => return mk(HK::Float(std::f64::consts::PI), FLOAT),
+                    "inf" => return mk(HK::Float(f64::INFINITY), FLOAT),
+                    "int_max" => return mk(HK::Int(i64::MAX), INT),
+                    "int_min" => return mk(HK::Int(i64::MIN), INT),
+                    _ => {}
+                }
+                Err(self.unknown(n, sp))
+            }
+            ExprKind::Neg(a) => {
+                let a = self.expr(a, want)?;
+                if !matches!(a.ty, INT | FLOAT) {
+                    return Err(self.op_err(sp, "-", a.ty));
+                }
+                let t = a.ty;
+                mk(HK::Neg(Box::new(a)), t)
+            }
+            ExprKind::Not(a) => {
+                let a = self.expr_as(a, BOOL)?;
+                mk(HK::Not(Box::new(a)), BOOL)
+            }
+            ExprKind::Bin(op, a, b) => self.bin(*op, a, b, want, sp),
+            ExprKind::Range(..) => Err(Diag::new("E022", sp, "a range can only be looped over or used in a slice")),
+            ExprKind::Field(a, f) => {
+                let h = self.expr(a, None)?;
+                let (i, t) = self.field(h.ty, f)?;
+                mk(HK::Field(Box::new(h), i), t)
+            }
+            ExprKind::Index(a, i) => {
+                let h = self.expr(a, None)?;
+                match self.types.get(h.ty) {
+                    T::Array(t) => {
+                        if let ExprKind::Int(n) = i.k {
+                            if n < 0 {
+                                let o = self.text(a.span);
+                                return Err(Diag::new("E022", i.span, "an index can't be negative").fix("count from the end", i.span, format!("{}.len() - {}", o, -n)));
+                            }
+                        }
+                        let i = self.expr_as(i, INT)?;
+                        mk(HK::Index(Box::new(h), Box::new(i)), t)
+                    }
+                    T::Map(k, v) => {
+                        let i = self.expr_as(i, k)?;
+                        mk(HK::MapGet(Box::new(h), Box::new(i)), v)
+                    }
+                    T::Str => Err(Diag::new("E022", sp, "a string can't be indexed: `s[i..j]` cuts a piece and `s.byte(i)` gives one byte as an int")),
+                    T::Err => Err(Diag::new("", sp, "")),
+                    _ => Err(Diag::new("E022", sp, format!("{} can't be indexed", self.types.name(h.ty)))),
+                }
+            }
+            ExprKind::Slice(a, lo, hi) => {
+                let h = self.expr(a, None)?;
+                if !matches!(self.types.get(h.ty), T::Array(_) | T::Str) {
+                    return Err(Diag::new("E022", sp, format!("{} can't be sliced", self.types.name(h.ty))));
+                }
+                let lo = match lo { Some(x) => Some(Box::new(self.expr_as(x, INT)?)), None => None };
+                let hi = match hi { Some(x) => Some(Box::new(self.expr_as(x, INT)?)), None => None };
+                let t = h.ty;
+                mk(HK::Slice(Box::new(h), lo, hi), t)
+            }
+            ExprKind::Struct(n, fs) => {
+                let Some(&s) = self.struct_ids.get(&n.s) else {
+                    let d = Diag::new("E020", n.span, format!("there is no struct `{}`", n.s));
+                    return Err(match closest(&n.s, self.struct_ids.keys().map(|s| s.as_str())) { Some(c) => d.fix(format!("use `{}`", c), n.span, c), None => d });
+                };
+                let t = self.types.intern(T::Struct(s));
+                let defs: Vec<(String, Ty, Option<HExpr>)> = self.types.structs[s as usize].fields.iter().map(|f| (f.name.clone(), f.ty, f.default.clone())).collect();
+                let mut vals: Vec<Option<HExpr>> = vec![None; defs.len()];
+                for (f, x) in fs {
+                    let (i, ft) = self.field(t, f)?;
+                    if vals[i].is_some() {
+                        return Err(Diag::new("E021", f.span, format!("`{}` is given twice", f.s)));
+                    }
+                    vals[i] = Some(self.expr_as(x, ft)?);
+                }
+                let mut missing = vec![];
+                let mut out = vec![];
+                for (v, d) in vals.into_iter().zip(defs) {
+                    match v.or(d.2) {
+                        Some(v) => out.push(v),
+                        None => missing.push(d.0),
+                    }
+                }
+                if !missing.is_empty() {
+                    let at = Span { lo: sp.hi - 1, hi: sp.hi - 1 };
+                    let zero = missing.iter().map(|m| format!("{}: 0", m)).collect::<Vec<_>>().join(", ");
+                    let sep = if fs.is_empty() || self.text(Span { lo: sp.lo, hi: sp.hi - 1 }).trim_end().ends_with(',') { "" } else { ", " };
+                    return Err(Diag::new("E023", sp, format!("`{}` also needs {}", n.s, missing.iter().map(|m| format!("`{}`", m)).collect::<Vec<_>>().join(", "))).fix("add the missing fields (check the values)", at, format!("{}{} ", sep, zero)));
+                }
+                mk(HK::Struct(out), t)
+            }
+            ExprKind::Array(v) => {
+                let et = match want.map(|t| self.types.get(t)) {
+                    Some(T::Array(e)) => Some(e),
+                    _ => None,
+                };
+                if v.is_empty() {
+                    return match et {
+                        Some(e) => {
+                            let t = self.types.array(e);
+                            mk(HK::Array(vec![]), t)
+                        }
+                        None => Err(Diag::new("E022", sp, "the type of this empty array isn't known").note(None, "write it: `var xs: [int] = []`")),
+                    };
+                }
+                let first = self.expr(&v[0], et)?;
+                let t = et.unwrap_or(if first.ty == INT && v.iter().any(|x| matches!(x.k, ExprKind::Float(_))) { FLOAT } else { first.ty });
+                let mut out = vec![];
+                for (i, x) in v.iter().enumerate() {
+                    if i == 0 && first.ty == t {
+                        out.push(first.clone());
+                    } else {
+                        out.push(self.expr_as(x, t)?);
+                    }
+                }
+                let at = self.types.array(t);
+                mk(HK::Array(out), at)
+            }
+            ExprKind::Fill(x, n) => {
+                let et = match want.map(|t| self.types.get(t)) {
+                    Some(T::Array(e)) => Some(e),
+                    _ => None,
+                };
+                let x = self.expr(x, et)?;
+                let x = match et { Some(t) => self.want(x, t)?, None => x };
+                let n = self.expr_as(n, INT)?;
+                let t = self.types.array(x.ty);
+                mk(HK::Fill(Box::new(x), Box::new(n)), t)
+            }
+            ExprKind::Map(v) => {
+                let kv = match want.map(|t| self.types.get(t)) {
+                    Some(T::Map(k, v)) => Some((k, v)),
+                    _ => None,
+                };
+                if v.is_empty() {
+                    return match kv {
+                        Some(_) => mk(HK::Map(vec![]), want.unwrap()),
+                        None => Err(Diag::new("E022", sp, "the type of this empty map isn't known").note(None, "write it: `var m: {str: int} = {}`")),
+                    };
+                }
+                let (kt, vt) = match kv {
+                    Some(x) => x,
+                    None => (self.expr(&v[0].0, None)?.ty, self.expr(&v[0].1, None)?.ty),
+                };
+                if !matches!(kt, INT | STR | BOOL) {
+                    return Err(Diag::new("E022", v[0].0.span, format!("a map key must be int, str or bool, not {}", self.types.name(kt))));
+                }
+                let mut out = vec![];
+                for (k, x) in v {
+                    out.push((self.expr_as(k, kt)?, self.expr_as(x, vt)?));
+                }
+                let t = self.types.map(kt, vt);
+                mk(HK::Map(out), t)
+            }
+            ExprKind::If(c, a, b) => {
+                let c = self.expr_as(c, BOOL)?;
+                let mut a = self.expr(a, want)?;
+                let b = self.expr(b, Some(a.ty))?;
+                if a.ty == INT && b.ty == FLOAT {
+                    if let HK::Int(i) = a.k {
+                        a = HExpr { k: HK::Float(i as f64), ty: FLOAT, span: a.span };
+                    }
+                }
+                let t = a.ty;
+                let b = self.want(b, t)?;
+                mk(HK::If(Box::new(c), Box::new(a), Box::new(b)), t)
+            }
+            ExprKind::Comp(x, names, it, cond) => {
+                let mut et = match want.map(|t| self.types.get(t)) {
+                    Some(T::Array(e)) => Some(e),
+                    _ => None,
+                };
+                // The result's type is only known after the body, so its variable is patched.
+                let tmp = self.temp(ERR, sp);
+                // Over a file, the elements are independent by construction: run it as a `flow`.
+                let flow = self.flows.is_empty() && matches!(&it.k, ExprKind::Call(f, _) if matches!(&f.k, ExprKind::Name(n) if matches!(n.as_str(), "json"|"csv"|"lines"|"scan") && !self.fn_ids.contains_key(n)));
+                let mut fail = None;
+                let k = self.for_stmt(flow, names, it, sp, |me| {
+                    let mut inner = || -> R<Vec<HS>> {
+                        let c = match cond { Some(c) => Some(me.expr_as(c, BOOL)?), None => None };
+                        let h = me.expr(x, et)?;
+                        let h = match et { Some(t) => me.want(h, t)?, None => h };
+                        if h.ty == VOID {
+                            return Err(Diag::new("E022", x.span, "this has no value"));
+                        }
+                        et = Some(h.ty);
+                        let at = me.types.array(h.ty);
+                        me.vars[tmp as usize].ty = at;
+                        let p = Place { root: tmp, proj: vec![], ty: at, span: sp };
+                        me.merge(&p, Merge::Push, sp)?;
+                        let push = HS { k: SK::Push(p, h), span: sp };
+                        Ok(match c { Some(c) => vec![HS { k: SK::If(c, vec![push], vec![]), span: sp }], None => vec![push] })
+                    };
+                    match inner() {
+                        Ok(b) => b,
+                        Err(d) => {
+                            fail = Some(d);
+                            vec![]
+                        }
+                    }
+                })?;
+                if let Some(d) = fail {
+                    return Err(d);
+                }
+                let at = self.vars[tmp as usize].ty;
+                let init = HS { k: SK::Let(tmp, HExpr { k: HK::Array(vec![]), ty: at, span: sp }), span: sp };
+                let last = HExpr { k: HK::Var(tmp), ty: at, span: sp };
+                mk(HK::Block(vec![init, HS { k, span: sp }], Box::new(last)), at)
+            }
+            ExprKind::Call(f, a) => {
+                let ExprKind::Name(n) = &f.k else {
+                    return Err(Diag::new("E022", f.span, "only functions can be called"));
+                };
+                if let Some(&id) = self.fn_ids.get(n) {
+                    return self.call(id, a, sp, f.span);
+                }
+                self.builtin(n, f.span, a, sp, want)
+            }
+            ExprKind::Method(o, n, a) => self.method(o, n, a, sp),
+        }
+    }
+
+    fn op_err(&self, sp: Span, op: &str, t: Ty) -> Diag {
+        if t == ERR {
+            return Diag::new("", sp, "");
+        }
+        Diag::new("E022", sp, format!("`{}` doesn't work on {}", op, self.types.name(t)))
+    }
+
+    fn bin(&mut self, op: BinOp, a: &Expr, b: &Expr, want: Option<Ty>, sp: Span) -> R<HExpr> {
+        use BinOp::*;
+        let mk = |k, ty| Ok(HExpr { k, ty, span: sp });
+        if matches!(op, And | Or) {
+            let x = self.expr_as(a, BOOL)?;
+            let y = self.expr_as(b, BOOL)?;
+            return mk(HK::Bin(op, Box::new(x), Box::new(y)), BOOL);
+        }
+        if op == In {
+            if let ExprKind::Range(lo, hi, _) = &b.k {
+                return Err(Diag::new("E022", sp, "`in` looks in arrays, maps and strings").fix("compare with both ends", sp, format!("({0} >= {1} && {0} < {2})", self.text(a.span), self.text(lo.span), self.text(hi.span))));
+            }
+            let y = self.expr(b, None)?;
+            return match self.types.get(y.ty) {
+                T::Array(e) => {
+                    let x = self.expr_as(a, e)?;
+                    self.scalar_eq(e, sp)?;
+                    mk(HK::B(Bi::ArrContains, vec![y, x]), BOOL)
+                }
+                T::Map(k, _) => {
+                    let x = self.expr_as(a, k)?;
+                    mk(HK::B(Bi::MapHas, vec![y, x]), BOOL)
+                }
+                T::Str => {
+                    let x = self.expr_as(a, STR)?;
+                    mk(HK::B(Bi::StrContains, vec![y, x]), BOOL)
+                }
+                _ => Err(self.op_err(sp, "in", y.ty)),
+            };
+        }
+        let arith = matches!(op, Add | Sub | Mul | Div | Rem);
+        // Literals take the other side's type, so `x * 2` works for a float `x`.
+        let lit = |e: &Expr| matches!(&e.k, ExprKind::Int(_)) || matches!(&e.k, ExprKind::Neg(x) if matches!(x.k, ExprKind::Int(_)));
+        let hint = if arith { want.filter(|t| *t == FLOAT) } else { None };
+        let (x, y) = if lit(a) && !lit(b) {
+            let y = self.expr(b, hint)?;
+            (self.expr(a, Some(y.ty))?, y)
+        } else {
+            let x = self.expr(a, hint)?;
+            let y = self.expr(b, Some(x.ty))?;
+            (x, y)
+        };
+        // An all-literal side such as `(1 + 2)` may still be int; the hint handles the common cases.
+        let t = x.ty;
+        if t != y.ty {
+            if t == ERR || y.ty == ERR {
+                return Err(Diag::new("", sp, ""));
+            }
+            let d = Diag::new("E022", sp, format!("`{}` needs the same type on both sides, and these are {} and {}", op.text(), self.types.name(t), self.types.name(y.ty)));
+            return Err(match (t, y.ty) {
+                (INT, FLOAT) => d.fix("convert the left side to float", a.span, format!("float({})", self.text(a.span))),
+                (FLOAT, INT) => d.fix("convert the right side to float", b.span, format!("float({})", self.text(b.span))),
+                (STR, INT | FLOAT | BOOL) if op == Add => d.fix("convert the right side to str", b.span, format!("str({})", self.text(b.span))),
+                (INT | FLOAT | BOOL, STR) if op == Add => d.fix("convert the left side to str", a.span, format!("str({})", self.text(a.span))),
+                _ => d,
+            });
+        }
+        let ok = match op {
+            Add => matches!(t, INT | FLOAT | STR),
+            Sub | Mul | Div | Rem => matches!(t, INT | FLOAT),
+            Eq | Ne => {
+                self.scalar_eq(t, sp)?;
+                true
+            }
+            Lt | Le | Gt | Ge => matches!(t, INT | FLOAT | STR),
+            _ => matches!(t, INT) || t == BOOL && matches!(op, BitAnd | BitOr | BitXor),
+        };
+        if !ok {
+            return Err(self.op_err(sp, op.text(), t));
+        }
+        if let (Div | Rem, HK::Int(0)) = (op, &y.k) {
+            return Err(Diag::new("E022", sp, "this always divides by zero"));
+        }
+        let rt = if matches!(op, Eq | Ne | Lt | Le | Gt | Ge) { BOOL } else { t };
+        mk(HK::Bin(op, Box::new(x), Box::new(y)), rt)
+    }
+    /// `==` compares any value without floats' surprises left out: everything but `nothing`.
+    fn scalar_eq(&self, t: Ty, sp: Span) -> R<()> {
+        if t == VOID || t == ERR {
+            return Err(self.op_err(sp, "==", t));
+        }
+        Ok(())
+    }
+
+    fn call(&mut self, id: u32, a: &[Arg], sp: Span, fs: Span) -> R<HExpr> {
+        let inflow = !self.flows.is_empty();
+        self.calls.push((self.cur, id, sp, inflow));
+        let sig = &self.sigs[id as usize];
+        let (name, ps, ret, ssp) = (sig.name.clone(), sig.params.clone(), sig.ret, sig.span);
+        if name == "main" {
+            return Err(Diag::new("E023", sp, "`main` can't be called"));
+        }
+        let mut slots: Vec<Option<&Arg>> = vec![None; ps.len()];
+        for (i, x) in a.iter().enumerate() {
+            let k = match &x.name {
+                Some(n) => ps.iter().position(|p| p.0 == n.s).ok_or_else(|| Diag::new("E023", n.span, format!("`{}` has no parameter `{}`", name, n.s)).note(Some(ssp), "declared here"))?,
+                None => i,
+            };
+            if k >= ps.len() {
+                return Err(Diag::new("E023", sp, format!("`{}` takes {} argument{}, not {}", name, ps.len(), if ps.len() == 1 { "" } else { "s" }, a.len())).note(Some(ssp), "declared here"));
+            }
+            slots[k] = Some(x);
+        }
+        let mut out = vec![];
+        let mut muts: Vec<(VarId, Span)> = vec![];
+        for ((pn, pt, pm, def), s) in ps.iter().zip(slots) {
+            match s {
+                None => match def {
+                    Some(d) => out.push(HArg::Val(self.expr_as(&d.clone(), *pt)?)),
+                    None => return Err(Diag::new("E023", sp, format!("`{}` needs a value for `{}: {}`", name, pn, self.types.name(*pt))).note(Some(ssp), "declared here")),
+                },
+                Some(x) if *pm => {
+                    let Some(_) = x.mutable else {
+                        return Err(Diag::new("E026", x.e.span, format!("`{}` changes this argument, so the call says `mut`", name)).fix("add `mut`", Span { lo: x.e.span.lo, hi: x.e.span.lo }, "mut "));
+                    };
+                    let p = self.mut_place(&x.e)?;
+                    if p.ty != *pt {
+                        return Err(self.mismatch(x.e.span, *pt, p.ty));
+                    }
+                    if self.vars[p.root as usize].depth < self.flows.len() {
+                        return Err(Diag::new("E030", x.e.span, format!("a `flow` can only merge into `{}`, and passing it as `mut` could do anything", self.vars[p.root as usize].name)).note(None, "return the value and merge it here"));
+                    }
+                    if muts.iter().any(|m| m.0 == p.root) {
+                        return Err(Diag::new("E034", x.e.span, "the same variable is passed as `mut` twice"));
+                    }
+                    muts.push((p.root, x.e.span));
+                    out.push(HArg::Mut(p));
+                }
+                Some(x) => {
+                    if let Some(m) = x.mutable {
+                        return Err(Diag::new("E026", m, format!("`{}` doesn't change this argument", name)).fix("remove `mut`", Span { lo: m.lo, hi: x.e.span.lo }, ""));
+                    }
+                    out.push(HArg::Val(self.expr_as(&x.e, *pt)?));
+                }
+            }
+        }
+        for o in &out {
+            if let HArg::Val(h) = o {
+                if let Some(r) = root_var(h) {
+                    if self.types.has_container(h.ty) && muts.iter().any(|m| m.0 == r) {
+                        return Err(Diag::new("E034", h.span, format!("`{}` is passed as `mut` in the same call", self.vars[r as usize].name)).note(None, "make a copy first: `let copy = ...`"));
+                    }
+                }
+            }
+        }
+        let _ = fs;
+        Ok(HExpr { k: HK::Call(id, out), ty: ret, span: sp })
+    }
+
+    fn args(&mut self, name: &str, a: &[Arg], want: &[Ty], sp: Span) -> R<Vec<HExpr>> {
+        if a.len() != want.len() {
+            return Err(Diag::new("E023", sp, format!("`{}` takes {} argument{}, not {}", name, want.len(), if want.len() == 1 { "" } else { "s" }, a.len())));
+        }
+        a.iter().zip(want).map(|(x, t)| self.expr_as(&x.e, *t)).collect()
+    }
+
+    fn builtin(&mut self, n: &str, ns: Span, a: &[Arg], sp: Span, want: Option<Ty>) -> R<HExpr> {
+        let mk = |b, v, ty| Ok(HExpr { k: HK::B(b, v), ty, span: sp });
+        let inflow = !self.flows.is_empty();
+        let one = |k: usize| if a.len() == k { Ok(()) } else { Err(Diag::new("E023", sp, format!("`{}` takes {} argument{}, not {}", n, k, if k == 1 { "" } else { "s" }, a.len()))) };
+        let fl = |b: Bi| -> Option<Bi> { Some(b) };
+        let m1 = match n {
+            "sqrt" => fl(Bi::Sqrt), "floor" => fl(Bi::Floor), "ceil" => fl(Bi::Ceil), "round" => fl(Bi::Round), "exp" => fl(Bi::Exp), "ln" | "log" => fl(Bi::Ln),
+            "log10" => fl(Bi::Log10), "log2" => fl(Bi::Log2), "sin" => fl(Bi::Sin), "cos" => fl(Bi::Cos), "tan" => fl(Bi::Tan),
+            _ => None,
+        };
+        if let Some(b) = m1 {
+            let v = self.args(n, a, &[FLOAT], sp)?;
+            return mk(b, v, FLOAT);
+        }
+        match n {
+            "print" | "eprint" => {
+                let mut v = vec![];
+                for x in a {
+                    let h = self.expr(&x.e, None)?;
+                    if h.ty == VOID {
+                        return Err(Diag::new("E022", x.e.span, "this has no value"));
+                    }
+                    v.push(h);
+                }
+                self.effects.push((self.cur, 'p', sp, None, inflow));
+                mk(if n == "print" { Bi::Print } else { Bi::Eprint }, v, VOID)
+            }
+            "len" => {
+                one(1)?;
+                let h = self.expr(&a[0].e, None)?;
+                if !matches!(self.types.get(h.ty), T::Array(_) | T::Map(..) | T::Str) {
+                    return Err(self.op_err(sp, "len", h.ty));
+                }
+                mk(Bi::Len, vec![h], INT)
+            }
+            "int" | "float" | "str" => {
+                one(1)?;
+                let h = self.expr(&a[0].e, None)?;
+                let (b, t) = match n {
+                    "int" => (Bi::ToInt, INT),
+                    "float" => (Bi::ToFloat, FLOAT),
+                    _ => (Bi::ToStr, STR),
+                };
+                if n != "str" && !matches!(h.ty, INT | FLOAT | BOOL | STR) {
+                    return Err(self.op_err(sp, n, h.ty));
+                }
+                if h.ty == t {
+                    return Ok(h);
+                }
+                mk(b, vec![h], t)
+            }
+            "abs" => {
+                one(1)?;
+                let h = self.expr(&a[0].e, want)?;
+                if !matches!(h.ty, INT | FLOAT) {
+                    return Err(self.op_err(sp, "abs", h.ty));
+                }
+                let t = h.ty;
+                mk(Bi::Abs, vec![h], t)
+            }
+            "min" | "max" => {
+                if a.len() < 2 {
+                    if let Some(x) = a.first() {
+                        return Err(Diag::new("E023", sp, format!("`{}` compares two or more values", n)).fix("use the array's method", sp, format!("{}.{}()", self.text(x.e.span), n)));
+                    }
+                    one(2)?;
+                }
+                let is_f = want == Some(FLOAT) || a.iter().any(|x| matches!(x.e.k, ExprKind::Float(_)));
+                let mut acc = self.expr(&a[0].e, if is_f { Some(FLOAT) } else { None })?;
+                if a[0].e.span.hi > 0 && matches!(acc.k, HK::Int(_)) && a.len() > 1 {
+                    let o = self.expr(&a[1].e, None)?;
+                    acc = self.expr(&a[0].e, Some(o.ty))?;
+                }
+                if !matches!(acc.ty, INT | FLOAT) {
+                    return Err(self.op_err(sp, n, acc.ty));
+                }
+                let t = acc.ty;
+                for x in &a[1..] {
+                    let y = self.expr_as(&x.e, t)?;
+                    acc = HExpr { k: HK::B(if n == "min" { Bi::Min } else { Bi::Max }, vec![acc, y]), ty: t, span: sp };
+                }
+                Ok(acc)
+            }
+            "pow" | "atan2" => {
+                let v = self.args(n, a, &[FLOAT, FLOAT], sp)?;
+                mk(if n == "pow" { Bi::Pow } else { Bi::Atan2 }, v, FLOAT)
+            }
+            "hash" => {
+                one(1)?;
+                let h = self.expr(&a[0].e, None)?;
+                if !matches!(h.ty, INT | STR) {
+                    return Err(self.op_err(sp, "hash", h.ty));
+                }
+                mk(Bi::Hash, vec![h], INT)
+            }
+            "to_json" => {
+                one(1)?;
+                let h = self.expr(&a[0].e, None)?;
+                if h.ty == VOID {
+                    return Err(self.op_err(sp, n, h.ty));
+                }
+                mk(Bi::ToJson, vec![h], STR)
+            }
+            "read" => {
+                let v = self.args(n, a, &[STR], sp)?;
+                self.effects.push((self.cur, 'r', sp, Some(self.text(a[0].e.span).to_string()), inflow));
+                mk(Bi::Read, v, STR)
+            }
+            "write" | "append" => {
+                let v = self.args(n, a, &[STR, STR], sp)?;
+                self.effects.push((self.cur, 'w', sp, Some(self.text(a[0].e.span).to_string()), inflow));
+                mk(if n == "write" { Bi::Write } else { Bi::Append }, v, VOID)
+            }
+            "fail" | "panic" => {
+                let v = self.args(n, a, &[STR], sp)?;
+                mk(Bi::Fail, v, VOID)
+            }
+            "json" | "csv" | "lines" | "scan" => Err(Diag::new("E022", sp, format!("`{}` is a stream of records; loop over it", n)).note(None, "`flow r in json(path, Record) { ... }`, or `[r.field for r in json(path, Record)]` for an array")),
+            "range" => Err(Diag::new("E020", ns, "write a range as `a..b`").fix("use `a..b`", sp, match a.len() { 1 => format!("0..{}", self.text(a[0].e.span)), 2 => format!("{}..{}", self.text(a[0].e.span), self.text(a[1].e.span)), _ => "0..n".into() })),
+            "println" => Err(Diag::new("E020", ns, "there is no `println`; `print` ends the line").fix("use `print`", ns, "print")),
+            "sorted" | "sum" | "any" | "all" if a.len() == 1 => {
+                let t = self.text(a[0].e.span);
+                Err(match n {
+                    "sum" => Diag::new("E020", ns, "`sum` is a method").fix("use the method", sp, format!("{}.sum()", t)),
+                    "sorted" => Diag::new("E020", ns, "`sorted` is a method").fix("use the method", sp, format!("{}.sorted()", t)),
+                    _ => Diag::new("E020", ns, format!("there is no `{}`", n)).note(None, "merge a bool in a loop: `found |= cond`"),
+                })
+            }
+            _ => {
+                let d = Diag::new("E020", ns, format!("there is no function `{}`", n));
+                Err(match closest(n, self.fn_ids.keys().map(|s| s.as_str()).chain(BUILTINS.iter().copied())) {
+                    Some(c) => d.fix(format!("use `{}`", c), ns, c),
+                    None if self.struct_ids.contains_key(n) => d.note(None, format!("to make a `{0}`, write `{0} {{ field: value }}`", n)),
+                    None => d,
+                })
+            }
+        }
+    }
+
+    fn method(&mut self, o: &Expr, n: &Name, a: &[Arg], sp: Span) -> R<HExpr> {
+        let mk = |b, v, ty| Ok(HExpr { k: HK::B(b, v), ty, span: sp });
+        if n.s == "pop" && is_place(o) {
+            let p = self.mut_place(o)?;
+            if let T::Array(e) = self.types.get(p.ty) {
+                if self.vars[p.root as usize].depth < self.flows.len() {
+                    return Err(Diag::new("E030", sp, "a `flow` can't `pop` an outside variable"));
+                }
+                self.args("pop", a, &[], sp)?;
+                return Ok(HExpr { k: HK::Pop(Box::new(p)), ty: e, span: sp });
+            }
+        }
+        let h = self.expr(o, None)?;
+        let t = h.ty;
+        let m = n.s.as_str();
+        let mut with = |me: &mut Self, b: Bi, want: &[Ty], ty: Ty| -> R<HExpr> {
+            let mut v = vec![h.clone()];
+            v.extend(me.args(m, a, want, sp)?);
+            Ok(HExpr { k: HK::B(b, v), ty, span: sp })
+        };
+        match self.types.get(t) {
+            T::Err => return Err(Diag::new("", sp, "")),
+            T::Str => {
+                let strs = self.types.array(STR);
+                return match m {
+                    "len" => with(self, Bi::Len, &[], INT),
+                    "contains" => with(self, Bi::StrContains, &[STR], BOOL),
+                    "starts_with" => with(self, Bi::StrStarts, &[STR], BOOL),
+                    "ends_with" => with(self, Bi::StrEnds, &[STR], BOOL),
+                    "find" => with(self, Bi::StrFind, &[STR], INT),
+                    "split" => with(self, Bi::StrSplit, &[STR], strs),
+                    "lines" => with(self, Bi::StrLines, &[], strs),
+                    "words" => with(self, Bi::StrWords, &[], strs),
+                    "trim" => with(self, Bi::StrTrim, &[], STR),
+                    "lower" => with(self, Bi::StrLower, &[], STR),
+                    "upper" => with(self, Bi::StrUpper, &[], STR),
+                    "replace" => with(self, Bi::StrReplace, &[STR, STR], STR),
+                    "repeat" => with(self, Bi::StrRepeat, &[INT], STR),
+                    "byte" => with(self, Bi::StrByte, &[INT], INT),
+                    "int_or" => with(self, Bi::IntOr, &[INT], INT),
+                    "float_or" => with(self, Bi::FloatOr, &[FLOAT], FLOAT),
+                    "int" => mk(Bi::ToInt, vec![h], INT),
+                    "float" => mk(Bi::ToFloat, vec![h], FLOAT),
+                    _ => Err(self.no_method(t, n)),
+                };
+            }
+            T::Array(e) => {
+                let num = matches!(e, INT | FLOAT);
+                return match m {
+                    "len" => with(self, Bi::Len, &[], INT),
+                    "first" => with(self, Bi::ArrFirst, &[INT], t),
+                    "last" => with(self, Bi::ArrLast, &[INT], t),
+                    "contains" => with(self, Bi::ArrContains, &[e], BOOL),
+                    "index_of" => with(self, Bi::ArrIndexOf, &[e], INT),
+                    "join" if e == STR => with(self, Bi::ArrJoin, &[STR], STR),
+                    "sum" if num => with(self, Bi::ArrSum, &[], e),
+                    "max" if num => with(self, Bi::ArrMax, &[], e),
+                    "min" if num => with(self, Bi::ArrMin, &[], e),
+                    "sorted" => {
+                        let (it, keys) = self.sort_keys(a, e, sp)?;
+                        let tmp = self.temp(t, sp);
+                        let p = Place { root: tmp, proj: vec![], ty: t, span: sp };
+                        let s = vec![HS { k: SK::Let(tmp, h), span: sp }, HS { k: SK::Sort(p, it, keys), span: sp }];
+                        Ok(HExpr { k: HK::Block(s, Box::new(HExpr { k: HK::Var(tmp), ty: t, span: sp })), ty: t, span: sp })
+                    }
+                    "sum" | "max" | "min" | "join" => Err(Diag::new("E024", n.span, format!("`{}` works on arrays of {}, not {}", m, if m == "join" { "str" } else { "int or float" }, self.types.name(t)))),
+                    "map" | "filter" | "reduce" | "forEach" | "iter" => Err(Diag::new("E024", n.span, format!("there is no `{}`", m)).note(None, "use a comprehension: `[f(x) for x in xs if keep(x)]`, or a loop")),
+                    _ => Err(self.no_method(t, n)),
+                };
+            }
+            T::Map(k, v) => {
+                let ks = self.types.array(k);
+                let vs = self.types.array(v);
+                return match m {
+                    "len" => with(self, Bi::Len, &[], INT),
+                    "get" if a.len() == 1 => Err(Diag::new("E023", sp, "`get` needs a value to use when the key is missing").fix("add one", Span { lo: sp.hi - 1, hi: sp.hi - 1 }, ", 0")),
+                    "get" => with(self, Bi::MapGetOr, &[k, v], v),
+                    "has" | "contains" | "contains_key" => with(self, Bi::MapHas, &[k], BOOL),
+                    "keys" => with(self, Bi::MapKeys, &[], ks),
+                    "values" => with(self, Bi::MapValues, &[], vs),
+                    _ => Err(self.no_method(t, n)),
+                };
+            }
+            _ => {}
+        }
+        Err(self.no_method(t, n))
+    }
+    fn no_method(&self, t: Ty, n: &Name) -> Diag {
+        let list: &[&str] = match self.types.get(t) {
+            T::Str => &METHODS[..18],
+            T::Array(_) => &ARR_METHODS[..],
+            T::Map(..) => &["len", "get", "has", "keys", "values", "remove", "clear"],
+            _ => &[],
+        };
+        let alias = match n.s.as_str() {
+            "length" | "size" | "count" => Some("len"),
+            "strip" => Some("trim"),
+            "toLowerCase" | "to_lower" | "to_lowercase" => Some("lower"),
+            "toUpperCase" | "to_upper" | "to_uppercase" => Some("upper"),
+            "startswith" | "startsWith" => Some("starts_with"),
+            "endswith" | "endsWith" => Some("ends_with"),
+            "indexOf" | "index" => Some(if matches!(self.types.get(t), T::Str) { "find" } else { "index_of" }),
+            "includes" => Some("contains"),
+            "take" => Some("first"),
+            _ => None,
+        };
+        let d = Diag::new("E024", n.span, format!("{} has no method `{}`", self.types.name(t), n.s));
+        match alias.filter(|a| list.contains(a)).map(|s| s.to_string()).or_else(|| closest(&n.s, list.iter().copied())) {
+            Some(c) => d.fix(format!("use `{}`", c), n.span, c),
+            None if list.is_empty() => d,
+            None => d.note(None, format!("its methods: {}", list.join(", "))),
+        }
+    }
+}
+
+const METHODS: &[&str] = &["len", "contains", "starts_with", "ends_with", "find", "split", "lines", "words", "trim", "lower", "upper", "replace", "repeat", "byte", "int_or", "float_or", "int", "float", "first", "last", "sum", "max", "min", "keys", "values", "pop", "sorted"];
+const ARR_METHODS: &[&str] = &["len", "push", "pop", "first", "last", "contains", "index_of", "join", "sum", "max", "min", "sort", "sorted", "reverse", "clear", "remove"];
+const BUILTINS: &[&str] = &["print", "eprint", "len", "int", "float", "str", "abs", "min", "max", "sqrt", "floor", "ceil", "round", "exp", "ln", "log10", "log2", "sin", "cos", "tan", "atan2", "pow", "hash", "to_json", "read", "write", "append", "fail"];
+
+fn join(a: &Merge, b: &Merge) -> Option<Merge> {
+    use Merge::*;
+    Some(match (a, b) {
+        (Keep, x) | (x, Keep) => x.clone(),
+        (Struct(x), Struct(y)) => Struct(x.iter().zip(y).map(|(x, y)| join(x, y)).collect::<Option<Vec<_>>>()?),
+        (Arr(x), Arr(y)) => Arr(Box::new(join(x, y)?)),
+        (Map(x), Map(y)) => Map(Box::new(join(x, y)?)),
+        (x, y) if x == y => x.clone(),
+        _ => return None,
+    })
+}
+
+/// The variable a value is part of, if it is one.
+pub fn root_var(e: &HExpr) -> Option<VarId> {
+    match &e.k {
+        HK::Var(v) => Some(*v),
+        HK::Field(a, _) | HK::Index(a, _) | HK::MapGet(a, _) => root_var(a),
+        _ => None,
+    }
+}
+
+fn returns(b: &Block) -> bool {
+    match b.stmts.last().map(|s| &s.k) {
+        Some(StmtKind::Return(_)) => true,
+        Some(StmtKind::If(_, a, Some(b))) => returns(a) && returns(b),
+        Some(StmtKind::While(c, b)) => matches!(c.k, ExprKind::Bool(true)) && !has_break(b),
+        Some(StmtKind::Expr(e)) => matches!(&e.k, ExprKind::Call(f, _) if matches!(&f.k, ExprKind::Name(n) if n == "fail" || n == "panic")),
+        _ => false,
+    }
+}
+fn has_break(b: &Block) -> bool {
+    b.stmts.iter().any(|s| match &s.k {
+        StmtKind::Break => true,
+        StmtKind::If(_, a, b) => has_break(a) || b.as_ref().is_some_and(has_break),
+        _ => false,
+    })
+}
