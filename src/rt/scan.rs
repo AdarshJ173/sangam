@@ -15,7 +15,7 @@ pub enum Plan {
     Csv { cols: Vec<(String, Ty, usize, bool)>, defaults: Vec<i64>, skip: bool },
     /// Only lines holding this text, unless it is empty.
     Lines(Needle),
-    Scan { parts: Vec<PatPart>, fields: Vec<(String, Ty, usize)> },
+    Scan(Pattern),
 }
 
 pub fn literal(e: &HExpr) -> Option<Vec<i64>> {
@@ -58,7 +58,7 @@ impl Plan {
                     defaults.extend(f.default.as_ref().and_then(literal).unwrap_or(vec![0; t.words(f.ty)]));
                 }
                 match k {
-                    SrcKind::Scan(p) => Plan::Scan { parts: p.clone(), fields: cols.into_iter().map(|c| (c.0, c.1, c.2)).collect() },
+                    SrcKind::Scan(p) => Plan::Scan(Pattern::new(p, &cols)),
                     _ => Plan::Csv { cols, defaults, skip },
                 }
             }
@@ -130,6 +130,11 @@ pub struct Scanner {
     json: Parser<'static>,
     /// CSV: for each column of the file, the wanted column it fills, or -1.
     cols: Vec<i32>,
+    /// The wanted ones in file order: how many columns to skip before each, its type, its slot and
+    /// whether it may be empty. Then the number of columns after the last one.
+    want: Vec<(u32, Ty, usize, bool)>,
+    rest: u32,
+    ix: Index,
     pub skipped: u64,
     pub first_skipped: *const u8,
     rec: Ty,
@@ -161,7 +166,7 @@ impl Scanner {
     pub fn new(plan: &'static Plan, words: usize, rec: Ty) -> Scanner {
         let mut buf = vec![0i64; words.max(2) + 8];
         let sch: &'static [Schema] = match plan { Plan::Json(s, _) => s, _ => &[] };
-        Scanner { out: buf.as_mut_ptr(), at: -1, buf, plan, p: std::ptr::null(), end: std::ptr::null(), todo: vec![], doc: false, sep: b',', more: false, json: Parser::new(sch), cols: vec![], skipped: 0, first_skipped: std::ptr::null(), rec }
+        Scanner { out: buf.as_mut_ptr(), at: -1, buf, plan, p: std::ptr::null(), end: std::ptr::null(), todo: vec![], doc: false, sep: b',', more: false, json: Parser::new(sch), cols: vec![], want: vec![], rest: 0, ix: Index::none(), skipped: 0, first_skipped: std::ptr::null(), rec }
     }
     pub fn files(&mut self, mut m: Vec<Map>) {
         m.reverse();
@@ -183,6 +188,18 @@ impl Scanner {
         self.sep = [',', '\t', ';', '|'].into_iter().find(|s| split_csv(line, *s).len() > 1).unwrap_or(',') as u8;
         let names: Vec<String> = split_csv(line, self.sep as char);
         self.cols = names.iter().map(|n| cols.iter().position(|c| c.0 == *n || c.0 == n.trim().replace([' ', '-', '.'], "_")).map(|i| i as i32).unwrap_or(-1)).collect();
+        self.want.clear();
+        self.rest = 0;
+        for k in &self.cols {
+            if *k < 0 {
+                self.rest += 1;
+                continue;
+            }
+            let c = &cols[*k as usize];
+            self.want.push((std::mem::take(&mut self.rest), c.1, c.2, !c.3));
+        }
+        self.ix = Index::none();
+        self.ix.sep = self.sep;
         for (i, c) in cols.iter().enumerate() {
             if c.3 && !self.cols.contains(&(i as i32)) {
                 return Err(format!("the CSV header has no column `{}`; its columns are {}", c.0, names.join(", ")));
@@ -193,7 +210,7 @@ impl Scanner {
 
     /// The next record's words into `out`. `Ok(false)` at the end.
     #[inline(always)]
-    pub unsafe fn next(&mut self, a: &mut Arena) -> Result<bool, (String, *const u8)> {
+    pub unsafe fn next<const L: u8>(&mut self, a: &mut Arena) -> Result<bool, (String, *const u8)> {
         loop {
             // Blank lines are skipped everywhere but in `lines`.
             if !matches!(self.plan, Plan::Lines(_)) {
@@ -259,6 +276,19 @@ impl Scanner {
                     }
                     Plan::Csv { cols, defaults, skip } => {
                         let start = self.p;
+                        for (i, d) in defaults.iter().enumerate() {
+                            *self.out.add(i) = *d;
+                        }
+                        if self.ix.at != start {
+                            self.ix.start::<L>(start);
+                        }
+                        if !byte_wise() && self.row::<L>() {
+                            return Ok(true);
+                        }
+                        // Something unusual: read this row byte by byte, which also finds the error
+                        // if there is one.
+                        self.p = start;
+                        self.ix.at = std::ptr::null();
                         match self.csv(cols, defaults, a) {
                             Err(e) if *skip && e.0 != RECUT => {
                                 self.step_over(start);
@@ -267,12 +297,11 @@ impl Scanner {
                             r => return r,
                         }
                     }
-                    Plan::Scan { parts, fields } => {
+                    Plan::Scan(pat) => {
                         let s = self.p;
-                        let e = find1(s, self.end, b'\n');
+                        let (ok, e) = pat.read(s, self.end, self.out);
                         self.p = if e < self.end { e.add(1) } else { e };
-                        let e2 = if e > s && *e.sub(1) == b'\r' { e.sub(1) } else { e };
-                        if self.pattern(parts, fields, s, e2) {
+                        if ok {
                             return Ok(true);
                         }
                         self.step_over(s);
@@ -309,7 +338,73 @@ impl Scanner {
         self.p = if e < self.end { e.add(1) } else { e };
     }
 
+    /// A CSV row by its index of commas and line ends. False if it holds anything out of the ordinary.
     #[inline(always)]
+    unsafe fn row<const L: u8>(&mut self) -> bool {
+        let end = self.end;
+        let mut q = self.p;
+        let n = self.want.len();
+        let mut last = false;
+        for i in 0..n {
+            let (skip, ty, slot, opt) = *self.want.get_unchecked(i);
+            if skip > 0 {
+                let c = self.ix.comma::<L>(skip, end);
+                if c.is_null() {
+                    return false;
+                }
+                q = c.add(1);
+            }
+            last = i + 1 == n && self.rest == 0;
+            let d = if last { self.ix.line::<L>(end) } else { self.ix.comma::<L>(1, end) };
+            if d.is_null() {
+                return false;
+            }
+            let mut len = d.offset_from(q) as usize;
+            if last && len > 0 && *d.sub(1) == b'\r' {
+                len -= 1;
+            }
+            let o = self.out.add(slot);
+            let mut s = q;
+            if *q == b'"' && len > 0 {
+                // Quotes inside quotes are left to the slow reader.
+                if len < 2 || *q.add(len - 1) != b'"' || find1(q.add(1), q.add(len - 1), b'"') != q.add(len - 1) {
+                    return false;
+                }
+                s = q.add(1);
+                len -= 2;
+            }
+            if ty == STR {
+                *o = s as i64;
+                *o.add(1) = len as i64;
+            } else if len == 0 {
+                if !opt {
+                    return false;
+                }
+            } else if ty == INT {
+                match int_in(s, len) { Some(v) => *o = v, None => return false }
+            } else if ty == FLOAT {
+                match float_in(s, len) { Some(v) => *o = v.to_bits() as i64, None => return false }
+            } else {
+                match number(std::slice::from_raw_parts(s, len), ty) { Some(v) => *o = v, None => return false }
+            }
+            q = d.add(1);
+        }
+        if !last {
+            if self.rest > 1 && self.ix.comma::<L>(self.rest - 1, end).is_null() {
+                return false;
+            }
+            let d = self.ix.line::<L>(end);
+            if d.is_null() {
+                return false;
+            }
+            q = d.add(1);
+        }
+        self.p = q;
+        self.ix.at = q;
+        true
+    }
+
+    #[inline(never)]
     unsafe fn csv(&mut self, cols: &[(String, Ty, usize, bool)], defaults: &[i64], a: &mut Arena) -> Result<bool, (String, *const u8)> {
         std::ptr::copy_nonoverlapping(defaults.as_ptr(), self.out, defaults.len());
         let mut q = self.p;
@@ -425,62 +520,245 @@ impl Scanner {
         self.p = q;
         Ok(true)
     }
+}
 
+/// Tests set `SANGAM_SLOW_CSV` to read every row byte by byte and compare.
+#[inline(always)]
+fn byte_wise() -> bool {
+    use std::sync::OnceLock;
+    static H: OnceLock<bool> = OnceLock::new();
+    *H.get_or_init(|| std::env::var_os("SANGAM_SLOW_CSV").is_some())
+}
+
+/// Where the commas and line ends of a CSV file are, 64 bytes at a time, leaving out those in quotes.
+struct Index {
+    /// Where the next row starts, if this index is at that point.
+    at: *const u8,
+    base: *const u8,
+    sep: u8,
+    commas: u64,
+    lines: u64,
+    /// All ones when the next block starts inside quotes.
+    inside: u64,
+    /// 1 if the block before ended in a comma, line end or quote; and if it ended by closing a quote.
+    edge: u64,
+    closed: u64,
+}
+impl Index {
+    fn none() -> Index {
+        Index { at: std::ptr::null(), base: std::ptr::null(), sep: b',', commas: 0, lines: 0, inside: 0, edge: 0, closed: 0 }
+    }
     #[inline(always)]
-    unsafe fn pattern(&mut self, parts: &[PatPart], fields: &[(String, Ty, usize)], s: *const u8, e: *const u8) -> bool {
-        let mut q = s;
-        let mut i = 0;
-        if let Some(PatPart::Text(t)) = parts.first() {
-            if (e.offset_from(q) as usize) < t.len() || std::slice::from_raw_parts(q, t.len()) != t.as_bytes() {
-                return false;
-            }
-            q = q.add(t.len());
-            i = 1;
+    unsafe fn start<const L: u8>(&mut self, p: *const u8) {
+        self.inside = 0;
+        self.edge = 1;
+        self.closed = 0;
+        self.block::<L>(p);
+    }
+    /// Reads the block at `p`. False, and an empty index, if quotes need a closer look.
+    #[inline(always)]
+    unsafe fn block<const L: u8>(&mut self, p: *const u8) -> bool {
+        self.base = p;
+        let [c, n, q] = which::<L, 3>(p, [self.sep, b'\n', b'"']);
+        if q | self.inside | self.closed == 0 {
+            self.commas = c;
+            self.lines = n;
+            self.edge = (c | n) >> 63;
+            return true;
         }
-        while i < parts.len() {
+        // Ones from each opening quote up to its closing one.
+        let mut i = q;
+        for s in [1, 2, 4, 8, 16, 32] {
+            i ^= i << s;
+        }
+        let i = i ^ self.inside;
+        self.inside = ((i as i64) >> 63) as u64;
+        self.commas = c & !i;
+        self.lines = n & !i;
+        let (open, close) = (q & i, q & !i);
+        // Quotes open at the start of a field and close at its end; two in a row stand for one.
+        let marks = self.commas | self.lines | q;
+        let before = marks << 1 | self.edge;
+        let after = close << 1 | self.closed;
+        let [r] = which::<L, 1>(p, [b'\r']);
+        self.edge = marks >> 63;
+        self.closed = close >> 63;
+        if open & !before | after & !(marks | r) != 0 {
+            // Nothing here, and nothing after it either.
+            self.commas = 0;
+            self.lines = 0;
+            self.base = (usize::MAX - 128) as *const u8;
+            return false;
+        }
+        true
+    }
+    /// Passes `k` commas of the same line and returns the last one, or null.
+    #[inline(always)]
+    unsafe fn comma<const L: u8>(&mut self, mut k: u32, end: *const u8) -> *const u8 {
+        loop {
+            // Those before the line end.
+            let c = self.commas & (self.lines & self.lines.wrapping_neg()).wrapping_sub(1);
+            if k == 1 && c != 0 {
+                self.commas &= self.commas - 1;
+                return self.base.add(c.trailing_zeros() as usize);
+            }
+            let n = c.count_ones();
+            if n >= k {
+                let mut m = c;
+                for _ in 1..k {
+                    m &= m - 1;
+                }
+                let b = m.trailing_zeros();
+                self.commas &= !1u64 << b;
+                return self.base.add(b as usize);
+            }
+            k -= n;
+            let p = self.base.wrapping_add(64);
+            if self.lines != 0 || p >= end || !self.block::<L>(p) {
+                return std::ptr::null();
+            }
+        }
+    }
+    /// The line end, or null if a comma comes first.
+    #[inline(always)]
+    unsafe fn line<const L: u8>(&mut self, end: *const u8) -> *const u8 {
+        loop {
+            if self.lines != 0 {
+                let b = self.lines & self.lines.wrapping_neg();
+                if self.commas & (b - 1) != 0 {
+                    return std::ptr::null();
+                }
+                let p = self.base.add(b.trailing_zeros() as usize);
+                self.lines ^= b;
+                return if p < end { p } else { std::ptr::null() };
+            }
+            let p = self.base.wrapping_add(64);
+            if self.commas != 0 || p >= end || !self.block::<L>(p) {
+                return std::ptr::null();
+            }
+        }
+    }
+}
+
+/// One field of a pattern and the text that ends it.
+struct Step {
+    /// `VOID` for `{}`.
+    ty: Ty,
+    slot: usize,
+    /// The text after the field; empty for the rest of the line.
+    text: Vec<u8>,
+    /// Its first eight bytes as a number, and which bits of that count.
+    head: u64,
+    mask: u64,
+    /// The text can't start inside a number, so a number is read first and the text expected after it.
+    direct: bool,
+}
+pub struct Pattern {
+    prefix: Vec<u8>,
+    steps: Vec<Step>,
+    /// The pattern ends in text, which must end the line.
+    closed: bool,
+}
+impl Pattern {
+    fn new(p: &[PatPart], cols: &[(String, Ty, usize, bool)]) -> Pattern {
+        let mut p = p;
+        let mut prefix = vec![];
+        if let Some((PatPart::Text(t), rest)) = p.split_first() {
+            prefix = t.as_bytes().to_vec();
+            p = rest;
+        }
+        let closed = p.is_empty() || matches!(p.last(), Some(PatPart::Text(_)));
+        let steps = p.chunks(2).map(|c| {
+            let (ty, slot) = match c[0] { PatPart::Field(k) => (cols[k].1, cols[k].2), _ => (VOID, 0) };
+            let text = match c.get(1) { Some(PatPart::Text(t)) => t.as_bytes().to_vec(), _ => vec![] };
+            let mut h = [0u8; 8];
+            let n = text.len().min(8);
+            h[..n].copy_from_slice(&text[..n]);
+            let direct = text.first().is_none_or(|c| !matches!(c, b'0'..=b'9' | b'.' | b'-' | b'+' | b'e' | b'E'));
+            Step { ty, slot, head: u64::from_le_bytes(h), mask: if n == 8 { !0 } else { (1 << (n * 8)) - 1 }, text, direct }
+        }).collect();
+        Pattern { prefix, steps, closed }
+    }
+    /// Does the text of `s` stand at `q`, inside the line? A line end is never part of it.
+    #[inline(always)]
+    unsafe fn at(s: &Step, q: *const u8, end: *const u8) -> bool {
+        (q as *const u64).read_unaligned() & s.mask == s.head && q.add(s.text.len()) <= end && (s.text.len() <= 8 || std::slice::from_raw_parts(q.add(8), s.text.len() - 8) == &s.text[8..])
+    }
+    /// Reads the line at `p` into `out`. Says whether it matched, and where the line ends.
+    #[inline(always)]
+    unsafe fn read(&self, p: *const u8, end: *const u8, out: *mut i64) -> (bool, *const u8) {
+        let mut q = p;
+        let n = self.prefix.len();
+        if n > 0 {
+            if p.add(n) > end || std::slice::from_raw_parts(p, n) != &self.prefix[..] {
+                return (false, find1(p, end, b'\n'));
+            }
+            q = q.add(n);
+        }
+        for s in &self.steps {
             let start = q;
-            let mut after = e;
-            let mut stop = e;
-            if let Some(PatPart::Text(t)) = parts.get(i + 1) {
-                let t = t.as_bytes();
-                let mut c = q;
-                loop {
-                    c = find1(c, e, t[0]);
-                    if c >= e {
-                        return false;
-                    }
-                    if t.len() == 1 || e.offset_from(c) as usize >= t.len() && std::slice::from_raw_parts(c, t.len()) == t {
-                        break;
-                    }
-                    c = c.add(1);
+            let mut num = 0i64;
+            let mut stop = std::ptr::null();
+            if s.ty == INT {
+                match parse_int(q) {
+                    Some((v, x)) => (num, stop) = (v, x),
+                    None => return (false, find1(q, end, b'\n')),
                 }
-                stop = c;
-                after = c.add(t.len());
-            }
-            if let PatPart::Field(k) = parts[i] {
-                let f = &*fields.as_ptr().add(k);
-                let o = self.out.add(f.2);
-                let len = stop.offset_from(start) as usize;
-                if f.1 == STR {
-                    *o = start as i64;
-                    *o.add(1) = len as i64;
-                } else if f.1 == INT {
-                    match parse_int(start) {
-                        Some((v, x)) if x == stop => *o = v,
-                        _ => return false,
-                    }
-                } else {
-                    match parse_float(start) {
-                        Some((v, x)) if x == stop => *o = v.to_bits() as i64,
-                        _ => return false,
-                    }
+            } else if s.ty == FLOAT {
+                match parse_float(q) {
+                    Some((v, x)) => (num, stop) = (v.to_bits() as i64, x),
+                    None => return (false, find1(q, end, b'\n')),
                 }
             }
-            q = after;
-            i += 2;
+            if s.text.is_empty() {
+                // The rest of the line.
+                let e = find1(q, end, b'\n');
+                let e2 = if e > q && *e.sub(1) == b'\r' { e.sub(1) } else { e };
+                if s.ty == STR {
+                    *out.add(s.slot) = start as i64;
+                    *out.add(s.slot + 1) = e2.offset_from(start) as i64;
+                } else if s.ty != VOID {
+                    *out.add(s.slot) = num;
+                    if stop != e2 {
+                        return (false, e);
+                    }
+                }
+                return (true, e);
+            }
+            if s.direct && !stop.is_null() {
+                if stop >= end || !Self::at(s, stop, end) {
+                    return (false, find1(q, end, b'\n'));
+                }
+                *out.add(s.slot) = num;
+                q = stop.add(s.text.len());
+                continue;
+            }
+            let c0 = s.text[0];
+            let mut c = q;
+            loop {
+                c = find2(c, end, c0, b'\n');
+                if c >= end || *c == b'\n' {
+                    return (false, c);
+                }
+                if Self::at(s, c, end) {
+                    break;
+                }
+                c = c.add(1);
+            }
+            if s.ty == STR {
+                *out.add(s.slot) = start as i64;
+                *out.add(s.slot + 1) = c.offset_from(start) as i64;
+            } else if s.ty != VOID {
+                if stop != c {
+                    return (false, find1(c, end, b'\n'));
+                }
+                *out.add(s.slot) = num;
+            }
+            q = c.add(s.text.len());
         }
         // Text at the end of the pattern must reach the end of the line.
-        !matches!(parts.last(), Some(PatPart::Text(_))) || q == e
+        let e = find1(q, end, b'\n');
+        (!self.closed || q == e || q.add(1) == e && *q == b'\r', e)
     }
 }
 

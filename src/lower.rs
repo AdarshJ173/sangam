@@ -1302,7 +1302,7 @@ impl<'h> Lower<'h> {
         let set = self.carried(body);
         let (exit, eps) = self.exit_block(&set);
         let out = self.load(Mem::Own, Cl::I, sc, 0);
-        let c0 = self.rt(rf::rt_src_next as usize, &[sc], Some(sp));
+        let c0 = self.rt(rf::rt_src_next(), &[sc], Some(sp));
         let env0 = self.env.clone();
         let (pre, sk) = (self.new_block(), self.new_block());
         self.end(Term::Br(c0, pre, sk));
@@ -1319,7 +1319,7 @@ impl<'h> Lower<'h> {
             s.block(body, src);
         }, |s, _| {
             s.loop_reset(mark);
-            (s.rt(rf::rt_src_next as usize, &[sc], Some(sp)), vec![])
+            (s.rt(rf::rt_src_next(), &[sc], Some(sp)), vec![])
         });
         self.unscope(m);
         self.env = env0;

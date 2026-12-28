@@ -444,8 +444,9 @@ pub unsafe extern "C" fn rt_src_open(c: C, id: usize, p: *const u8, n: usize) ->
         }
     }
 }
-pub unsafe extern "C" fn rt_src_next(c: C, sc: *mut Scanner) -> i64 {
-    match (*sc).next(&mut (*c).arena) {
+#[inline(always)]
+unsafe fn src_next<const L: u8>(c: C, sc: *mut Scanner) -> i64 {
+    match (*sc).next::<L>(&mut (*c).arena) {
         Ok(b) => {
             (*sc).at += 1;
             if !b && !(*c).worker && (*sc).skipped > 0 && (*c).scanners.iter().any(|s| std::ptr::eq(&**s, sc)) {
@@ -459,6 +460,25 @@ pub unsafe extern "C" fn rt_src_next(c: C, sc: *mut Scanner) -> i64 {
             (*c).trap(t);
             0
         }
+    }
+}
+unsafe extern "C" fn src_next_0(c: C, sc: *mut Scanner) -> i64 {
+    src_next::<0>(c, sc)
+}
+#[target_feature(enable = "avx2,bmi1,bmi2,popcnt,lzcnt")]
+unsafe extern "C" fn src_next_1(c: C, sc: *mut Scanner) -> i64 {
+    src_next::<1>(c, sc)
+}
+#[target_feature(enable = "avx512f,avx512bw,avx512vl,avx2,bmi1,bmi2,popcnt,lzcnt")]
+unsafe extern "C" fn src_next_2(c: C, sc: *mut Scanner) -> i64 {
+    src_next::<2>(c, sc)
+}
+/// The record reader for this processor: `src_next(scanner) -> is there one`.
+pub fn rt_src_next() -> usize {
+    match super::simd::level() {
+        2 => src_next_2 as *const () as usize,
+        1 => src_next_1 as *const () as usize,
+        _ => src_next_0 as *const () as usize,
     }
 }
 

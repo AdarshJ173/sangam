@@ -16,6 +16,99 @@ pub fn has_avx512() -> bool {
     })
 }
 
+/// 0: what every x86-64 has, 1: 32-byte vectors, 2: 64-byte vectors. `SANGAM_NO_AVX512` and
+/// `SANGAM_NO_AVX2` turn them off, for tests.
+pub fn level() -> u8 {
+    use std::sync::OnceLock;
+    static H: OnceLock<u8> = OnceLock::new();
+    *H.get_or_init(|| {
+        if has_avx512() {
+            2
+        } else if std::env::var_os("SANGAM_NO_AVX2").is_none() && is_x86_feature_detected!("avx2") && is_x86_feature_detected!("bmi2") && is_x86_feature_detected!("lzcnt") {
+            1
+        } else {
+            0
+        }
+    })
+}
+
+/// For each byte of `c`, where it stands in the 64 bytes at `p`. `L` is a `level()`.
+#[inline(always)]
+pub unsafe fn which<const L: u8, const N: usize>(p: *const u8, c: [u8; N]) -> [u64; N] {
+    let mut r = [0; N];
+    match L {
+        2 => {
+            let v = _mm512_loadu_si512(p as *const _);
+            for i in 0..N {
+                r[i] = _mm512_cmpeq_epi8_mask(v, _mm512_set1_epi8(c[i] as i8));
+            }
+        }
+        1 => {
+            let (v, w) = (_mm256_loadu_si256(p as *const _), _mm256_loadu_si256(p.add(32) as *const _));
+            for i in 0..N {
+                let c = _mm256_set1_epi8(c[i] as i8);
+                let (a, b) = (_mm256_movemask_epi8(_mm256_cmpeq_epi8(v, c)), _mm256_movemask_epi8(_mm256_cmpeq_epi8(w, c)));
+                r[i] = a as u32 as u64 | (b as u32 as u64) << 32;
+            }
+        }
+        _ => {
+            for k in 0..4 {
+                let v = _mm_loadu_si128(p.add(k * 16) as *const _);
+                for i in 0..N {
+                    r[i] |= (_mm_movemask_epi8(_mm_cmpeq_epi8(v, _mm_set1_epi8(c[i] as i8))) as u32 as u64) << (k * 16);
+                }
+            }
+        }
+    }
+    r
+}
+
+/// The digits in the low `n` bytes of `v` (1 to 8) as a number, or None if something isn't a digit.
+#[inline(always)]
+fn digits(v: u64, n: usize) -> Option<u64> {
+    let up = 64 - n as u32 * 8;
+    // Zeros in front, then pairs, fours and eights at once.
+    let v = v << up | 0x3030303030303030 & (1u64 << up).wrapping_sub(1);
+    if v & 0xF0F0F0F0F0F0F0F0 | (v.wrapping_add(0x0606060606060606) & 0xF0F0F0F0F0F0F0F0) >> 4 != 0x3333333333333333 {
+        return None;
+    }
+    let v = (v & 0x0F0F0F0F0F0F0F0F).wrapping_mul(2561) >> 8;
+    let v = (v & 0x00FF00FF00FF00FF).wrapping_mul(6553601) >> 16;
+    Some((v & 0x0000FFFF0000FFFF).wrapping_mul(42949672960001) >> 32)
+}
+/// The integer that takes up exactly the `n` bytes at `p`.
+#[inline(always)]
+pub unsafe fn int_in(p: *const u8, n: usize) -> Option<i64> {
+    if n.wrapping_sub(1) < 8 {
+        if let Some(v) = digits((p as *const u64).read_unaligned(), n) {
+            return Some(v as i64);
+        }
+    }
+    parse_int(p).filter(|x| x.1 == p.add(n)).map(|x| x.0)
+}
+/// The same for a decimal number.
+#[inline(always)]
+pub unsafe fn float_in(p: *const u8, n: usize) -> Option<f64> {
+    if n.wrapping_sub(1) < 8 {
+        let v = (p as *const u64).read_unaligned() & (!0 >> (64 - n * 8));
+        // Take the point out, if there is one.
+        let x = v ^ 0x2E2E2E2E2E2E2E2E;
+        let dot = x.wrapping_sub(0x0101010101010101) & !x & 0x8080808080808080;
+        if dot == 0 {
+            if let Some(v) = digits(v, n) {
+                return Some(v as f64);
+            }
+        } else if n > 1 {
+            let at = dot.trailing_zeros() & !7;
+            let low = (1u64 << at) - 1;
+            if let Some(m) = digits(v & low | (v >> 8) & !low, n - 1) {
+                return Some(m as f64 / P10[n - 1 - at as usize / 8]);
+            }
+        }
+    }
+    parse_float(p).filter(|x| x.1 == p.add(n)).map(|x| x.0)
+}
+
 macro_rules! finder {
     ($(#[$d:meta])* $name:ident, $($c:ident),+) => {
         $(#[$d])*

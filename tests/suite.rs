@@ -62,8 +62,16 @@ fn declared_directories() {
 
 /// Random loops: vector and scalar code must agree. More of them: `python3 tests/fuzz_flows.py 5000`.
 #[test]
-fn fuzz() {
-    let f = format!("{}/tests/fuzz_flows.py", env!("CARGO_MANIFEST_DIR"));
+fn fuzz_flows() {
+    fuzz("fuzz_flows.py")
+}
+/// Random CSV files, for the indexed and the byte-by-byte reader.
+#[test]
+fn fuzz_csv() {
+    fuzz("fuzz_csv.py")
+}
+fn fuzz(f: &str) {
+    let f = format!("{}/tests/{}", env!("CARGO_MANIFEST_DIR"), f);
     let Ok(o) = Command::new("python3").args(["-I", &f, "300"]).env("SANGAM", env!("CARGO_BIN_EXE_sangam")).output() else { return };
     assert!(o.status.success(), "{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
 }
