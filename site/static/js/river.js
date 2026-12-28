@@ -56,9 +56,10 @@ function valley(points) {
 }
 
 export class River {
+  // short: how far before the mouth its former courses end, in widths.
   // points: its valley, source to mouth. into, at: the river it joins and how far along that one's valley.
-  constructor({ name, points, width, seed = 1, bend = 3.1, swing = [0.9, 1.95], ages = 1, into = null, at = 1, gain = 0.4 }) {
-    Object.assign(this, { name, width, into, at, joinGain: gain });
+  constructor({ name, points, width, seed = 1, bend = 3.1, swing = [0.9, 1.95], ages = 1, into = null, at = 1, gain = 0.4, short = 0.4 }) {
+    Object.assign(this, { name, width, into, at, short, joinGain: gain });
     if (into) points = [...points, into.valley.at(at * into.valley.total).slice(0, 2)];
     this.valley = valley(points);
     const rnd = random(seed);
@@ -136,7 +137,7 @@ export class Plate {
     const p = r.course(age, g);
     if (!r.into) return p;
     // End where the bed of the other river begins, then bend into its direction. Former courses end there too.
-    const stop = g < 1 ? this.line(r, age, 1).mouth - r.width * 1.5 : Infinity;
+    const stop = g < 1 ? this.line(r, age, 1).mouth - r.width * r.short : Infinity;
     const m = r.into.course(age, g), near = r.into.width * 0.3;
     for (let i = Math.floor(p.length * 0.5); i < p.length; i++) {
       const [x, y, far] = p[i], j = m.findIndex((q) => Math.abs(q[0] - x) < near && Math.hypot(q[0] - x, q[1] - y) < near);
@@ -201,7 +202,7 @@ export function delta() {
 export function confluence() {
   const main = new River({ name: "JSON", seed: 11, width: 25, bend: 3.9, points: [[1080, -80], [1090, 160], [1010, 380], [935, 580], [850, 800], [770, 1120]] });
   const b = new River({ name: "CSV", seed: 5, width: 19, bend: 3.9, into: main, at: 0.33, points: [[1500, -80], [1420, 120], [1240, 260]] });
-  const d = new River({ name: "logs", seed: 23, width: 17, bend: 4.1, into: main, at: 0.50, points: [[1700, 340], [1500, 400], [1230, 530]] });
+  const d = new River({ name: "logs", seed: 23, width: 17, bend: 4.1, into: main, at: 0.5, short: 1.5, points: [[1700, 340], [1500, 400], [1230, 530]] });
   const e = new River({ name: "source trees", seed: 8, width: 19, bend: 4, into: main, at: 0.76, points: [[1700, 900], [1430, 830], [1080, 850]] });
   return new Plate([b, d, e, main]);
 }
