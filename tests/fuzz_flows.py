@@ -199,7 +199,7 @@ def one(seed):
             r = subprocess.run([SGM, "run", "--time", "--no-cache", "--threads", "1" if seed % 3 == 0 else "4", f], capture_output=True, env={**os.environ, **env}, timeout=20)
             # The last line but the errors says how many chunks the vector version finished.
             err = [l for l in r.stderr.decode().splitlines() if not l.startswith("compile ")]
-            t = re.search(r"; (\d+) chunks run \((\d+) in vectors\)", r.stderr.decode())
+            t = re.search(r"; (\d+) chunks run, \d+ reused, (\d+) in vectors", r.stderr.decode())
             if t and not env:
                 wide = (int(t[2]), int(t[1]))
             res.append((r.returncode, r.stdout, "\n".join(err)))

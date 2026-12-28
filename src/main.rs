@@ -239,7 +239,7 @@ fn run_main(cx: &Cx, args: &[String]) {
     let r = pr.call(&mut c, m as usize, &args);
     c.flush();
     if cx.time {
-        eprintln!("compile {:.2} ms, total {:.2} ms, {} bytes of machine code; {} chunks run ({} in vectors), {} reused", t1.as_secs_f64() * 1e3, t0.elapsed().as_secs_f64() * 1e3, pr.image.bytes, pr.shared.ran.load(std::sync::atomic::Ordering::Relaxed), pr.shared.wide.load(std::sync::atomic::Ordering::Relaxed), pr.shared.reused.load(std::sync::atomic::Ordering::Relaxed));
+        eprintln!("compile {:.2} ms, total {:.2} ms, {} bytes of machine code; {} chunks run, {} reused, {} in vectors", t1.as_secs_f64() * 1e3, t0.elapsed().as_secs_f64() * 1e3, pr.image.bytes, pr.shared.ran.load(std::sync::atomic::Ordering::Relaxed), pr.shared.reused.load(std::sync::atomic::Ordering::Relaxed), pr.shared.wide.load(std::sync::atomic::Ordering::Relaxed));
     }
     if let Err(f) = r {
         failed(cx, f, "");
