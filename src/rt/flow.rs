@@ -576,7 +576,7 @@ pub unsafe extern "C" fn rt_flow_range(ctx: *mut Ctx, id: usize, lo: i64, hi: i6
     });
     if let Some(r) = r {
         sh.ran.fetch_add(chunks, Ordering::Relaxed);
-        if t0.is_some_and(|t| t.elapsed() > cache::WORTH) {
+        if t0.is_some_and(|t| t.elapsed() > cache::worth()) {
             let k = key.unwrap_or_else(|| base_key(sh, fl, env as _, acc).word(lo as u64).word(hi as u64));
             if let Some(w) = cache::pack(&Ops { t: &sh.types }, &fl.accs, r.tot) {
                 cache::save(fl.code, k, &[], &w);
@@ -688,7 +688,7 @@ struct Part {
 }
 
 /// Hash of every part. Files that haven't changed since last time aren't read again.
-fn part_hashes(ctx: &mut Ctx, files: &[(String, FMap)], parts: &[Part]) -> Vec<Hash> {
+fn part_hashes(ctx: &mut Ctx, files: &[(String, FMap)], parts: &[Part], cut: u64) -> Vec<Hash> {
     let sh = ctx.shared;
     let stats: Vec<Option<cache::Stat>> = {
         let fs = sh.files.lock().unwrap();
@@ -703,7 +703,7 @@ fn part_hashes(ctx: &mut Ctx, files: &[(String, FMap)], parts: &[Part]) -> Vec<H
         if n == 0 {
             continue;
         }
-        if let Some(h) = stats[i].as_ref().and_then(|st| cache::known(&f.0, st, n)) {
+        if let Some(h) = stats[i].as_ref().and_then(|st| cache::known(&f.0, st, n, cut)) {
             for (k, h) in h.into_iter().enumerate() {
                 out[a + k] = Some(h);
             }
@@ -737,7 +737,7 @@ fn part_hashes(ctx: &mut Ctx, files: &[(String, FMap)], parts: &[Part]) -> Vec<H
         at += n;
         if let (Some(st), true) = (&stats[i], new) {
             let h: Vec<Hash> = out[at - n..at].to_vec();
-            cache::remember(&f.0, st, &h);
+            cache::remember(&f.0, st, &h, cut);
         }
     }
     out
@@ -763,7 +763,13 @@ unsafe fn flow_src(ctx: *mut Ctx, id: usize, p: *const u8, len: usize, env: i64,
     if let (false, [(p, m)]) = (ctx.worker, &files[..]) {
         super::scan::unseen(ctx, plan, p, m);
     }
-    // Pieces of the files, cut at line ends.
+    // Pieces of the files, cut at line ends. (What decides the places is part of what is known about them.)
+    let cut = match plan {
+        Plan::Blocks(super::scan::Starts::Text(_, t)) => cache::digest(t).0,
+        Plan::Blocks(super::scan::Starts::Like(t)) => cache::digest(t.as_bytes()).1,
+        Plan::Json(..) => 2,
+        _ => careful.is_some() as u64,
+    };
     let mut parts: Vec<Part> = vec![];
     let mut heads = vec![];
     for (fi, (_, m)) in files.iter().enumerate() {
@@ -810,7 +816,7 @@ unsafe fn flow_src(ctx: *mut Ctx, id: usize, p: *const u8, len: usize, env: i64,
     // keys[k] names the result of the first k parts.
     let hashes: std::cell::OnceCell<Vec<Hash>> = Default::default();
     let keys = |ctx: &mut Ctx| {
-        let hs = hashes.get_or_init(|| part_hashes(ctx, &files, &parts));
+        let hs = hashes.get_or_init(|| part_hashes(ctx, &files, &parts, cut));
         let mut v = vec![base_key(sh, fl, env as _, acc)];
         for (i, h) in hs.iter().enumerate() {
             let mut k = v[i];
@@ -853,13 +859,13 @@ unsafe fn flow_src(ctx: *mut Ctx, id: usize, p: *const u8, len: usize, env: i64,
         super::share::Share::new(fl.code, &sh.types, fl.rec, plan, &files, &st).map(|s| {
             if s.wanted(plan, &files) {
                 // Every piece will be asked for by its hash.
-                hashes.get_or_init(|| part_hashes(ctx, &files, &parts));
+                hashes.get_or_init(|| part_hashes(ctx, &files, &parts, cut));
             }
             let mut at = 0;
             let known: Vec<Option<Vec<Hash>>> = files.iter().enumerate().map(|(i, f)| {
                 let m = parts[at..].iter().take_while(|p| p.file == i).count();
                 at += m;
-                st[i].as_ref().filter(|_| m > 0).and_then(|s| cache::known(&f.0, s, m))
+                st[i].as_ref().filter(|_| m > 0).and_then(|s| cache::known(&f.0, s, m, cut))
             }).collect();
             (s, known, hashes.get().cloned())
         })
@@ -919,7 +925,7 @@ unsafe fn flow_src(ctx: *mut Ctx, id: usize, p: *const u8, len: usize, env: i64,
         }
         return;
     };
-    let worth = on && from < n && (t0.elapsed() > cache::WORTH || from > 0);
+    let worth = on && from < n && (t0.elapsed() > cache::worth() || from > 0);
     let k = if worth { Some(ks.unwrap_or_else(|| keys(ctx))) } else { None };
     let last = r.skipped.len();
     for (i, (c, f)) in r.skipped.iter().enumerate() {
