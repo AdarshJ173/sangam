@@ -1,0 +1,19 @@
+[package]
+name = "sangam"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "A language for programs that run once"
+
+[dependencies]
+
+[profile.release]
+opt-level = 3
+debug = false
+panic = "abort"
+codegen-units = 1
+lto = "fat"
+
+[profile.dev]
+opt-level = 1
+panic = "abort"
