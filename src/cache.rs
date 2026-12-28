@@ -127,7 +127,7 @@ pub fn code_hash(h: &Hir, f: &Flow, vars: &[Var], sp: Span, src: &str) -> u64 {
     out.0
 }
 /// Another build of the compiler may compute something else.
-fn build_id() -> u64 {
+pub fn build_id() -> u64 {
     use std::os::unix::fs::MetadataExt;
     std::env::current_exe().and_then(std::fs::metadata).map(|m| mix(m.size() ^ 77, m.mtime_nsec() as u64 ^ (m.mtime() as u64) << 20)).unwrap_or(0)
 }

@@ -174,3 +174,44 @@ fn run(t: &T, body: &str, file: &str, alone: bool) -> (bool, String) {
     let o = c.args(["-e", &program(body, 0), &format!("{}/f.{}", t.0, file)]).output().unwrap();
     (o.status.success(), String::from_utf8_lossy(&o.stdout).to_string() + &String::from_utf8_lossy(&o.stderr))
 }
+/// Two programs with an `int` field leave out the lines whose number has a point. A third one that asks for
+/// a `float` must not get their list of lines.
+#[test]
+fn types_in_a_scan() {
+    let t = T::new("types");
+    t.write("log", &(0..300_000).map(|i| if i % 3 == 0 { format!("k{} {}.5\n", i % 4, i) } else { format!("k{} {}\n", i % 4, i) }).collect::<String>());
+    let q = |body: &str, alone: bool| {
+        let mut c = Command::new(env!("CARGO_BIN_EXE_sangam"));
+        c.env("SANGAM_SHARE_ALL", "1").env("SANGAM_CACHE", format!("{}/cache", t.0)).arg("--time");
+        if alone {
+            c.arg("--no-cache");
+        }
+        read(c.args(["-e", &format!("var n = 0\nvar x = 0.0\nflow r in scan(\"{}/f.log\", {} }}\nprint(n, x)", t.0, body)]).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap()).0
+    };
+    q("\"{k} {v:int}\") { n += 1; x += float(r.v)", false);
+    q("\"{k} {v:int}\") { n += 1; x max= float(r.v)", false);
+    let last = "\"{k} {v:float}\") { n += 1; x += r.v";
+    let want = q(last, true);
+    assert!(want.starts_with("300000 "), "{}", want);
+    assert_eq!(q(last, false), want);
+}
+/// A build that reads files differently must not be given fields that another build has read.
+#[test]
+fn another_build() {
+    let t = T::new("build");
+    t.write("json", &data("json", 0, 60_000));
+    for salt in 0..3 {
+        t.ask(0, salt, false);
+        t.ask(1, salt, false);
+    }
+    // The same program at another time stands for another build, as it does for stored results.
+    let exe = format!("{}/sangam", t.0);
+    std::fs::write(&exe, std::fs::read(env!("CARGO_BIN_EXE_sangam")).unwrap()).unwrap();
+    std::fs::set_permissions(&exe, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let kept = |exe: &str| {
+        let c = Command::new(exe).env("SANGAM_SHARE_ALL", "1").env("SANGAM_CACHE", format!("{}/cache", t.0)).args(["--time", "-e", &program("struct R { k: str, n: int } { flow r in json(p, R) { a[r.k] += float(r.n) * 2.0 } }", 9), &format!("{}/f.json", t.0)]).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+        read(c).2
+    };
+    assert_eq!(kept(&exe), 0);
+    assert!(kept(env!("CARGO_BIN_EXE_sangam")) > 0);
+}
