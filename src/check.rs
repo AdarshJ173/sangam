@@ -64,6 +64,7 @@ pub struct Checker<'a> {
     /// Variables that were set to what another place holds, where, and variables whose contents change, where.
     copied: HashMap<VarId, (Span, String)>,
     changed: HashMap<VarId, Vec<Span>>,
+    sorted: HashMap<VarId, Vec<Span>>,
     /// The next expression stands in `int(..)`: a division of two ints there needs no float in between.
     cut: bool,
     /// `sorted(m.items(), key=..)` leaves equal ones in the order they came, unlike `m.sorted(by: ..)`.
@@ -246,7 +247,7 @@ pub fn check(src: &str, p: Program) -> (Hir, Vec<Diag>) {
         let mut c = Checker {
             src, types: Types::default(), struct_ids: HashMap::new(), sigs: vec![], fn_ids: HashMap::new(), consts: HashMap::new(), errs: vec![],
             vars: vec![], scopes: vec![], flows: vec![], looping: vec![], loops: 0, ret: VOID, cur: 0, calls: vec![], effects: vec![], outs: vec![], texts: HashMap::new(),
-            written: HashMap::new(), loose: HashMap::new(), shapes, scans, new: false, hoisted: vec![], copied: HashMap::new(), changed: HashMap::new(), cut: false, stable: false,
+            written: HashMap::new(), loose: HashMap::new(), shapes, scans, new: false, hoisted: vec![], copied: HashMap::new(), changed: HashMap::new(), sorted: HashMap::new(), cut: false, stable: false,
         };
         for (i, (at, name, s)) in c.shapes.iter().enumerate().filter(|s| s.1 .2.known()) {
             let same = c.shapes[..i].iter().filter(|s| s.1 == *name).count();
@@ -591,6 +592,7 @@ impl<'a> Checker<'a> {
     /// and what was copied and then changes, while the copy is still used.
     fn shared_changes(&mut self) {
         let (copied, changed) = (std::mem::take(&mut self.copied), std::mem::take(&mut self.changed));
+        let sorted = std::mem::take(&mut self.sorted);
         let word = |c: char| c.is_alphanumeric() || c == '_';
         let squeezed = std::cell::OnceCell::new();
         let mut found = vec![];
@@ -604,6 +606,21 @@ impl<'a> Checker<'a> {
                 if !all.iter().any(|l| *l == back || l.ends_with(&format!(":{}", back))) {
                     found.push(Diag::new("E034", ch, format!("`{}` is a copy of `{}`, so this changes only the copy", name, place)).note(Some(at), note)
                         .note(None, format!("to change `{0}`, write `{0}` here; for a copy on purpose, `{1} = {0}.copy()`", place, name)));
+                    continue;
+                }
+            }
+            if let Some(ch) = sorted.get(&v).map(|c| c[0]) {
+                let rest = &self.src[ch.hi as usize..];
+                let root = place.split(|c| !word(c)).next().unwrap_or("");
+                // Its length and the like don't depend on the order, and neither do its other parts.
+                let seen = |w: &str| rest.match_indices(w).any(|(i, _)| {
+                    let (a, b) = (rest[..i].trim_end(), &rest[i + w.len()..]);
+                    !rest[..i].ends_with(|c| word(c) || c == '.') && !b.starts_with(word) && (w == place || !b.starts_with(['.', '[']))
+                        && !["len(", "sum(", "max(", "min(", "for", "\"", "'"].iter().any(|f| a.ends_with(f)) && !(b.trim_start().starts_with('=') && !b.trim_start().starts_with("=="))
+                });
+                if seen(&place) || seen(root) {
+                    found.push(Diag::new("E034", ch, format!("`{}` is a copy of `{}`, so this sorts only the copy", name, place)).note(Some(at), note)
+                        .note(None, format!("to sort both, sort `{0}` itself; if only `{1}` is meant, `{1} = sorted({0})`", place, name)));
                     continue;
                 }
             }
@@ -1111,6 +1128,9 @@ impl<'a> Checker<'a> {
                 if METHODS.iter().any(|m| *m == f.s) || f.s == "length" || f.s == "size" {
                     let n = if f.s == "length" || f.s == "size" { "len" } else { &f.s };
                     return Err(d.fix("call it as a method", f.span, format!("{}()", n)));
+                }
+                if let T::Map(STR, _) = self.types.get(t) {
+                    return Err(d.fix("it is a map, so take the value by its key", Span { lo: f.span.lo - 1, hi: f.span.hi }, format!("[\"{}\"]", f.s)));
                 }
                 Err(d)
             }
@@ -2008,10 +2028,9 @@ impl<'a> Checker<'a> {
             }
             p => p?,
         };
-        // Sorting a copy is a common step on the way to a median, and the order of the first one seldom matters.
-        if name != "sort" {
-            self.changed.entry(p.root).or_default().push(o.span);
-        }
+        // Whatever the method, it changes what `o` holds. Sorting changes only the order, which matters if the
+        // first one is looked at again.
+        if name == "sort" { &mut self.sorted } else { &mut self.changed }.entry(p.root).or_default().push(o.span);
         let t = self.types.get(p.ty);
         if name != "push" && self.vars[p.root as usize].depth < self.flows.len() {
             return Err(Diag::new("E030", sp, format!("a `flow` can't `{}` an outside variable", name)).note(None, "do it after the loop"));
@@ -2297,7 +2316,7 @@ impl<'a> Checker<'a> {
                         StrPieceX::Expr(x, dec) => {
                             if let ExprKind::Name(n) = &x.k {
                                 if let Some(t) = n.strip_prefix('\0') {
-                                    return Err(Diag::new("E010", x.span, format!("`{}` isn't a valid expression", t)).note(None, "formats are `{x:.2}`, `{n:>6}`, `{name:<20}` and `{x:>8.2}`; for a plain brace write `{{` or `}}`"));
+                                    return Err(Diag::new("E010", x.span, format!("`{}` isn't a valid expression", t)).note(None, "formats are `{x:.2}`, `{n:>6}`, `{n:02}`, `{s:*^9}`, `{x:+.1}`, `{name:<20}` and `{x:>8.2}`; for a plain brace write `{{` or `}}`"));
                                 }
                             }
                             let mut h = self.expr(x, None)?;
@@ -2545,8 +2564,9 @@ impl<'a> Checker<'a> {
                 let f = v.iter().map(|(k, x)| (field_name(k).unwrap(), x.clone())).collect();
                 self.expr(&Expr { k: ExprKind::Struct(s, f), span: sp }, want)
             }
-            // `{name: k, n: 3}` with names that aren't variables is a record.
-            ExprKind::Map(v) if want.is_none() && !v.is_empty() && v.iter().all(|x| matches!(&x.0.k, ExprKind::Name(n) if self.lookup(n).is_none() && !self.consts.contains_key(n))) => {
+            // `{name: k, n: 3}` with names that aren't variables is a record, and so is `{name: name, n: n}`:
+            // a map from each value to itself would have no use.
+            ExprKind::Map(v) if want.is_none() && !v.is_empty() && v.iter().all(|x| matches!(&x.0.k, ExprKind::Name(n) if same_expr(&x.0, &x.1) || self.lookup(n).is_none() && !self.consts.contains_key(n))) => {
                 let v: Vec<_> = v.iter().map(|x| (x.0.clone(), &x.1)).collect();
                 self.record(&v, sp)
             }

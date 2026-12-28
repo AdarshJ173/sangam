@@ -276,7 +276,7 @@ use `for`. Every `flow` above works with `for` too.
   `xs[xs.len() // 2]`, `hist[int(ms) // 50 * 50]`. `x ** 2` is a power,
   and `-7 % 3` is `2`. After a value `//` always divides; comments start with `#`. `int(x)`, `float(x)`, `str(x)` and `round(x, 2)` convert; `round(x)` is an int.
 - `&& || !` or `and or not`, `x in xs`, `x not in xs`. `if name { .. }` asks whether text, an array or a map isn't
-  empty. A field that no `min=` or `max=` has reached prints as `null` and stops the program when it is used:
+  empty. A field that no `min=` or `max=` has reached prints as `null` and stops the program when it is used (so does one whose largest value is `-inf`):
   `s.get("fastest", 0)`. Strings compare by bytes with `<` and `==`.
 - Much of Python's spelling works too: `xs[:3]`, `xs[-1]`, `s[:-1]`, `a if c else b`, `{k: v for k, v in m}`, `sorted(xs, key=lambda r: -r.n)`,
   `enumerate(xs)`, `len(xs)`, `f"{x}"`, `s.strip()`, `", ".join(xs)`, `xs.append(x)`. Blocks still need braces.
@@ -315,6 +315,6 @@ use `for`. Every `flow` above works with `for` too.
   where its text says: `write("out/{region}.csv", text)` allows any `out/*.csv`.
 - Functions: `print eprint len abs min max sqrt floor ceil round exp ln log2 log10 sin cos tan atan2 pow
   hash to_json fail`. `json_parts(text)` gives any JSON object's fields, or an array's elements, as JSON text by name. `print(a, b)` puts a space between values.
-- `struct P { x: int, y: float = 0.0 }`, made with `P { x: 1 }`. Assigning or passing copies,
+- `struct P { x: int, y: float = 0.0 }`, made with `P { x: 1 }`. Assigning, passing or putting into a list copies,
   so `var g = groups[k]` and then `g.push(x)` is an error: write `groups[k].push(x)`, or `groups[k].copy()` for a copy on purpose. A
   parameter is changed only with `mut`, written at both ends: `fn f(mut xs: [int])`, `f(mut xs)`.

@@ -25,15 +25,15 @@ fn check(v: [P], kind: int) {
     ints.sort()
     floats.sort()
     strs.sort()
-    var a = v
+    var a = v.copy()
     a.sort(by: it.k)
-    var b = v
+    var b = v.copy()
     b.sort(by: it.f)
-    var c = v
+    var c = v.copy()
     c.sort(by: it.s)
-    var d = v
+    var d = v.copy()
     d.sort(by: it.s, -it.k)
-    var e = v
+    var e = v.copy()
     e.sort(by: -it.f)
     var x = 0
     var n = 0

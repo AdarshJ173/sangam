@@ -94,7 +94,7 @@ pub unsafe extern "C" fn rt_put_percent(c: C) {
 pub unsafe extern "C" fn rt_commas(c: C) {
     let from = (*c).pad;
     let v = (*c).sink();
-    let s = from + v[from..].starts_with(b"-") as usize;
+    let s = from + v[from..].starts_with(b"-") as usize + v[from..].starts_with(b"+") as usize;
     let n = v[s..].iter().take_while(|b| b.is_ascii_digit()).count();
     let mut i = n;
     while i > 3 {
@@ -106,16 +106,20 @@ pub unsafe extern "C" fn rt_commas(c: C) {
 pub unsafe extern "C" fn rt_pad(c: C, w: usize, align: i64) {
     let from = (*c).pad;
     let v = (*c).sink();
+    if align >> 16 != 0 && !v[from..].starts_with(b"-") {
+        v.insert(from, b'+');
+    }
+    let (fill, align) = ((align >> 8) as u8, align & 255);
     let n = v[from..].iter().filter(|b| **b as i8 >= -0x40).count();
     let gap = w.saturating_sub(n);
     if align == 3 {
         // After the sign, as in `-07`.
-        let at = from + v[from..].starts_with(b"-") as usize;
+        let at = from + v[from..].starts_with(b"-") as usize + v[from..].starts_with(b"+") as usize;
         v.splice(at..at, std::iter::repeat_n(b'0', gap));
         return;
     }
     let left = match align { 0 => 0, 1 => gap, _ => gap / 2 };
-    v.extend(std::iter::repeat_n(b' ', gap));
+    v.extend(std::iter::repeat_n(fill, gap));
     v[from..].rotate_right(left);
 }
 pub unsafe extern "C" fn rt_put_str(c: C, p: *const u8, n: usize) {

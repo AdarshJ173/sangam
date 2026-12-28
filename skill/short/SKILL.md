@@ -66,7 +66,8 @@ flow p in files("src/**/*.{c,h}"): ..               # and inside it `for i, line
 - `#` starts a comment; `//` divides, as in Python. `None` and `try` don't exist: give fields and variables a start value.
 - `s.byte_len()` is the size in bytes. `len(s)` counts characters, as in Python.
 - `b = a` copies a list, map or record. Changing `b` or `a` after that is an error, since Python would change both: write
-  `groups[k].append(x)`, or `b = a.copy()` for a copy on purpose.
+  `groups[k].append(x)`, or `b = a.copy()` for a copy on purpose. What is put into a list or map (`rows.append(cur)`, `{"x": a}`) is copied
+  as it is then: changing `cur` afterwards doesn't change `rows`.
 - Parameters need types: `def f(a: int, b: [str], c: {str: float}) -> (int, str):`. `def main(path: str, top: int = 10) reads path:` takes
   arguments: `sangam run job.sgm app.jsonl --top 5`.
 - `{ .. }` around a block works in place of `:` and indentation. Errors name the line and usually the fix; `sangam fix job.sgm` applies it.

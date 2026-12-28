@@ -1415,10 +1415,17 @@ fn format_spec(t: &str) -> Option<(usize, Fmt)> {
     if s.is_empty() || t[c + 1..].starts_with(':') {
         return None;
     }
-    let mut f = Fmt { dec: None, width: 0, align: 0, comma: false, percent: false };
-    if let Some(a) = s.chars().next().filter(|a| "<>^".contains(*a)) {
+    let mut f = Fmt { dec: None, width: 0, align: 0, fill: b' ', plus: false, comma: false, percent: false };
+    if let [c @ b' '..=b'~', a @ (b'<' | b'>' | b'^'), ..] = s.as_bytes() {
+        (f.fill, f.align) = (*c, *a);
+        s = &s[2..];
+    } else if let Some(a) = s.chars().next().filter(|a| "<>^".contains(*a)) {
         f.align = a as u8;
         s = &s[1..];
+    }
+    if let Some(r) = s.strip_prefix('+') {
+        f.plus = true;
+        s = r;
     }
     // Python's letter for the type says nothing new.
     let kind = s.chars().last().filter(|c| "sdf%".contains(*c));
@@ -1430,10 +1437,11 @@ fn format_spec(t: &str) -> Option<(usize, Fmt)> {
     let w = match w.strip_suffix(',') { Some(w) => { f.comma = true; w } None => w };
     if !w.is_empty() {
         f.width = w.parse().ok().filter(|w| *w <= 10_000)?;
-        if w.starts_with('0') && f.width > 0 {
-            f.align = b'0';
+        if w.starts_with('0') && f.width > 0 && f.fill == b' ' {
+            f.fill = b'0';
+            f.align = if f.align == 0 { b'0' } else { f.align };
         }
-    } else if f.align != 0 || d.is_none() && !f.comma && kind.is_none() {
+    } else if f.align != 0 || d.is_none() && !f.comma && !f.plus && kind.is_none() {
         return None;
     }
     if let Some(d) = d {

@@ -2223,7 +2223,7 @@ impl<'h> Lower<'h> {
                     self.rt(rf::rt_put_str as usize, &[a, n], None);
                 }
                 Piece::Val(e, f) => {
-                    let pad = f.filter(|f| f.width > 0 || f.comma);
+                    let pad = f.filter(|f| f.width > 0 || f.comma || f.plus);
                     if pad.is_some() {
                         self.rt(rf::rt_pad_from as usize, &[], None);
                     }
@@ -2234,10 +2234,10 @@ impl<'h> Lower<'h> {
                     if f.is_some_and(|f| f.comma) {
                         self.rt(rf::rt_commas as usize, &[], None);
                     }
-                    if let Some(f) = pad.filter(|f| f.width > 0) {
+                    if let Some(f) = pad.filter(|f| f.width > 0 || f.plus) {
                         let right = matches!(e.ty, INT | FLOAT);
                         let a = match f.align { b'<' => 0, b'>' => 1, b'^' => 2, b'0' => 3, _ => right as i64 };
-                        let (w, a) = (self.int(f.width as i64), self.int(a));
+                        let (w, a) = (self.int(f.width as i64), self.int(a | (f.fill as i64) << 8 | (f.plus as i64) << 16));
                         self.rt(rf::rt_pad as usize, &[w, a], None);
                     }
                 }

@@ -1,2 +1,0 @@
-// From round 5: agents write Python's `{x:0>2}` or `{x:02}` for a month or an hour. Expected: 07 and 07. Got: error E010.
-fn main() { let m = 7; print("{m:02}"); print("{m:0>2}") }

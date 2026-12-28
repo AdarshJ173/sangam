@@ -41,3 +41,6 @@ for i, (svc, xs) in enumerate(sorted(by_svc.items()), 1):
     total += len(xs)
     print("%d. %s %d" % (i, svc, len(xs)))
 print(total, round(math.sqrt(total), 2))
+for m in [7, 12, -3]:
+    print(f"{m:02}|{m:0>4}|{m:+}|{m:+05d}|{m:_^7}|{m / 8:+.2f}|{m / 8:+.1%}|{m:*<5}|{m * 12345:+,}")
+print(f"{'ab':*^9}|{'ab':->5}|{'é':.<4}|")

@@ -131,3 +131,11 @@ test "truth and pairs" {
     let k, n = c.items()[1]
     assert k == "a" and n == 1
 }
+test "a record from variables of the same names" {
+    let hash = "ab12"
+    let area = "net"
+    rows = []
+    rows.append({hash: hash, area: area})
+    rows.append({"hash": "x", "area": area})
+    assert rows[0].area == "net" and rows[1].hash == "x"
+}

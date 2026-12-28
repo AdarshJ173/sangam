@@ -46,6 +46,10 @@ pub struct Fmt {
     pub width: u32,
     /// `<`, `>`, `^`, `0` for zeros in front, or 0: numbers to the right, everything else to the left.
     pub align: u8,
+    /// What fills the room, as in `{n:0>2}` and `{s:*^20}`.
+    pub fill: u8,
+    /// `{x:+.1f}`: a sign in front of positive numbers too.
+    pub plus: bool,
     /// `{n:,}`: commas between thousands.
     pub comma: bool,
     /// `{x:.1%}`: a share as a percentage.
