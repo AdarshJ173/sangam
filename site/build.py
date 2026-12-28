@@ -3,6 +3,7 @@
 
     python3 site/build.py            # needs Python 3.9 or later and git, nothing else
     python3 -m http.server -d site/dist 8000
+    python3 site/build.py --flat     # all pages in one folder, for a host that shows files as they are
 
 A page is HTML with {{ expressions }} that see `f` (facts.py) and the functions below.
 """
@@ -13,7 +14,8 @@ sys.path.insert(0, HERE)
 import facts
 
 C = json.load(open(os.path.join(HERE, "config.json")))
-DIST = os.path.join(HERE, "dist")
+FLAT = "--flat" in sys.argv
+DIST = os.path.join(HERE, "dist-flat" if FLAT else "dist")
 f = facts.load()
 esc = html.escape
 
@@ -65,6 +67,8 @@ ROOT = ""  # set for each page: the way back to the top
 
 
 def url(p=""):
+    if FLAT:
+        return re.sub(r"/$", ".html", p) or "index.html"
     return ROOT + p or "./"
 
 
@@ -397,7 +401,7 @@ def main():
             nav += f'<a href="{url("sangam-paper.pdf")}">Paper</a>'
         inner = fill(body)
         page = fill(layout, name=name, meta=meta, address=address, nav=nav, body=inner, stamp=stamp, data=structured(name, meta, address) if name != "404" else "")
-        target = os.path.join(DIST, "404.html" if name == "404" else where + "index.html")
+        target = os.path.join(DIST, f"{name}.html" if FLAT or name == "404" else where + "index.html")
         os.makedirs(os.path.dirname(target), exist_ok=True)
         open(target, "w", encoding="utf-8").write(page)
         if name != "404":

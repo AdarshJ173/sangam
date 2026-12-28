@@ -3,4 +3,4 @@
 /bench/data/
 /bench/rust/target/
 __pycache__/
-/site/dist/
+/site/dist*/
