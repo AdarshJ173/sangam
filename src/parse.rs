@@ -20,6 +20,8 @@ pub struct Parser<'a> {
     /// Structs written in place, as in `{str: {n: int, worst: float}}`.
     anon: Vec<Struct>,
     pats: crate::py::Patterns,
+    /// How far the line is indented that the statement at hand starts on.
+    margin: usize,
 }
 type R<T> = Result<T, Diag>;
 
@@ -32,7 +34,7 @@ pub fn parse(src: &str) -> (Program, Vec<Diag>) {
             return (Program::default(), errs);
         }
     };
-    let mut p = Parser { src, t, p: 0, errs, no_struct: false, nest: 0, no_if: false, lambda: None, anon: vec![], pats: Default::default() };
+    let mut p = Parser { src, t, p: 0, errs, no_struct: false, nest: 0, no_if: false, lambda: None, anon: vec![], pats: Default::default(), margin: 0 };
     let mut prog = p.program();
     prog.structs.append(&mut p.anon);
     (prog, p.errs)
@@ -123,6 +125,14 @@ impl<'a> Parser<'a> {
             let start = self.p;
             if !["fn", "struct", "test", "const", "pub", "import", "use", "from", "def", "function", "func", "class", "enum", "impl", "type", "#"].iter().any(|k| self.at(k)) {
                 // Statements on their own are the program.
+                if self.at("if") && matches!(&self.t[self.p + 1].tok, Tok::Ident(n) if n == "__name__") {
+                    // `if __name__ == "__main__": main()`: `main` runs by itself.
+                    if let Err(d) = self.stmt() {
+                        self.errs.push(d);
+                        self.skip_line();
+                    }
+                    continue;
+                }
                 match self.stmt() {
                     Ok(s) => {
                         if !matches!(self.cur(), Tok::Newline | Tok::Eof | Tok::Ident(_)) && !self.at(";") {
@@ -207,6 +217,7 @@ impl<'a> Parser<'a> {
 
     fn item(&mut self, pr: &mut Program) -> R<()> {
         let sp = self.span();
+        self.margin = self.indent(sp).0;
         if self.at("pub") {
             return Err(Diag::new("E011", sp, "there is no `pub`: everything in a file is visible").fix("remove `pub`", Span { lo: sp.lo, hi: self.t[self.p + 1].span.lo }, ""));
         }
@@ -271,7 +282,10 @@ impl<'a> Parser<'a> {
                 // `reads` may stand on either side of the result's type.
                 ret = Some(self.ty()?);
             }
-            let body = self.block("the function's body")?;
+            let mut body = self.block("the function's body")?;
+            for p in params.iter().filter(|p| !p.mutable) {
+                own(&p.name, &mut body);
+            }
             pr.fns.push(Fn { name, params, ret, reads, writes, body, sig_end, whole: sp.to(self.prev()) });
             return Ok(());
         }
@@ -376,7 +390,7 @@ impl<'a> Parser<'a> {
         let s = self.span();
         if self.eat(":") {
             if matches!(self.cur(), Tok::Newline) {
-                return Err(Diag::new("E010", s, format!("{} goes in braces, not after `:`", what)).fix("open it with `{`, and close it with `}` after its last line", s, " {"));
+                return self.indented(s, what);
             }
             // `if n > 5: print(n)` on one line.
             let old = std::mem::replace(&mut self.no_struct, false);
@@ -421,6 +435,57 @@ impl<'a> Parser<'a> {
         self.no_struct = old;
         Ok(Block { stmts, span: s.to(self.prev()) })
     }
+    /// How far the line of this place is indented, and whether the place is the first thing on it.
+    fn indent(&self, at: Span) -> (usize, bool) {
+        let b = &self.src.as_bytes()[..at.lo as usize];
+        let line = &b[b.iter().rposition(|c| *c == b'\n').map_or(0, |i| i + 1)..];
+        let blank = line.iter().take_while(|c| matches!(c, b' ' | b'\t')).count();
+        (line[..blank].iter().fold(0, |n, c| if *c == b'\t' { (n / 8 + 1) * 8 } else { n + 1 }), blank == line.len())
+    }
+    /// A block after `:`, as in Python: the lines indented further than the one it belongs to.
+    fn indented(&mut self, colon: Span, what: &str) -> R<Block> {
+        let base = self.margin;
+        let old = std::mem::replace(&mut self.no_struct, false);
+        let mut stmts = vec![];
+        let mut col = None;
+        let r = loop {
+            let save = self.p;
+            self.nl();
+            let (at, first) = self.indent(self.span());
+            let end = matches!(self.cur(), Tok::Eof) || self.at("}");
+            if first || end {
+                if end || at <= base {
+                    self.p = save;
+                    break if col.is_none() { Err(Diag::new("E010", colon, format!("{} is missing: indent it, or put it in braces", what))) } else { Ok(()) };
+                }
+                let col = *col.get_or_insert(at);
+                if at != col {
+                    self.errs.push(Diag::new("E010", self.span(), format!("this line is indented by {}, and the block's first line by {}", at, col)));
+                }
+            }
+            let start = self.p;
+            match self.stmt() {
+                Ok(st) => {
+                    if !matches!(self.cur(), Tok::Newline | Tok::Eof | Tok::Ident(_)) && !self.at("}") && !self.at(";") {
+                        self.errs.push(Diag::new("E010", self.span(), format!("expected the end of the statement, found {}", self.found())));
+                        self.skip_line();
+                    }
+                    stmts.push(st)
+                }
+                Err(d) => {
+                    self.errs.push(d);
+                    if self.p == start {
+                        self.bump();
+                    }
+                    self.skip_line();
+                }
+            }
+        };
+        self.no_struct = old;
+        self.margin = base;
+        r?;
+        Ok(Block { stmts, span: colon.to(self.prev()) })
+    }
     fn skip_line(&mut self) {
         let mut d = 0i32;
         while !matches!(self.cur(), Tok::Eof) {
@@ -446,6 +511,7 @@ impl<'a> Parser<'a> {
 
     fn stmt(&mut self) -> R<Stmt> {
         let s = self.span();
+        self.margin = self.indent(s).0;
         let mk = |k, e: Span| Stmt { k, span: s.to(e) };
         if self.at("let") || self.at("var") {
             let mut mutable = self.at("var");
@@ -506,7 +572,8 @@ impl<'a> Parser<'a> {
             }
             self.expect("in", "after the loop variable")?;
             let it = self.header()?;
-            let body = self.block("the loop's body")?;
+            let mut body = self.block("the loop's body")?;
+            names.iter().for_each(|n| own(n, &mut body));
             return Ok(mk(StmtKind::For { flow, names, it, body }, self.prev()));
         }
         if self.eat("return") {
@@ -570,11 +637,15 @@ impl<'a> Parser<'a> {
         let s = self.span();
         self.expect("if", "")?;
         let c = self.header()?;
+        let margin = self.margin;
+        let braces = self.at("{");
         let t = self.block("the `if` body")?;
-        // `else` may start the next line.
+        self.margin = margin;
+        // `else` may start the next line. After indented lines it belongs to the `if` that it stands under.
         let save = self.p;
         self.nl();
-        if !self.at("else") && !self.at("elif") {
+        let (at, first) = self.indent(self.span());
+        if !self.at("else") && !self.at("elif") || !braces && first && at != margin {
             self.p = save;
             return Ok(Stmt { k: StmtKind::If(c, t, None), span: s.to(self.prev()) });
         }
@@ -958,7 +1029,7 @@ impl<'a> Parser<'a> {
                                 None => (h.hi as usize, None),
                             };
                             let sub = lex(self.src, h.lo as usize, end)?;
-                            let mut sp = Parser { src: self.src, t: sub, p: 0, errs: vec![], no_struct: false, nest: self.nest, no_if: false, lambda: self.lambda.clone(), anon: vec![], pats: self.pats.clone() };
+                            let mut sp = Parser { src: self.src, t: sub, p: 0, errs: vec![], no_struct: false, nest: self.nest, no_if: false, lambda: self.lambda.clone(), anon: vec![], pats: self.pats.clone(), margin: self.margin };
                             let e = if matches!(sp.cur(), Tok::Newline | Tok::Eof) { Err(Diag::new("E010", h, "empty `{}` in a string").fix("write plain braces", Span { lo: h.lo - 1, hi: h.hi + 1 }, "{{}}")) } else { sp.expr() };
                             self.anon.append(&mut sp.anon);
                             match e {
@@ -1225,4 +1296,28 @@ fn take_apart(span: Span, to: Vec<Option<Expr>>, e: Expr, new: Option<bool>) -> 
         });
     }
     st(StmtKind::Group(out))
+}
+
+/// `line = line.strip()` on a loop variable or parameter: the body then works on its own copy.
+fn own(name: &Name, body: &mut Block) {
+    fn set(name: &str, b: &Block) -> bool {
+        for s in &b.stmts {
+            if match &s.k {
+                StmtKind::Let { name: n, .. } if n.s == name => return false,
+                StmtKind::Assign(Expr { k: ExprKind::Name(n), .. }, op, _) => n == name && *op == AssignOp::Set,
+                StmtKind::If(_, a, b) => set(name, a) || b.as_ref().is_some_and(|b| set(name, b)),
+                StmtKind::While(_, b) => set(name, b),
+                StmtKind::For { names, body, .. } => !names.iter().any(|n| n.s == name) && set(name, body),
+                StmtKind::Group(v) => set(name, &Block { stmts: v.clone(), span: b.span }),
+                _ => false,
+            } {
+                return true;
+            }
+        }
+        false
+    }
+    if set(&name.s, body) {
+        let e = Expr { k: ExprKind::Name(name.s.clone()), span: name.span };
+        body.stmts.insert(0, Stmt { k: StmtKind::Let { mutable: true, name: name.clone(), ty: None, e }, span: name.span });
+    }
 }

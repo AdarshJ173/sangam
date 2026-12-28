@@ -1,0 +1,74 @@
+import re
+
+def grade(n: int) -> str:
+    if n > 90:
+        g = "A"
+    elif n > 50:
+        g = "B"
+    else:
+        g = "C"
+    n = n + 1
+    return g + str(n)
+
+test "blocks by indentation, names without let":
+    assert grade(95) == "A96" and grade(60) == "B61" and grade(1) == "C2"
+    a, b = 1, 2
+    a, b = b, a
+    assert a == 2 and b == 1
+    last = 0
+    seen = {}
+    for i in range(5):
+        if i % 2 == 0:
+            last = i
+            for j in range(3):
+                if j == i: seen[i] += (j
+              + 1)
+
+        # a comment at any place
+      # and another
+        x = i * 2.5
+        if i > 3: break
+        else: y = [i]
+    assert [i for i in range(10, 0, -3)] == [10, 7, 4, 1] and list(range(3)) == [0, 1, 2] and list(range(5, 2)) == [] and list(range(-4, 5, 4)) == [-4, 0, 4]
+    down = []
+    for i in range(len(seen) + 2, -1, -1): down.append(i)
+    assert len(down) == 4 + len(seen) - 1
+    assert last == 4 and x == 10.0 and seen[2] == 3 and y == [3]
+    if a == 0:
+        if b == 7:
+            assert false
+    else:
+        a = 9
+    assert a == 9
+    if a == 1:
+        assert false
+    else:
+        words = {}
+        words["k"].append(1)
+    assert words["k"] == [1]
+    n = 0
+    flow i in range(1000):
+        if i % 3 == 0:
+            k = i
+        else:
+            k = 1
+        i = k + 1
+        n += i
+    assert n == 334 + sum(range(0, 1000, 3)) + 666 * 2
+    for w in [" a", "b "]:
+        w = w.strip()
+        if w == "a": w = "c"; n = 1; n += 1
+        words[w].append(n)
+    assert words == {"k": [1], "c": [2], "b": [2]}
+
+test "both kinds of block" {
+    for i in 0..2 {
+        if i == 0: j = i
+        while j < 5:
+            j += 1
+        assert j == 5
+    }
+    s = 0
+    for i in range(3): s += i
+    assert s == 3
+}

@@ -20,6 +20,8 @@ struct FlowCtx {
     reads: Vec<(VarId, Span)>,
     /// The loop's own index over a range, for `out[i] = e`.
     index: Option<VarId>,
+    /// Where its body's names begin in `scopes`.
+    level: usize,
     /// See `Flow`.
     opens: bool,
     calls: Vec<FnId>,
@@ -56,6 +58,9 @@ pub struct Checker<'a> {
     shapes: Vec<(u32, String, Shape)>,
     scans: Vec<Struct>,
     new: bool,
+    /// Variables that a nested block was the first to assign: declared at the start of the function's body, or of
+    /// the `flow`'s, which the number names.
+    hoisted: Vec<(usize, HS)>,
     /// Whole numbers are wanted from the next expression, so `/` between ints drops the fraction there: 1 if
     /// that is only so when it is a division itself, 2 if also in the parts of a sum or product.
     cut: u8,
@@ -206,7 +211,7 @@ pub fn check(src: &str, p: Program) -> (Hir, Vec<Diag>) {
         let mut c = Checker {
             src, types: Types::default(), struct_ids: HashMap::new(), sigs: vec![], fn_ids: HashMap::new(), consts: HashMap::new(), errs: vec![],
             vars: vec![], scopes: vec![], flows: vec![], looping: vec![], loops: 0, ret: VOID, cur: 0, calls: vec![], effects: vec![], outs: vec![], texts: HashMap::new(),
-            written: HashMap::new(), loose: HashMap::new(), shapes, scans, new: false, cut: 0,
+            written: HashMap::new(), loose: HashMap::new(), shapes, scans, new: false, hoisted: vec![], cut: 0,
         };
         for (i, (at, name, s)) in c.shapes.iter().enumerate().filter(|s| s.1 .2.known()) {
             let same = c.shapes[..i].iter().filter(|s| s.1 == *name).count();
@@ -341,7 +346,7 @@ impl<'a> Checker<'a> {
                 let sp = f.reads.iter().chain(&f.writes).next().unwrap().span;
                 self.errs.push(Diag::new("E040", sp, "only `main` declares `reads` and `writes`; the list covers everything it calls"));
             }
-            let body = self.block(&f.body);
+            let body = self.body(&f.body);
             if self.ret != VOID && self.ret != ERR && !returns(&f.body) {
                 let end = Span { lo: f.body.span.hi - 1, hi: f.body.span.hi };
                 self.errs.push(Diag::new("E025", end, format!("`{}` should return {}, but it can reach its end without `return`", f.name.s, self.types.name(self.ret))));
@@ -362,7 +367,7 @@ impl<'a> Checker<'a> {
         for t in &p.tests {
             let id = h.fns.len() as u32;
             self.start_fn(id, VOID);
-            let body = self.block(&t.body);
+            let body = self.body(&t.body);
             h.fns.push(HFn { name: format!("test {}", t.name), vars: std::mem::take(&mut self.vars), params: vec![], ret: VOID, body, reads: vec![], writes: vec![], span: t.span, whole: t.span, test: Some(t.name.clone()), defaults: vec![] });
         }
         let reads = self.check_effects(&p);
@@ -713,6 +718,48 @@ impl<'a> Checker<'a> {
                 Shape::Is(TyKind::Named(name))
             }
         })
+    }
+
+    /// A function's.
+    fn body(&mut self, b: &Block) -> Vec<HS> {
+        let mut v = self.block(b);
+        let mut out = self.starts(0);
+        out.append(&mut v);
+        out
+    }
+    fn starts(&mut self, level: usize) -> Vec<HS> {
+        let (a, b) = std::mem::take(&mut self.hoisted).into_iter().partition(|h| h.0 == level);
+        self.hoisted = b;
+        let a: Vec<(usize, HS)> = a;
+        a.into_iter().map(|h| h.1).collect()
+    }
+    /// How often a name stands in the program.
+    fn times(&self, n: &str) -> usize {
+        let word = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '_');
+        self.src.match_indices(n).filter(|(i, _)| !word(self.src[..*i].chars().next_back()) && !word(self.src[i + n.len()..].chars().next())).count()
+    }
+    /// `x = 1` with no `x` so far declares it, for the whole function as in Python.
+    fn first_set(&mut self, name: &Name, e: &Expr, span: Span, out: &mut Vec<HS>) -> R<()> {
+        let level = self.flows.last().map_or(0, |f| f.level);
+        let from = out.len();
+        let vars = self.vars.len();
+        self.stmt(&Stmt { k: StmtKind::Let { mutable: true, name: name.clone(), ty: None, e: e.clone() }, span }, out)?;
+        if self.scopes.len() <= level + 2 {
+            return Ok(());
+        }
+        let known = self.scopes.last_mut().unwrap().pop().unwrap();
+        self.scopes[level].push(known);
+        for h in &mut out[from..] {
+            if let SK::Let(v, x) = &h.k {
+                let (v, t) = (*v, x.ty);
+                if v as usize >= vars && self.vars[v as usize].name == name.s {
+                    self.hoisted.push((level, HS { k: SK::Let(v, self.blank(t, span)), span }));
+                    let SK::Let(_, x) = std::mem::replace(&mut h.k, SK::Break) else { unreachable!() };
+                    h.k = SK::Assign(Place { root: v, proj: vec![], ty: t, span: name.span }, AssignOp::Set, x);
+                }
+            }
+        }
+        Ok(())
     }
 
     fn block(&mut self, b: &Block) -> Vec<HS> {
@@ -1127,12 +1174,9 @@ impl<'a> Checker<'a> {
             }
             StmtKind::Assign(l, op, r) => {
                 if let (ExprKind::Name(n), AssignOp::Set) = (&l.k, op) {
-                    if self.lookup(n).is_none() && closest(n, self.scopes.iter().flatten().map(|(n, _)| n.as_str())).is_none() {
-                        // Go on as if it had been declared, so that it's one error and one fix.
-                        let e = self.expr(r, None);
-                        let t = self.err(e).map_or(ERR, |h| h.ty);
-                        self.declare(&Name { s: n.clone(), span: l.span }, t, true);
-                        return Err(Diag::new("E020", l.span, format!("there is no variable `{}` here", n)).fix("declare it with `var`", Span { lo: l.span.lo, hi: l.span.lo }, "var "));
+                    // A name that comes up only here and is close to another is a slip.
+                    if self.lookup(n).is_none() && (self.times(n) > 1 || closest(n, self.scopes.iter().flatten().map(|(n, _)| n.as_str())).is_none()) {
+                        return self.first_set(&Name { s: n.clone(), span: l.span }, r, sp, out);
                     }
                 }
                 let start = match op {
@@ -1398,7 +1442,7 @@ impl<'a> Checker<'a> {
             return Err(Diag::new("E032", it.span, "`flow` goes over ranges, arrays and files, not maps").fix("use `for`", Span { lo: sp.lo, hi: sp.lo + 4 }, "for"));
         }
         if flow {
-            self.flows.push(FlowCtx { accs: vec![], reads: vec![], index: None, opens: false, calls: vec![] });
+            self.flows.push(FlowCtx { accs: vec![], reads: vec![], index: None, level: self.scopes.len(), opens: false, calls: vec![] });
         }
         let old_loops = self.loops;
         self.loops = if flow { 0 } else { old_loops + 1 };
@@ -1463,6 +1507,9 @@ impl<'a> Checker<'a> {
             self.flows.last_mut().unwrap().index = idx;
         }
         let mut b = body(self);
+        if flow {
+            lets.append(&mut self.starts(self.scopes.len() - 1));
+        }
         if !lets.is_empty() {
             lets.append(&mut b);
             b = lets;
@@ -2766,7 +2813,26 @@ impl<'a> Checker<'a> {
                 mk(Bi::Fail, v, VOID)
             }
             "json" | "csv" | "lines" | "scan" | "blocks" => Err(Diag::new("E022", sp, format!("`{}` is a stream of records; loop over it", n)).note(None, "`flow r in json(path, Record) { ... }`, or `[r.field for r in json(path, Record)]` for an array")),
-            "range" => Err(Diag::new("E020", ns, "write a range as `a..b`").fix("use `a..b`", sp, match a.len() { 1 => format!("0..{}", self.text(a[0].e.span)), 2 => format!("{}..{}", self.text(a[0].e.span), self.text(a[1].e.span)), _ => "0..n".into() })),
+            // As a value, or with a step: the numbers in an array.
+            "range" if matches!(a.len(), 1..=3) => {
+                let e = |k| Expr { k, span: sp };
+                let bin = |op, a: Expr, b: Expr| Expr { k: ExprKind::Bin(op, Box::new(a), Box::new(b)), span: sp };
+                let x = || e(ExprKind::Name("range at".into()));
+                let lo = if a.len() == 1 { e(ExprKind::Int(0)) } else { a[0].e.clone() };
+                let hi = a[(a.len() > 1) as usize].e.clone();
+                let step = match a.get(2).map(|s| &s.e.k) {
+                    None => 1,
+                    Some(ExprKind::Int(k)) if *k != 0 => *k,
+                    Some(ExprKind::Neg(k)) if matches!(k.k, ExprKind::Int(1..)) => if let ExprKind::Int(k) = k.k { -k } else { 1 },
+                    _ => return Err(Diag::new("E023", a[2].e.span, "write the step out as a number, such as 2 or -1").note(None, "for another step, use `while`")),
+                };
+                let (up, down) = if step > 0 { (hi, lo.clone()) } else { (lo.clone(), hi) };
+                let far = bin(BinOp::Add, bin(BinOp::Sub, up, down), e(ExprKind::Int(step.abs() - 1)));
+                let n = e(ExprKind::Call(Box::new(e(ExprKind::Name("int".into()))), vec![Arg { name: None, mutable: None, e: bin(BinOp::Div, far, e(ExprKind::Int(step.abs()))) }]));
+                let v = bin(BinOp::Add, lo, bin(BinOp::Mul, x(), e(ExprKind::Int(step))));
+                let all = ExprKind::Comp(Box::new(v), vec![Name { s: "range at".into(), span: sp }], Box::new(e(ExprKind::Range(Box::new(e(ExprKind::Int(0))), Box::new(n), false))), None);
+                self.expr(&e(all), want)
+            }
             "println" => Err(Diag::new("E020", ns, "there is no `println`; `print` ends the line").fix("use `print`", ns, "print")),
             "sorted" | "sum" if !a.is_empty() => {
                 let rest: Vec<Arg> = a[1..].to_vec();
