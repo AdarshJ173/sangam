@@ -19,6 +19,8 @@ the longest stored prefix is loaded and only the rest is read.
 **Unchanged files aren't read at all.** Chunk hashes are kept with the file's device, inode, size,
 modification and change times. If all of those match, the hashes are trusted, as `git status` does. A file
 that changed within the last two seconds isn't trusted, because another change could leave the same times.
+The exception is a JSON file that is one array: its text is walked from start to end on every run, to find where it
+can be cut and that it is closed. An unchanged array of 150 MB took about 50 ms, the same records as JSON lines 11 ms.
 
 **Safety.** Files are written under a temporary name and renamed, so several processes can share the
 directory. Each has a checksum; a damaged one is ignored. Flows that take under 15 ms, that write
