@@ -1,0 +1,12 @@
+//! E022 8
+//! E020 9
+//! E022 5
+fn main() {
+    var by = {}
+    var m = {}
+    m["a"] += 1
+    m[3] += 1
+    total = 0
+    total += m["a"]
+    print(by.len(), total)
+}

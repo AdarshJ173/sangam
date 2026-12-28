@@ -3,6 +3,7 @@
 use crate::ast::*;
 use crate::diag::{Diag, Span};
 use crate::hir::*;
+use crate::shape::{Shape, Step};
 use std::collections::HashMap;
 
 type R<X> = Result<X, Diag>;
@@ -44,6 +45,13 @@ pub struct Checker<'a> {
     calls: Vec<(u32, u32, Span, bool)>,
     /// (function, `r`ead / `w`rite / `p`rint, span, text for a fix, inside a flow)
     effects: Vec<(u32, char, Span, Option<String>, bool)>,
+    /// For variables that start empty and without a type (see `shape.rs`): the types found so far, by where
+    /// the `{}` or `[]` is, the variables of this function, everything learned, and whether this check
+    /// learned something new.
+    written: HashMap<u32, TyX>,
+    loose: HashMap<VarId, usize>,
+    shapes: Vec<(u32, String, Shape)>,
+    new: bool,
 }
 
 /// A type written where a value could stand, as in `from_json(text, [Record])`.
@@ -123,12 +131,29 @@ fn same_expr(a: &Expr, b: &Expr) -> bool {
 }
 
 pub fn check(src: &str, p: Program) -> (Hir, Vec<Diag>) {
-    let mut c = Checker {
-        src, types: Types::default(), struct_ids: HashMap::new(), sigs: vec![], fn_ids: HashMap::new(), consts: HashMap::new(), errs: vec![],
-        vars: vec![], scopes: vec![], flows: vec![], looping: vec![], loops: 0, ret: VOID, cur: 0, calls: vec![], effects: vec![],
-    };
-    let h = c.program(p);
-    (h, c.errs)
+    let mut shapes: Vec<(u32, String, Shape)> = vec![];
+    loop {
+        let mut q = p.clone();
+        let mut c = Checker {
+            src, types: Types::default(), struct_ids: HashMap::new(), sigs: vec![], fn_ids: HashMap::new(), consts: HashMap::new(), errs: vec![],
+            vars: vec![], scopes: vec![], flows: vec![], looping: vec![], loops: 0, ret: VOID, cur: 0, calls: vec![], effects: vec![],
+            written: HashMap::new(), loose: HashMap::new(), shapes, new: false,
+        };
+        for (at, _, s) in c.shapes.iter().filter(|s| s.2.known()) {
+            let t = s.write(Span { lo: *at, hi: *at + 2 }, &mut q.structs);
+            c.written.insert(*at, t);
+        }
+        let h = c.program(q);
+        if !c.new {
+            let mut errs = c.errs;
+            for (at, name, s) in c.shapes.iter().filter(|s| !s.2.known()) {
+                let (what, how) = if matches!(s, Shape::List(_)) { ("array", format!("var {}: [int] = []", name)) } else { ("map", format!("var {}: {{str: int}} = {{}}", name)) };
+                errs.push(Diag::new("E022", Span { lo: *at, hi: *at + 2 }, format!("the type of this empty {} isn't known", what)).note(None, format!("nothing below puts something into it that shows the type; write it: `{}`", how)));
+            }
+            return (h, errs);
+        }
+        shapes = c.shapes;
+    }
 }
 
 impl<'a> Checker<'a> {
@@ -281,6 +306,7 @@ impl<'a> Checker<'a> {
         self.vars.clear();
         self.scopes = vec![vec![]];
         self.flows.clear();
+        self.loose.clear();
         self.looping.clear();
         self.loops = 0;
     }
@@ -407,6 +433,70 @@ impl<'a> Checker<'a> {
         for f in self.flows.iter_mut().skip(d) {
             f.reads.push((v, s));
         }
+    }
+
+    /// Something goes into `l`: if its variable has no written type, what does that say about it?
+    fn learn(&mut self, l: &Expr, with: &Expr, start: Option<&'static str>, push: bool) {
+        let mut path = vec![];
+        let mut e = l;
+        let root = loop {
+            match &e.k {
+                ExprKind::Name(n) => break n,
+                ExprKind::Index(a, i) => {
+                    path.push(Ok(i));
+                    e = a;
+                }
+                ExprKind::Field(a, f) => {
+                    path.push(Err(f));
+                    e = a;
+                }
+                _ => return,
+            }
+        };
+        let Some(i) = self.lookup(root).and_then(|v| self.loose.get(&v).copied()) else { return };
+        // The keys and the value are checked again when the statement is.
+        let (calls, effects, errs, vars) = (self.calls.len(), self.effects.len(), self.errs.len(), self.vars.len());
+        let kind = |me: &mut Self, e: &Expr| match &e.k {
+            ExprKind::Map(v) if v.is_empty() => Some(Shape::Map(None, Box::new(Shape::Unknown))),
+            ExprKind::Array(v) if v.is_empty() => Some(Shape::List(Box::new(Shape::Unknown))),
+            _ => {
+                let t = me.expr(e, None).ok()?.ty;
+                me.shape(t)
+            }
+        };
+        let steps: Option<Vec<Step>> = path.iter().rev().map(|p| match p {
+            Ok(k) => match kind(self, k)? {
+                Shape::Is(t) => Some(Step::Key(t)),
+                _ => None,
+            },
+            Err(f) => Some(Step::Field(f.s.clone())),
+        }).collect();
+        let leaf = kind(self, with);
+        self.calls.truncate(calls);
+        self.effects.truncate(effects);
+        self.errs.truncate(errs);
+        self.vars.truncate(vars);
+        let (Some(steps), Some(mut leaf)) = (steps, leaf) else { return };
+        let start = start.map(|s| match (&leaf, s) {
+            (Shape::Is(TyKind::Named(n)), "min") if n == "float" => "inf",
+            (Shape::Is(TyKind::Named(n)), _) if n == "float" => "-inf",
+            (_, "min") => "int_max",
+            _ => "int_min",
+        });
+        if push {
+            leaf = Shape::List(Box::new(leaf));
+        }
+        let same = self.shapes[..i].iter().filter(|s| s.1 == *root).count();
+        let name = if same > 0 { format!("{}#{}", root, same + 1) } else { root.clone() };
+        self.new |= self.shapes[i].2.learn(&steps, leaf, start, &name);
+    }
+    fn shape(&self, t: Ty) -> Option<Shape> {
+        Some(match self.types.get(t) {
+            T::Void | T::Err => return None,
+            T::Array(e) => Shape::List(Box::new(self.shape(e)?)),
+            T::Map(k, v) => Shape::Map(Some(TyKind::Named(self.types.name(k))), Box::new(self.shape(v)?)),
+            _ => Shape::Is(TyKind::Named(self.types.name(t))),
+        })
     }
 
     fn block(&mut self, b: &Block) -> Vec<HS> {
@@ -633,6 +723,25 @@ impl<'a> Checker<'a> {
             };
         }
         match &s.k {
+            StmtKind::Let { mutable: true, name, ty: None, e } if matches!(&e.k, ExprKind::Map(v) if v.is_empty()) || matches!(&e.k, ExprKind::Array(v) if v.is_empty()) => {
+                let at = e.span.lo;
+                let i = self.shapes.iter().position(|s| s.0 == at).unwrap_or_else(|| {
+                    let u = Box::new(Shape::Unknown);
+                    self.shapes.push((at, name.s.clone(), if matches!(e.k, ExprKind::Map(_)) { Shape::Map(None, u) } else { Shape::List(u) }));
+                    self.shapes.len() - 1
+                });
+                let v = match self.written.get(&at).cloned() {
+                    Some(t) => {
+                        let t = self.ty(&t)?;
+                        let h = self.expr_as(e, t)?;
+                        let v = self.declare(name, t, true);
+                        put!(SK::Let(v, h));
+                        v
+                    }
+                    None => self.declare(name, ERR, true),
+                };
+                self.loose.insert(v, i);
+            }
             StmtKind::Let { mutable, name, ty, e } => {
                 let want = match ty {
                     Some(t) => Some(self.ty(t)?),
@@ -650,6 +759,21 @@ impl<'a> Checker<'a> {
                 put!(SK::Let(v, h));
             }
             StmtKind::Assign(l, op, r) => {
+                if let (ExprKind::Name(n), AssignOp::Set) = (&l.k, op) {
+                    if self.lookup(n).is_none() && closest(n, self.scopes.iter().flatten().map(|(n, _)| n.as_str())).is_none() {
+                        // Go on as if it had been declared, so that it's one error and one fix.
+                        let e = self.expr(r, None);
+                        let t = self.err(e).map_or(ERR, |h| h.ty);
+                        self.declare(&Name { s: n.clone(), span: l.span }, t, true);
+                        return Err(Diag::new("E020", l.span, format!("there is no variable `{}` here", n)).fix("declare it with `var`", Span { lo: l.span.lo, hi: l.span.lo }, "var "));
+                    }
+                }
+                let start = match op {
+                    AssignOp::Max => Some("max"),
+                    AssignOp::Min => Some("min"),
+                    _ => None,
+                };
+                self.learn(l, r, start, false);
                 let p = self.mut_place(l)?;
                 // `x = max(x, e)` and `x = x + e` are merges written the long way.
                 if *op == AssignOp::Set && self.vars[p.root as usize].depth < self.flows.len() {
@@ -710,6 +834,19 @@ impl<'a> Checker<'a> {
             }
             StmtKind::Expr(e) => {
                 if let ExprKind::Method(o, n, a) = &e.k {
+                    if let ("add", [k], true) = (n.s.as_str(), &a[..], is_place(o)) {
+                        // `seen.add(x)`: a set is a map to true.
+                        let at = |k| Expr { k, span: sp };
+                        let set = (at(ExprKind::Index(o.clone(), Box::new(k.e.clone()))), at(ExprKind::Bool(true)));
+                        self.learn(&set.0, &set.1, None, false);
+                        let ty = self.place(o)?.ty;
+                        if matches!(self.types.get(ty), T::Map(_, BOOL)) {
+                            return self.stmt(&Stmt { k: StmtKind::Assign(set.0, AssignOp::Or, set.1), span: sp }, out);
+                        }
+                    }
+                    if let ("push", [v]) = (n.s.as_str(), &a[..]) {
+                        self.learn(o, &v.e, None, true);
+                    }
                     if let Some(k) = self.method_stmt(o, n, a, sp)? {
                         put!(k);
                         return Ok(());

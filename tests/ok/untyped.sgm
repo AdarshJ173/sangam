@@ -1,0 +1,45 @@
+// Variables that start empty: their types come from what goes into them.
+write("/tmp/sangam-u.json", "{{\"d\": \"a\", \"ms\": 2.5, \"id\": 7}}\n{{\"d\": \"b\", \"ms\": -1.0, \"id\": 8}}\n{{\"d\": \"a\", \"ms\": 4.0, \"id\": 7}}\n")
+var n = {}
+var by = {}
+var all = []
+var seen = {}
+var tree = {}
+flow r in json("/tmp/sangam-u.json", {d, ms: float, id: int}) {
+    n[r.d] += 1
+    by[r.d].n += 1
+    by[r.d].worst max= r.ms
+    by[r.d].best min= r.ms
+    by[r.d].times.push(r.ms)
+    by[r.d].users.add(r.id)
+    if r.ms > 0.0 { by[r.d].good += 1 }
+    all.push(r)
+    seen.add(r.id)
+    tree[r.d][r.id] += r.ms
+}
+assert n["a"] == 2 and n["b"] == 1 and all[1].d == "b" and seen.len() == 2 and tree["a"][7] == 6.5
+assert by["b"].worst == -1.0 and by["a"].best == 2.5 and by["a"].times.sorted() == [2.5, 4.0] and by["a"].users.len() == 1 and by["b"].good == 0
+for k, b in by.sorted(by: -it.n, key) { print("{k} {b.n} {b.worst}") }
+
+var words = []
+for w in "b a c a".split(" ") {
+    if w != "c" { words.push(w) }
+}
+words.sort()
+assert words.join("") == "aab"
+var rows = []
+for i in 0..3 { rows.push([i, i * 2]) }
+assert rows[2][1] == 4
+var last = {}
+for w in words { last[w] = rows.len() }
+assert last["b"] == 3 and later() == 1
+fn later() -> int {
+    var n = {}
+    n[3].x += 1
+    n[3].y.push("z")
+    return n[3].x + n[3].y.len() - 1
+}
+var mixed = {}
+mixed["a"] += 1
+mixed["a"] += 0.5
+assert mixed["a"] == 1.5

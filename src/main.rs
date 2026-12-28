@@ -13,6 +13,7 @@ mod parse;
 mod regs;
 mod rt;
 mod run;
+mod shape;
 mod x64;
 
 use diag::{json_str, Diag};
