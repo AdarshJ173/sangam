@@ -1,0 +1,22 @@
+\newcommand{\hband}[3]{\addplot[draw=none,forget plot,name path=h#1#2a] table[x=q,y=#2lo]{gen/fh-#1.dat}; \addplot[draw=none,forget plot,name path=h#1#2b] table[x=q,y=#2hi]{gen/fh-#1.dat}; \addplot[fill=#3!18,draw=none,forget plot] fill between[of=h#1#2a and h#1#2b];}
+\newcommand{\hrace}[1]{\hband{#1}{raw}{rest}\hband{#1}{mem}{duck}\hband{#1}{partmem}{duck}\hband{#1}{sangam}{sangam}
+ \addplot[rest,line width=1pt] table[x=q,y=raw]{gen/fh-#1.dat};
+ \addplot[duck,densely dashed] table[x=q,y=mem]{gen/fh-#1.dat};
+ \addplot[duck,line width=1.2pt] table[x=q,y=partmem]{gen/fh-#1.dat};
+ \addplot[sangam,line width=1.5pt] table[x=q,y=sangam]{gen/fh-#1.dat};}
+\newcommand{\hlab}[4]{\node[anchor=#1,font=\sffamily\tiny,text=ink,align=left,inner sep=1pt] at (axis cs:#2,#3) {#4};}
+\begin{tikzpicture}
+\begin{groupplot}[group style={group size=2 by 1,horizontal sep=8mm},scale only axis,width=0.385\columnwidth,height=40mm,xmin=0.5,xmax=10.3,xtick={1,5,10},xlabel={Questions asked so far}]
+\nextgroupplot[title={936\,MB of JSON},ylabel={Seconds, everything included},ymin=0,ymax=5]
+\hrace{json}
+\hlab{south west}{1.1}{4.15}{DuckDB, all columns}
+\hlab{north west}{5.8}{1.45}{\textbf{DuckDB, only}\\\textbf{needed columns}}
+\hlab{east}{6.3}{2.35}{\textbf{\sys}}
+\nextgroupplot[title={98\,MB of CSV},ymin=0,ymax=1,ytick={0,0.5,1}]
+\hrace{csv}
+\hlab{south west}{5.3}{0.71}{DuckDB, all columns}
+\hlab{south west}{1}{0.29}{\textbf{DuckDB, only needed}}
+\hlab{north west}{5.6}{0.17}{\textbf{\sys}}
+\hlab{west}{5.3}{0.93}{DuckDB, no load}
+\end{groupplot}
+\end{tikzpicture}
