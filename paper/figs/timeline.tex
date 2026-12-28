@@ -1,9 +1,9 @@
 \begin{tikzpicture}
-\begin{axis}[width=\textwidth,height=43mm,xmin=0,xmax=144,ymin=0,ymax=262,xlabel={Minutes since the first commit},ylabel={Commits},xtick={0,20,...,140},ytick={0,100,200},clip=false,grid=major,xmajorgrids=false]
-\fill[wash] (axis cs:0,0) rectangle (axis cs:97.5,262);
-\fill[pyth!9] (axis cs:97.5,0) rectangle (axis cs:144,262);
-\node[anchor=north west,font=\sffamily\scriptsize\bfseries,text=sangam!80!black] at (axis cs:0.6,260) {A language for any small program an agent writes};
-\node[anchor=north west,font=\sffamily\scriptsize\bfseries,text=pyth!55!black] at (axis cs:98.1,260) {Questions over big raw files};
+\begin{axis}[width=\textwidth,height=43mm,xmin=0,xmax=238,ymin=0,ymax=350,xlabel={Minutes since the first commit},ylabel={Commits},xtick={0,20,...,220},ytick={0,100,200,300},clip=false,grid=major,xmajorgrids=false]
+\fill[wash] (axis cs:0,0) rectangle (axis cs:97.5,350);
+\fill[pyth!9] (axis cs:97.5,0) rectangle (axis cs:238,350);
+\node[anchor=north west,font=\sffamily\scriptsize\bfseries,text=sangam!80!black] at (axis cs:0.9,347) {A language for any small program an agent writes};
+\node[anchor=north west,font=\sffamily\scriptsize\bfseries,text=pyth!55!black] at (axis cs:98.4,347) {Questions over big raw files};
 \addplot[const plot,draw=ink,line width=0.9pt] table[x=min,y=n]{gen/commits.dat};
 \addplot[only marks,mark=*,mark size=3.6pt,draw=white,fill=sangam,nodes near coords={\pgfplotspointmeta},point meta=explicit symbolic,every node near coord/.append style={anchor=center,font=\sffamily\tiny\bfseries,text=white,inner sep=0}] table[x=min,y=n,meta=i]{gen/events.dat};
 \end{axis}

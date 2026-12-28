@@ -5,7 +5,7 @@
   flowl/.style={->,draw=soft,line width=0.6pt}, note/.style={text=soft,align=left}]
 % the program
 \node[box,align=left,font=\ttfamily\scriptsize,fill=wash,inner sep=5pt,anchor=north west] (p1) at (0,0)
- {{\color{sangam}\bfseries var} by = \{\}\\{\color{sangam}\bfseries flow} r {\color{sangam}\bfseries in} json("index.jsonl",\\\ \ \ \ \{name, yanked = false\}) \{\\\ \ {\color{sangam}\bfseries if} r.yanked \{ by[r.name] {\color{duck}\bfseries +=} 1 \}\\\}\\{\color{sangam}\bfseries for} c, n {\color{sangam}\bfseries in} by.top(10) \{ print(n, c) \}};
+ {by = \{\}\\{\color{sangam}\bfseries flow} r {\color{sangam}\bfseries in} json("index.jsonl",\\\ \ \ \ \ \ \ \ \{name, yanked = false\}):\\\ \ \ \ {\color{sangam}\bfseries if} r.yanked: by[r.name] {\color{duck}\bfseries +=} 1\\{\color{sangam}\bfseries for} c, n {\color{sangam}\bfseries in} by.top(10): print(n, c)};
 \node[note,anchor=south west,font=\sffamily\scriptsize\bfseries,text=ink] at (p1.north west) {Program 1};
 % the file on its grid
 \foreach \i in {1,...,8} \node[chunk] (c\i) at ({6.35+0.6*\i},-0.32) {$c_{\i}$};
