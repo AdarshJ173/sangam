@@ -188,7 +188,7 @@ def race():
 <script type="application/json">{json.dumps(data, separators=(",", ":")).replace("</", "<" + chr(92) + "/")}</script>
 <div class="controls" hidden>
 <div class="choice" role="group" aria-label="File"><button type="button" aria-pressed="true" data-file="crates">936 MB of JSON</button><button type="button" aria-pressed="false" data-file="covid">98 MB of CSV</button></div>
-<button type="button" class="far" aria-pressed="false" data-far>Go on until DuckDB catches up</button>
+<button type="button" class="far" aria-pressed="false" data-far>Go on past the last question</button>
 </div>
 <div class="plot" role="img" aria-label="Total time against the number of questions asked. After {n} questions: {'; '.join(f"{RACE_NAMES[k]} {sec(v[-1])}" for k, v in shown.items())}.">
 <div class="grid">{ticks}</div>

@@ -147,7 +147,7 @@ for (const fig of $$("[data-race]")) {
     $$("[data-file]", fig).forEach((x) => x.setAttribute("aria-pressed", x === b));
     render(true);
   }));
-  far.addEventListener("click", () => { on = !on; far.setAttribute("aria-pressed", on); far.textContent = on ? "Back to the questions we asked" : "Go on until DuckDB catches up"; render(true); });
+  far.addEventListener("click", () => { on = !on; far.setAttribute("aria-pressed", on); far.textContent = on ? "Back to the questions we asked" : "Go on past the last question"; render(true); });
   $(".plot", fig).addEventListener("pointermove", (e) => {
     if (on || e.pointerType === "touch") return;
     const r = svg.getBoundingClientRect(), i = Math.round(((e.clientX - r.left) / r.width) * all[file].tools.sangam.length);
