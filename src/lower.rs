@@ -2008,7 +2008,19 @@ impl<'h> Lower<'h> {
                     let (a, n) = (self.int(b.as_ptr() as i64), self.int(b.len() as i64));
                     self.rt(rf::rt_put_str as usize, &[a, n], None);
                 }
-                Piece::Val(e, d) => self.put(e.ty, w, *d),
+                Piece::Val(e, f) => {
+                    let pad = f.filter(|f| f.width > 0);
+                    if pad.is_some() {
+                        self.rt(rf::rt_pad_from as usize, &[], None);
+                    }
+                    self.put(e.ty, w, f.and_then(|f| f.dec));
+                    if let Some(f) = pad {
+                        let right = matches!(e.ty, INT | FLOAT);
+                        let a = match f.align { b'<' => 0, b'>' => 1, b'^' => 2, _ => right as i64 };
+                        let (w, a) = (self.int(f.width as i64), self.int(a));
+                        self.rt(rf::rt_pad as usize, &[w, a], None);
+                    }
+                }
             }
         }
     }

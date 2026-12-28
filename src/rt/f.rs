@@ -55,6 +55,19 @@ pub unsafe extern "C" fn rt_sink_line(c: C) {
         c.flush();
     }
 }
+pub unsafe extern "C" fn rt_pad_from(c: C) {
+    (*c).pad = (*c).sink().len();
+}
+/// Fills what was written since `rt_pad_from` up to `w` characters.
+pub unsafe extern "C" fn rt_pad(c: C, w: usize, align: i64) {
+    let from = (*c).pad;
+    let v = (*c).sink();
+    let n = v[from..].iter().filter(|b| **b as i8 >= -0x40).count();
+    let gap = w.saturating_sub(n);
+    let left = match align { 0 => 0, 1 => gap, _ => gap / 2 };
+    v.extend(std::iter::repeat_n(b' ', gap));
+    v[from..].rotate_right(left);
+}
 pub unsafe extern "C" fn rt_put_str(c: C, p: *const u8, n: usize) {
     (*c).sink().extend_from_slice(s(p, n));
 }

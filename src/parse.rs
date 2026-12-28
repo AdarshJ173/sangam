@@ -650,10 +650,9 @@ impl<'a> Parser<'a> {
                         StrPart::Text(t) => out.push(StrPieceX::Text(t)),
                         StrPart::Hole(h) => {
                             let txt = &self.src[h.lo as usize..h.hi as usize];
-                            // `{x:.2}`: a colon that is followed by `.digits` or a type name.
-                            let (end, dec) = match txt.rfind(":.") {
-                                Some(c) if txt[c + 2..].trim().parse::<u32>().is_ok() => (h.lo as usize + c, txt[c + 2..].trim().parse::<u32>().ok()),
-                                _ => (h.hi as usize, None),
+                            let (end, dec) = match format_spec(txt) {
+                                Some((c, f)) => (h.lo as usize + c, Some(f)),
+                                None => (h.hi as usize, None),
                             };
                             let sub = lex(self.src, h.lo as usize, end)?;
                             let mut sp = Parser { src: self.src, t: sub, p: 0, errs: vec![], no_struct: false, nest: self.nest };
@@ -807,4 +806,28 @@ impl<'a> Parser<'a> {
         self.expect("]", "or `,` in an array")?;
         Ok(Expr { k: ExprKind::Array(v), span: s.to(self.prev()) })
     }
+}
+
+/// `{x:.2}`, `{n:>6}`, `{name:<20}`, `{x:^9.1}`, `{n:6}`: where the format starts, and what it says.
+fn format_spec(t: &str) -> Option<(usize, Fmt)> {
+    let c = t.rfind(':')?;
+    let mut s = t[c + 1..].trim();
+    if s.is_empty() || t[c + 1..].starts_with(':') {
+        return None;
+    }
+    let mut f = Fmt { dec: None, width: 0, align: 0 };
+    if let Some(a) = s.chars().next().filter(|a| "<>^".contains(*a)) {
+        f.align = a as u8;
+        s = &s[1..];
+    }
+    let (w, d) = match s.split_once('.') { Some((w, d)) => (w, Some(d)), None => (s, None) };
+    if !w.is_empty() {
+        f.width = w.parse().ok().filter(|w| *w <= 10_000)?;
+    } else if f.align != 0 || d.is_none() {
+        return None;
+    }
+    if let Some(d) = d {
+        f.dec = Some(d.trim_end_matches('f').parse().ok().filter(|d| *d <= 100)?);
+    }
+    Some((c, f))
 }

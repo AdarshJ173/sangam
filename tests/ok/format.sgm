@@ -1,0 +1,11 @@
+test "columns" {
+    let n = 42
+    let name = "api"
+    let x = 3.14159
+    assert "{n:>6}|{name:<6}|{name:>6}|{n:<4}|" == "    42|api   |   api|42  |"
+    assert "{n:6}|{name:6}|" == "    42|api   |"
+    assert "{x:>8.2}|{x:<8.2}|{x:.3}" == "    3.14|3.14    |3.142"
+    assert "{name:^7}|" == "  api  |"
+    assert "{"héllo":>7}|{n:>1}|" == "  héllo|42|"
+    assert "{n + 1:>4} {if n > 1 { "y" } else { "n" }:>2}" == "  43  y"
+}

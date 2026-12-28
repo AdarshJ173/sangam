@@ -1083,15 +1083,15 @@ impl<'a> Checker<'a> {
                         StrPieceX::Expr(x, dec) => {
                             if let ExprKind::Name(n) = &x.k {
                                 if let Some(t) = n.strip_prefix('\0') {
-                                    return Err(Diag::new("E010", x.span, format!("`{}` isn't a valid expression", t)).note(None, "for a plain brace in a string write `{{` or `}}`"));
+                                    return Err(Diag::new("E010", x.span, format!("`{}` isn't a valid expression", t)).note(None, "formats are `{x:.2}`, `{n:>6}`, `{name:<20}` and `{x:>8.2}`; for a plain brace write `{{` or `}}`"));
                                 }
                             }
                             let h = self.expr(x, None)?;
                             if h.ty == VOID {
                                 return Err(Diag::new("E022", x.span, "this has no value"));
                             }
-                            if dec.is_some() && h.ty != FLOAT {
-                                return Err(Diag::new("E022", x.span, format!("`:.n` rounds a float, and this is {}", self.types.name(h.ty))));
+                            if dec.is_some_and(|f| f.dec.is_some()) && h.ty != FLOAT {
+                                return Err(Diag::new("E022", x.span, format!("`.n` rounds a float, and this is {}", self.types.name(h.ty))));
                             }
                             out.push(Piece::Val(h, *dec));
                         }

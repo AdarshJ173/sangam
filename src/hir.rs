@@ -186,7 +186,7 @@ pub enum HK {
 #[derive(Clone, Debug)]
 pub enum Piece {
     Text(String),
-    Val(HExpr, Option<u32>),
+    Val(HExpr, Option<crate::ast::Fmt>),
 }
 #[derive(Clone, Debug)]
 pub enum HArg {

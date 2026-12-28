@@ -93,7 +93,7 @@ pub fn code_hash(h: &Hir, f: &Flow, vars: &[Var], sp: Span, src: &str) -> u64 {
     let mut words: HashSet<String> = HashSet::new();
     let mut todo = vec![sp];
     let mut seen = vec![false; h.fns.len()];
-    let mut text = |sp: Span, out: &mut Hash, words: &mut HashSet<String>| {
+    let text = |sp: Span, out: &mut Hash, words: &mut HashSet<String>| {
         for t in lex(src, sp.lo as usize, sp.hi as usize).unwrap_or_default() {
             if matches!(t.tok, Tok::Newline | Tok::Eof) {
                 continue;

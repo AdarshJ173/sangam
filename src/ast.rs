@@ -38,11 +38,18 @@ impl BinOp {
     }
 }
 
+/// How a value in a string is laid out: `{x:>8.2}`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Fmt {
+    pub dec: Option<u32>,
+    pub width: u32,
+    /// `<`, `>`, `^`, or 0: numbers to the right, everything else to the left.
+    pub align: u8,
+}
 #[derive(Clone, Debug)]
 pub enum StrPieceX {
     Text(String),
-    /// The expression, plus an optional number of decimals: `{x:.2}`.
-    Expr(Expr, Option<u32>),
+    Expr(Expr, Option<Fmt>),
 }
 
 #[derive(Clone, Debug)]

@@ -22,3 +22,10 @@ panic = "abort"
 name = "sangam"
 path = "src/main.rs"
 
+
+# Quick rebuilds while working on the compiler: cargo test --profile quick
+[profile.quick]
+inherits = "release"
+lto = false
+codegen-units = 16
+incremental = true
