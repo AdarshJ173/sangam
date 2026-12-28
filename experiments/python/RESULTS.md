@@ -46,7 +46,7 @@ outside, in a sandbox: 59 ran, one took more than 100 ms longer than an empty Py
 other 17 stopped with an error.
 
 **E1's 5.27% isn't the scripts.** It is the whole time of commands that hold a script and then run tests or a build:
-6,253 of the 6,769 seconds are in those. At one full second per script, E1 would save 0.4%.
+6,362 of the 6,769 seconds are in those. At one full second per script, E1 would save 0.4%.
 
 So the engine's strengths don't matter here. Starting 15 ms sooner, using every core and remembering a scan all need
 work that lasts, and these scripts have none.
