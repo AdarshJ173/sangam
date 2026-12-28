@@ -61,3 +61,8 @@ itself. It now reads another file in between and compares with text that stays, 
 A file that is cut while it is mapped used to end the program with a bus error, as it does in every tool that
 maps files. Now zeros are put where the text was, the program comes to its next stop and says which file it was.
 Asking costs one load at the end of each loop over a file.
+
+`tests/fuzz_judge.py` turns the random loops into Python, whose numbers are made to stop where 64 bits end.
+Comparing Sangam only with itself can't show a mistake that both versions share. In 1,500 programs (1,277
+judged, the rest too long or not compiled) it found one: `round(1e300) + 2.5` stopped with an error and
+`2.5 + round(1e300)` didn't. Fixed; the rest agree to the last bit.

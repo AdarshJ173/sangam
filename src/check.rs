@@ -209,7 +209,13 @@ fn as_int(e: HExpr) -> HExpr {
     HExpr { k: HK::B(Bi::ToInt, vec![e]), ty: INT, span }
 }
 /// An int as a float. (Exact up to 2^53.)
-fn to_float(e: HExpr) -> HExpr {
+fn to_float(mut e: HExpr) -> HExpr {
+    // What `round` gives was one already, and needn't fit in an int on the way back.
+    if let HK::B(Bi::ToInt, v) = &mut e.k {
+        if matches!(v[0].k, HK::B(Bi::Round, _)) {
+            return v.pop().unwrap();
+        }
+    }
     let k = match e.k {
         _ if e.ty == FLOAT => return e,
         HK::Int(i) => HK::Float(i as f64),

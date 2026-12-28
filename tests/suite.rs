@@ -140,6 +140,11 @@ fn declared_directories() {
 fn fuzz_flows() {
     fuzz("fuzz_flows.py")
 }
+/// The same loops turned into Python, which knows nothing of this compiler.
+#[test]
+fn fuzz_judge() {
+    fuzz("fuzz_judge.py")
+}
 /// Random CSV files, for the indexed and the byte-by-byte reader.
 #[test]
 fn fuzz_csv() {

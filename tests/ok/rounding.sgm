@@ -1,0 +1,11 @@
+// What `round` gives is an int, but beside a float it needn't fit in one, on either side.
+fn main() {
+    let x = 1e300
+    let y = 2.5
+    assert round(y) == 2
+    assert round(x) + y == x
+    assert y + round(x) == x
+    assert !(round(x) < y)
+    assert min(round(x), y) == y
+    assert round(y) + 0.5 == 2.5
+}
