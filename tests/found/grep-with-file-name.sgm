@@ -1,0 +1,10 @@
+// Expected: some way to print the file beside the line, as `grep -rn` does. Agents search source trees
+// more than anything else.
+// Got: `lines("src/*.rs")` reads all the files, but a line carries no file name, and nothing lists a
+// directory, so the names can't be looped over either.
+// Wanted: `for f in files("src/**/*.rs")`, or `file` and `line` available in the loop.
+fn main() reads "src/*" {
+    for l in lines("src/*.rs") {
+        if l.contains("fn main") { print(l) }
+    }
+}
