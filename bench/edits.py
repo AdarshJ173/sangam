@@ -54,6 +54,8 @@ if __name__ == "__main__":
     here = os.path.dirname(os.path.abspath(__file__))
     for job in sys.argv[1:] or EDITS:
         for p in sorted(glob.glob(f"{here}/jobs/{job}/*") + glob.glob(f"{here}/rust/src/bin/{job}.rs")):
+            if p.endswith("_load.sh"):
+                continue
             for kind in EDITS[job]:
                 a = open(p).read()
                 b = edited(job, kind, 0, a, p)

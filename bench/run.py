@@ -9,6 +9,7 @@ Four things are timed apart, on copies of the programs:
   rebuild  building again after a real edit of the code (see edits.py), so nothing can be skipped
   run      running the original program. Sangam starts with no saved results and stores them, as it does by default
   answer   rebuild + run of the edited program, after a run of the original: what someone waits for
+  load     reading the data into a database first, for the one tool that works on such a copy
 
 There are two edits, one in the part that reads the data and one in the part that prints. Sangam may reuse
 saved results in the second, and in `again`, a second run of the same program; no other tool here saves any.
@@ -31,8 +32,10 @@ GENERATED = {
     "nbody": ["5000000"], "mandel": ["1600"], "matmul": ["700"], "sieve": ["50000000"], "fib": ["40"], "sort": ["5000000"], "collatz": ["3000000"], "memo": ["20000000"],
 }
 NAMES = {"sangam": "Sangam", "rust": "Rust", "sonic": "Rust, sonic-rs", "c": "C, gcc -O3", "cc": "C++, g++ -O3", "go": "Go", "blood": "Blood", "blooddev": "Blood, dev build", "python": "Python",
-         "numpy": "NumPy", "pandas": "pandas", "duckdb": "DuckDB", "polars": "Polars", "node": "Node", "bun": "Bun", "jq": "jq", "awk": "mawk", "rg": "ripgrep", "grep": "GNU grep", "gitgrep": "git grep"}
-ENV = dict(os.environ, RUSTFLAGS="-C target-cpu=native", CARGO_TARGET_DIR=f"{OUT}/rust-target", GOCACHE=f"{OUT}/gocache", GOAMD64="v3", GOFLAGS="-mod=mod", PYTHONDONTWRITEBYTECODE="1")
+         "numpy": "NumPy", "pandas": "pandas", "duckdb": "DuckDB", "duckpy": "DuckDB from Python", "ducktab": "DuckDB, loaded first", "polars": "Polars", "node": "Node", "bun": "Bun", "jq": "jq", "awk": "mawk", "rg": "ripgrep", "grep": "GNU grep", "gitgrep": "git grep"}
+ENV = dict(os.environ, RUSTFLAGS="-C target-cpu=native", CARGO_TARGET_DIR=f"{OUT}/rust-target", GOCACHE=f"{OUT}/gocache", GOAMD64="v3", GOFLAGS="-mod=mod", PYTHONDONTWRITEBYTECODE="1", PATH=f"{os.path.dirname(shutil.which(PY))}:{os.environ['PATH']}")
+for k in ("AI_AGENT", "CLAUDECODE"):  # some tools print other things when an agent runs them
+    ENV.pop(k, None)
 SLOW = 3.0  # seconds; slower runs are repeated less, as their spread is small next to the gaps
 
 
@@ -62,6 +65,7 @@ class Tool:
     def __init__(self, job, name, src, run, build=None, clean=None, env=ENV):
         self.job, self.name, self.src, self.run, self.build, self.clean, self.env = job, name, src, run, build, clean, env
         self.text = open(src).read()
+        self.load = None  # (command, database): a step that reads the data once, before any question
 
     def write(self, text):
         # A new time stamp for each edit, for tools that look at nothing else.
@@ -133,11 +137,13 @@ def tools(job, only):
             open(f"{w}/package.blood", "w").write(f'Package {{ name: "{job}", entry: "{job}.main" }}\n')
             c = f"{OUT}/{name}-cache"
             out.append(Tool(job, name, s, [f"{w}/x"], ["sh", "-c", f"cd {w} && exec {BLOOD} build {flag} -o x"], lambda c=c, name=name: fresh(f"{OUT}/{name}-ready", c), dict(ENV, XDG_CACHE_HOME=c)))
-    for name, f, c in [("python", "main.py", [PY, "-I"]), ("numpy", "numpy.py", [PY]), ("pandas", "pandas.py", [PY]), ("duckdb", "duckdb.py", [PY]), ("polars", "polars.py", [PY]), ("node", "main.mjs", ["node"]), ("bun", "main.mjs", ["bun"]),
-                       ("jq", "jq.sh", ["sh"]), ("awk", "awk.sh", ["sh"]), ("rg", "rg.sh", ["sh"]), ("grep", "grep.sh", ["sh"]), ("gitgrep", "gitgrep.sh", ["sh"])]:
+    for name, f, c in [("python", "main.py", [PY, "-I"]), ("numpy", "numpy.py", [PY]), ("pandas", "pandas.py", [PY]), ("duckpy", "duckdb.py", [PY]), ("polars", "polars.py", [PY]), ("node", "main.mjs", ["node"]), ("bun", "main.mjs", ["bun"]),
+                       ("duckdb", "duckdb.sh", ["sh"]), ("ducktab", "duckdb_table.sh", ["sh"]), ("jq", "jq.sh", ["sh"]), ("awk", "awk.sh", ["sh"]), ("rg", "rg.sh", ["sh"]), ("grep", "grep.sh", ["sh"]), ("gitgrep", "gitgrep.sh", ["sh"])]:
         if want(name, f"{d}/{f}"):
             s = copy(name, f"{d}/{f}")
             out.append(Tool(job, name, s, c + [s]))
+            if name == "ducktab":
+                out[-1].load = (["sh", f"{d}/duckdb_load.sh"], f"{OUT}/{job}/{name}/data.db")
     return out
 
 
@@ -188,6 +194,17 @@ def bench(job, args, a, only):
         r = rows[t.name]["run"]
         return bool(r) and (r[0]["s"] > SLOW or "failed" in r[0])
 
+    given = {t.name: args for t in ts}
+    for t in ts:
+        if t.load:
+            for _ in range(2):
+                if os.path.exists(t.load[1]):
+                    os.remove(t.load[1])
+                r, _ = execute(t.load[0] + args + [t.load[1]], 300, t.env)
+                if "failed" in r:
+                    sys.exit(f"{job}, {t.name}: {r['failed']}")
+                rows[t.name].setdefault("load", []).append(r | {"stored_mb": os.path.getsize(t.load[1]) // 1000000})
+            given[t.name] = [t.load[1]]
     order = list(ts)
     rnd = random.Random(1)
     # Go around the tools in a new order each time, so that slow drifts hit all of them alike.
@@ -205,12 +222,12 @@ def bench(job, args, a, only):
                 build(t, "cold")
             if t.name == "sangam":
                 shutil.rmtree(t.cache, ignore_errors=True)
-            r, out = execute(t.run + args, a.limit, t.env)
+            r, out = execute(t.run + given[t.name], a.limit, t.env)
             rows[t.name]["run"].append(r)
             if "failed" not in r:
                 note(t, "original", out)
                 if t.name == "sangam":
-                    r, out = execute(t.run + args, a.limit, t.env)
+                    r, out = execute(t.run + given[t.name], a.limit, t.env)
                     rows[t.name]["again"].append(r)
                     note(t, "original", out)
     for kind in EDITS[job]:
@@ -221,7 +238,7 @@ def bench(job, args, a, only):
                     continue
                 t.write(edited(job, kind, i, t.text, t.src))
                 b = build(t, "rebuild")
-                r, out = execute(t.run + args, a.limit, t.env)
+                r, out = execute(t.run + given[t.name], a.limit, t.env)
                 if "failed" not in r:
                     note(t, f"{kind} {i}", out)
                 rows[t.name][kind].append({k: round(r[k] + (b[k] if b else 0), 6) if k != "mb" else r[k] for k in ("s", "cpu", "mb")} | ({"failed": r["failed"]} if "failed" in r else {}))
