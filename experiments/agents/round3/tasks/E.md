@@ -1,0 +1,5 @@
+data/crates.jsonl is part of the index of Rust's package registry: one JSON object per line for each version of each crate, oldest version of a crate first.
+
+1. Print `versions N`, `crates N` and `yanked N` (versions whose `yanked` is true), then the 10 crates with the most versions as `COUNT NAME`, ties by name. Save the output as out/1.txt.
+2. For each dependency look at `deps`: an entry counts if its `kind` is `normal`, and its crate is `package` if that is there and not null, else `name`. Print the 10 crates that the most different crates depend on, in any version, as `COUNT NAME`, ties by name. Save that as out/2a.txt. Then change the program so that only the last version of each crate counts, and entries with `optional` true don't. Save that as out/2b.txt.
+3. Some lines have a `rust_version` like `1.56` or `1.56.1`. Print `with N` for the number of versions that have one (present and not null), then the 10 most frequent values cut to their first two numbers (`1.56.1` counts as `1.56`) as `COUNT VALUE`, ties by value as text. Save the output as out/3.txt.

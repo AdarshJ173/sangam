@@ -1,0 +1,5 @@
+data/linux is the source tree of the Linux kernel, without its symbolic links. "Top directory" means the first part of a file's path below data/linux, like `drivers`; files directly in data/linux don't count.
+
+1. In all .c files, count the lines that start with `EXPORT_SYMBOL(` and those that start with `EXPORT_SYMBOL_GPL(`, per top directory. Print the 10 directories with the most of both together as `DIR PLAIN GPL`, ties by name, then `total PLAIN GPL` over all directories. Save the output as out/1.txt.
+2. In all .c and .h files, count per top directory the files, the lines, and the lines that contain TODO or FIXME (in capitals; a line with both counts once). Print the 10 directories with the most such lines as `DIR FILES LINES HITS`, ties by name. Save the output as out/2.txt.
+3. In all .c and .h files, take the first line that contains `SPDX-License-Identifier:`. The licence is the text after it on that line, up to `*/` if there is one, with white space at both ends removed. Print the 10 most frequent licences as `COUNT LICENCE`, ties by licence, then `none N` for the number of files with no such line. Save the output as out/3.txt.
