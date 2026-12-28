@@ -1,0 +1,2 @@
+2233 fitting scripts, 76 different ones need nothing from outside: 59 ran, 17 stopped with an error, 0 passed 10 s
+empty script 21.7 ms; on top of that: median -1.6, 75% 2.6, 90% 8.8, 95% 16.7, longest 100 ms; over 100 ms: 1, over 1 s: 0

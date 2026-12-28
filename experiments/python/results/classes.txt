@@ -1,0 +1,13 @@
+source   runs  shell  scripts  uniq |       broken      project      process stdlib-other      dynamic   fits-write    fits-read |   FITS   by run
+B          14     31        3     3 |     0   0.0%     0   0.0%     0   0.0%     0   0.0%     0   0.0%     1  33.3%     2  66.7% | 100.0%  100.0%
+C          66   2054      139   109 |     4   2.9%    84  60.4%     0   0.0%     3   2.2%     0   0.0%     7   5.0%    41  29.5% |  34.5%   37.5%
+D          41    361       24    22 |     0   0.0%    20  83.3%     0   0.0%     4  16.7%     0   0.0%     0   0.0%     0   0.0% |   0.0%    0.0%
+E1         84   9483     1074  1035 |     3   0.3%   333  31.0%    54   5.0%    41   3.8%    85   7.9%   518  48.2%    40   3.7% |  52.0%   59.8%
+E2        232  12165     2032  1880 |     5   0.2%  1448  71.3%    16   0.8%    44   2.2%     0   0.0%   415  20.4%   104   5.1% |  25.5%   34.2%
+E3          9    260        8     8 |     0   0.0%     0   0.0%     0   0.0%     0   0.0%     0   0.0%     8 100.0%     0   0.0% | 100.0%  100.0%
+E4        108   5963     1929  1773 |    35   1.8%   465  24.1%    76   3.9%   248  12.9%     5   0.3%   167   8.7%   933  48.4% |  57.0%   39.4%
+broken [('SyntaxError', 47)]
+project [('numpy', 554), ('cyclopts', 194), ('yaml', 162), ('pygame', 154), ('cairo', 121), ('PIL', 91), ('sympy', 84), ('anon', 68), ('test_outputs', 53), ('torch', 45), ('sqlalchemy', 43), ('matplotlib', 42), ('pylint', 40), ('astropy', 39)]
+process [('subprocess', 127), ('urllib', 14), ('ctypes', 4), ('socket', 1)]
+stdlib-other [('ast', 82), ('resource', 47), ('importlib', 34), ('xml', 28), ('sqlite3', 26), ('zipfile', 23), ('array', 19), ('pickle', 10), ('tarfile', 8), ('sysconfig', 7), ('py_compile', 7), ('gc', 6), ('ipaddress', 5), ('argparse', 5)]
+dynamic [('exec', 88), ('__import__', 2)]

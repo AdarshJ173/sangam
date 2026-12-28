@@ -1,0 +1,9 @@
+https://github.com/daaain/claude-code-log a0e6cc4549b9c259b876b078c0fb499ee638e765
+https://github.com/li-boxuan/Terminal-bench-OpenHands-trajectories c67e2161f995d9bb8088449704167ab989bbe430
+https://github.com/morganlinton/vulcanbench-gpt63-astra-frontier-v5-traces acf47026a4691a5fa2373ac03d90572d61fd3006
+https://github.com/Xiaoyue0808/deepseek-swebench-trajectories 9c99bef17da2eb89912218fc384f744e2f1cd129
+https://github.com/Alex-cpu0814/clb-72-deepseek-v4-flash-0731 b4c0208ec53f9a021590d1a624aab26f77aa69ec
+https://github.com/Alex-cpu0814/clb-72-glm-5-high-bailian 570ac826a3b174f0da341f093825d763aac40758
+https://github.com/tuchong-ai/TuChong-SWE-bench-Multilingual 36f52337278fc127ef9915375725ce3264fdf365
+https://github.com/crystalxyz/traj-visualizer-site 4aa81a333361897520303763fc95bdc76ff8c075
+https://github.com/TusharBajaj07/critic-agent-eval 0e87bf76e3ae879c686ae39a752ebf8d8bfedda0

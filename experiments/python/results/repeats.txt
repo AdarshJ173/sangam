@@ -1,0 +1,4 @@
+B: tool time 0.10 h of 0.33 h; again 0.00% of the wait (0 of 71 calls), unchanged 0.00% (0), before the first change 0.71% {}
+C: tool time 2.00 h of 6.04 h; again 7.45% of the wait (483 of 2424 calls), unchanged 0.01% (4), before the first change 0.38% {'search or read': 2}
+D: tool time 3.41 h of 5.87 h; again 9.90% of the wait (84 of 1047 calls), unchanged 0.08% (9), before the first change 0.42% {'search or read': 17, 'git': 1}
+E1: tool time 10.05 h of 36.71 h; again 0.24% of the wait (40 of 9605 calls), unchanged 0.00% (1), before the first change 0.00% {'search or read': 0}

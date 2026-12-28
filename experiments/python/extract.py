@@ -172,7 +172,7 @@ def main(kind, d):
                 last = 0.0
                 for l in open(exact, encoding="utf-8"):
                     e = json.loads(l)
-                    if e.get("event") != "tool_call":
+                    if e.get("event") != "tool_call" or e.get("t_end_ms") is None:  # cut off by the time limit
                         continue
                     a, t0, t1 = e.get("input") or {}, e["t_start_ms"] / 1000, e["t_end_ms"] / 1000
                     if isinstance(a.get("command"), str) and a["command"].startswith("/bin/bash -lc "):
