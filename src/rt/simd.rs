@@ -138,3 +138,103 @@ pub unsafe fn parse_float(p: *const u8) -> Option<(f64, *const u8)> {
     let t = std::str::from_utf8_unchecked(std::slice::from_raw_parts(p, q.offset_from(p) as usize));
     t.parse::<f64>().ok().map(|v| (v, q))
 }
+
+/// Start of the line that `q` is in, looking back no further than `p`.
+#[inline(always)]
+pub unsafe fn line_start(p: *const u8, mut q: *const u8) -> *const u8 {
+    let nl = _mm_set1_epi8(b'\n' as i8);
+    while q.offset_from(p) >= 16 {
+        let m = _mm_movemask_epi8(_mm_cmpeq_epi8(_mm_loadu_si128(q.sub(16) as *const _), nl)) as u32;
+        if m != 0 {
+            return q.sub(16).add(32 - m.leading_zeros() as usize);
+        }
+        q = q.sub(16);
+    }
+    while q > p && *q.sub(1) != b'\n' {
+        q = q.sub(1);
+    }
+    q
+}
+
+/// A text to look for in large inputs.
+pub struct Needle {
+    text: Vec<u8>,
+    /// Places in the text of the two bytes to look for first: those likely to be rare.
+    at: (usize, usize),
+}
+impl Needle {
+    pub fn new(t: &[u8]) -> Needle {
+        // Roughly how common a byte is in logs and source text.
+        let common = |c: u8| match c {
+            b' ' => 255,
+            b'0'..=b'9' => 200,
+            b'a'..=b'z' => 100 + b"zqjxkvbgywpfmucdlhrsnioate".iter().position(|x| *x == c).unwrap() as i32 * 5,
+            b'/' | b'.' | b',' | b':' | b'"' | b'-' | b'_' | b'=' | b'(' | b')' => 180,
+            b'A'..=b'Z' => 90,
+            _ => 60,
+        };
+        let mut i: Vec<usize> = (0..t.len()).collect();
+        i.sort_by_key(|i| common(t[*i]));
+        // The second byte should differ from the first, or it says less.
+        let a = i.first().copied().unwrap_or(0);
+        let b = i.iter().copied().find(|x| t[*x] != t[a]).or(i.get(1).copied()).unwrap_or(a);
+        Needle { text: t.to_vec(), at: (a, b) }
+    }
+    pub fn len(&self) -> usize {
+        self.text.len()
+    }
+    /// First place in `[p, end)` where the whole text stands, or `end`.
+    #[inline(always)]
+    pub unsafe fn find(&self, p: *const u8, end: *const u8) -> *const u8 {
+        if has_avx512() { self.find64(p, end) } else { self.find16(p, end) }
+    }
+    #[inline(always)]
+    unsafe fn is(&self, p: *const u8) -> bool {
+        let n = self.text.len();
+        std::slice::from_raw_parts(p, n) == &self.text[..]
+    }
+    #[target_feature(enable = "avx512f,avx512bw")]
+    unsafe fn find64(&self, mut p: *const u8, end: *const u8) -> *const u8 {
+        let (i, j) = self.at;
+        let (a, b) = (_mm512_set1_epi8(self.text[i] as i8), _mm512_set1_epi8(self.text[j] as i8));
+        let n = self.text.len();
+        while p.add(n) <= end {
+            let x = _mm512_cmpeq_epi8_mask(a, _mm512_loadu_si512(p.add(i) as *const _));
+            let mut m = _mm512_mask_cmpeq_epi8_mask(x, b, _mm512_loadu_si512(p.add(j) as *const _));
+            while m != 0 {
+                let q = p.add(m.trailing_zeros() as usize);
+                if q.add(n) > end {
+                    return end;
+                }
+                if self.is(q) {
+                    return q;
+                }
+                m &= m - 1;
+            }
+            p = p.add(64);
+        }
+        end
+    }
+    unsafe fn find16(&self, mut p: *const u8, end: *const u8) -> *const u8 {
+        let (i, j) = self.at;
+        let (a, b) = (_mm_set1_epi8(self.text[i] as i8), _mm_set1_epi8(self.text[j] as i8));
+        let n = self.text.len();
+        while p.add(n) <= end {
+            let x = _mm_cmpeq_epi8(a, _mm_loadu_si128(p.add(i) as *const _));
+            let y = _mm_cmpeq_epi8(b, _mm_loadu_si128(p.add(j) as *const _));
+            let mut m = _mm_movemask_epi8(_mm_and_si128(x, y)) as u32;
+            while m != 0 {
+                let q = p.add(m.trailing_zeros() as usize);
+                if q.add(n) > end {
+                    return end;
+                }
+                if self.is(q) {
+                    return q;
+                }
+                m &= m - 1;
+            }
+            p = p.add(16);
+        }
+        end
+    }
+}

@@ -29,6 +29,8 @@ pub struct TrapInfo {
 pub struct SrcDesc {
     pub kind: SrcKind,
     pub rec: Ty,
+    /// Lines without this text do nothing in the loop's body, so the reader may leave them out.
+    pub need: Vec<u8>,
 }
 pub struct FlowDesc {
     /// Index of the scalar version in `Unit::funcs`, and of the vector one.
@@ -113,6 +115,29 @@ enum Look {
 enum Loc {
     Words(Vec<V>),
     Mem { base: V, idx: V, scale: u8, off: i64, any: bool, byte: bool },
+}
+
+/// The text a line must contain for a loop over lines to do anything with it: the body is
+/// `if line.contains("text") && ... { ... }`, or starts with `if !line.contains("text") { continue }`.
+fn needed(s: &Source, ix: Option<VarId>, line: VarId, body: &[HS]) -> Vec<u8> {
+    fn first<'a>(c: &'a HExpr, line: VarId, not: bool) -> Option<&'a str> {
+        match &c.k {
+            HK::Not(a) => first(a, line, !not),
+            HK::Bin(BinOp::And, a, _) if !not => first(a, line, not),
+            HK::Bin(BinOp::Or, a, _) if not => first(a, line, not),
+            HK::B(Bi::StrContains, v) if !not => match (&v[0].k, &v[1].k) {
+                (HK::Var(x), HK::Str(t)) if *x == line => Some(t),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+    let t = match (&s.kind, ix, body) {
+        (SrcKind::Lines, None, [HS { k: SK::If(c, _, no), .. }]) if no.is_empty() => first(c, line, false),
+        (SrcKind::Lines, None, [HS { k: SK::If(c, yes, no), .. }, ..]) if no.is_empty() && matches!(yes[..], [HS { k: SK::Continue, .. }]) => first(c, line, true),
+        _ => None,
+    };
+    t.filter(|t| !t.contains(['\n', '\r'])).unwrap_or("").as_bytes().to_vec()
 }
 
 /// Rough size of a body, for inlining. Recursive or large functions are never inlined.
@@ -1246,7 +1271,7 @@ impl<'h> Lower<'h> {
             }
             It::Src(ix, v, sd) => {
                 let p = self.expr(&sd.path);
-                self.u.srcs.push(SrcDesc { kind: sd.kind.clone(), rec: sd.rec });
+                self.u.srcs.push(SrcDesc { kind: sd.kind.clone(), rec: sd.rec, need: needed(sd, *ix, *v, body) });
                 let id = self.int(self.u.srcs.len() as i64 - 1);
                 let sc = self.rt(rf::rt_src_open as usize, &[id, p[0], p[1]], Some(sd.path.span));
                 let mark = self.loop_mark(body);
@@ -1332,7 +1357,7 @@ impl<'h> Lower<'h> {
 
         let id = self.u.flows.len();
         let srcd = match &f.it {
-            It::Src(_, _, s) => Some(SrcDesc { kind: s.kind.clone(), rec: s.rec }),
+            It::Src(ix, v, s) => Some(SrcDesc { kind: s.kind.clone(), rec: s.rec, need: needed(s, *ix, *v, &f.body) }),
             _ => None,
         };
         let is_src = srcd.is_some();

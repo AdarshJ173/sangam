@@ -26,6 +26,9 @@ fn ok() {
             let (c, o, e) = sangam(&["test", "--threads", t, &f]);
             assert!(c == 0, "{} on {} threads\n{}{}", f, t, o, e);
         }
+        // The same without the wide vector instructions.
+        let o = Command::new(env!("CARGO_BIN_EXE_sangam")).args(["test", &f]).env("SANGAM_NO_AVX512", "1").output().unwrap();
+        assert!(o.status.success(), "{} without AVX-512\n{}{}", f, String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
     }
 }
 

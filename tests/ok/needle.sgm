@@ -1,0 +1,48 @@
+// Loops over lines that only care about lines with a given text. The reader skips the others, which
+// must never show.
+
+fn write_lines(n: int) {
+    var out = ""
+    for i in 0..n {
+        out += if i % 97 == 0 { "row {i} has needle in it\r\n" } else if i % 5 == 0 { "\n" } else { "row {i} has needl and eedle and nneedl\n" }
+    }
+    write("/tmp/sangam-n.txt", "needle first\n" + out + "last needle")
+}
+test "skipping lines changes nothing" {
+    write_lines(4000)
+    var fast: [str] = []
+    var slow: [str] = []
+    var both = 0
+    var none = 0
+    var after = 0
+    flow l in lines("/tmp/sangam-n.txt") {
+        if l.contains("needle") { fast.push(l) }
+    }
+    flow l in lines("/tmp/sangam-n.txt") {
+        let c = l.contains("needle")
+        if c { slow.push(l) }
+        if !c { none += 1 }
+    }
+    flow l in lines("/tmp/sangam-n.txt") {
+        if l.contains("needle") && l.contains("row 9") { both += 1 }
+    }
+    flow l in lines("/tmp/sangam-n.txt") {
+        if !l.contains("needle") || l.len() > 30 { continue }
+        after += l.len()
+    }
+    assert fast == slow
+    assert fast.len() == 44
+    assert fast[0] == "needle first"
+    assert fast[1] == "row 0 has needle in it"
+    assert fast[43] == "last needle"
+    assert none == 3958
+    assert both == [l for l in slow if l.contains("row 9")].len()
+    var want = 0
+    for l in slow { want += l.len() }
+    assert after == want
+    var one = 0
+    for l in lines("/tmp/sangam-n.txt") { if l.contains("t") { one += 1 } }
+    assert one == 44
+    for l in lines("/tmp/sangam-n.txt") { if l.contains("not there at all") { one += 1 } else { one -= 1 } }
+    assert one == 44 - 4002
+}

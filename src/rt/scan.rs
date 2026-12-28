@@ -12,7 +12,8 @@ pub enum Plan {
     Json(Vec<Schema>),
     /// Name, type and slot of each wanted column, whether it is required, and the defaults.
     Csv { cols: Vec<(String, Ty, usize, bool)>, defaults: Vec<i64> },
-    Lines,
+    /// Only lines holding this text, unless it is empty.
+    Lines(Needle),
     Scan { parts: Vec<PatPart>, fields: Vec<(String, Ty, usize)> },
 }
 
@@ -32,9 +33,9 @@ pub fn literal(e: &HExpr) -> Option<Vec<i64>> {
 }
 
 impl Plan {
-    pub fn new(t: &Types, k: &SrcKind, rec: Ty) -> Plan {
+    pub fn new(t: &Types, k: &SrcKind, rec: Ty, need: &[u8]) -> Plan {
         match k {
-            SrcKind::Lines => Plan::Lines,
+            SrcKind::Lines => Plan::Lines(Needle::new(need)),
             SrcKind::Json => {
                 let mut v = vec![];
                 schema(t, rec, &mut v);
@@ -148,7 +149,7 @@ impl Scanner {
     pub unsafe fn next(&mut self, a: &mut Arena) -> Result<bool, (String, *const u8)> {
         loop {
             // Blank lines are skipped everywhere but in `lines`.
-            if !matches!(self.plan, Plan::Lines) {
+            if !matches!(self.plan, Plan::Lines(_)) {
                 while self.p < self.end && *self.p <= b' ' {
                     self.p = self.p.add(1);
                 }
@@ -178,8 +179,17 @@ impl Scanner {
                             }
                         }
                     }
-                    Plan::Lines => {
-                        let e = find1(self.p, self.end, b'\n');
+                    Plan::Lines(need) => {
+                        let mut from = self.p;
+                        if need.len() > 0 {
+                            from = need.find(self.p, self.end);
+                            if from >= self.end {
+                                self.p = self.end;
+                                continue;
+                            }
+                            self.p = line_start(self.p, from);
+                        }
+                        let e = find1(from, self.end, b'\n');
                         let mut n = e.offset_from(self.p) as usize;
                         if n > 0 && *self.p.add(n - 1) == b'\r' {
                             n -= 1;
