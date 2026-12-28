@@ -99,6 +99,8 @@ fn schema(t: &Types, ty: Ty, out: &mut Vec<Schema>) -> usize {
 pub struct Scanner {
     /// Compiled code reads the record's words from here.
     pub out: *mut i64,
+    /// The record's number within its file, also read by compiled code.
+    pub at: i64,
     buf: Vec<i64>,
     pub plan: &'static Plan,
     p: *const u8,
@@ -117,7 +119,7 @@ impl Scanner {
     pub fn new(plan: &'static Plan, words: usize, rec: Ty) -> Scanner {
         let mut buf = vec![0i64; words.max(2) + 8];
         let sch: &'static [Schema] = match plan { Plan::Json(s) => s, _ => &[] };
-        Scanner { out: buf.as_mut_ptr(), buf, plan, p: std::ptr::null(), end: std::ptr::null(), todo: vec![], json: Parser::new(sch), cols: vec![], skipped: 0, first_skipped: std::ptr::null(), rec }
+        Scanner { out: buf.as_mut_ptr(), at: -1, buf, plan, p: std::ptr::null(), end: std::ptr::null(), todo: vec![], json: Parser::new(sch), cols: vec![], skipped: 0, first_skipped: std::ptr::null(), rec }
     }
     pub fn files(&mut self, mut m: Vec<Map>) {
         m.reverse();
@@ -221,6 +223,7 @@ impl Scanner {
                     let p = self.header(&m).map_err(|e| (e, m.ptr))?;
                     self.p = p;
                     self.end = m.ptr.add(m.len);
+                    self.at = -1;
                 }
                 None => return Ok(false),
             }

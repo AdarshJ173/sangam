@@ -1275,8 +1275,7 @@ impl<'h> Lower<'h> {
                 let id = self.int(self.u.srcs.len() as i64 - 1);
                 let sc = self.rt(rf::rt_src_open as usize, &[id, p[0], p[1]], Some(sd.path.span));
                 let mark = self.loop_mark(body);
-                let zero = self.int(0);
-                self.scan_loop(sc, body, sd.rec, *v, *ix, zero, mark, sd.path.span, src);
+                self.scan_loop(sc, body, sd.rec, *v, *ix, mark, sd.path.span, src);
             }
         }
     }
@@ -1288,7 +1287,7 @@ impl<'h> Lower<'h> {
     }
     /// Reads records from an open scanner until it runs out.
     #[allow(clippy::too_many_arguments)]
-    fn scan_loop(&mut self, sc: V, body: &[HS], rec: Ty, v: VarId, ix: Option<VarId>, zero: V, mark: Option<V>, sp: Span, src: &str) {
+    fn scan_loop(&mut self, sc: V, body: &[HS], rec: Ty, v: VarId, ix: Option<VarId>, mark: Option<V>, sp: Span, src: &str) {
         let set = self.carried(body);
         let (exit, eps) = self.exit_block(&set);
         let out = self.load(Mem::Own, Cl::I, sc, 0);
@@ -1298,18 +1297,18 @@ impl<'h> Lower<'h> {
         self.end(Term::Br(c0, pre, sk));
         self.start(pre);
         let m = self.scope();
-        self.looped(body, vec![zero], exit, set.clone(), |s, x| {
+        self.looped(body, vec![], exit, set.clone(), |s, _| {
             s.bump(Mem::Any);
             let w = s.load_loc(&Loc::Mem { base: out, idx: NONE, scale: 0, off: 0, any: true, byte: false }, rec);
             s.set(v, &w);
             if let Some(ix) = ix {
-                s.set(ix, &[x[0]]);
+                let i = s.load(Mem::Any, Cl::I, sc, 8);
+                s.set(ix, &[i]);
             }
             s.block(body, src);
-        }, |s, x| {
+        }, |s, _| {
             s.loop_reset(mark);
-            let i2 = s.addi(x[0], 1);
-            (s.rt(rf::rt_src_next as usize, &[sc], Some(sp)), vec![i2])
+            (s.rt(rf::rt_src_next as usize, &[sc], Some(sp)), vec![])
         });
         self.unscope(m);
         self.env = env0;
@@ -1405,8 +1404,7 @@ impl<'h> Lower<'h> {
                 })
             }
             It::Src(_, v, s) => {
-                let z = l.int(0);
-                l.scan_loop(ps[1], &f.body, s.rec, *v, None, z, mark, s.path.span, src)
+                l.scan_loop(ps[1], &f.body, s.rec, *v, None, mark, s.path.span, src)
             }
             _ => unreachable!(),
         }

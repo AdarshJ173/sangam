@@ -1,7 +1,0 @@
-// Expected: numbers that start again in each file, or an error.
-// Got: `i` keeps counting, so an agent printed line 8076 for a line that is at 231. Wrong and silent.
-fn main() reads "src/*" {
-    for i, l in lines("src/*.rs") {
-        if l.starts_with("fn main") { print("{i + 1}: {l}") }
-    }
-}

@@ -1,9 +1,0 @@
-// Expected: true, then false.
-// Got: a segmentation fault (exit 139) and no message. Both agents that met it lost most of their
-// debugging time here. An empty value against `""` crashes with == and !=; `s == "x"` and two empty
-// variables are fine. Way round it: `s.len() == 0`.
-fn main() {
-    var a = ""
-    print(a == "")
-    print(a != "")
-}

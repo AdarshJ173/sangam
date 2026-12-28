@@ -31,3 +31,8 @@ test "a flow over files opens them" {
     flow f in files("/tmp/sangam-tree/**/*.txt") { size += read(f).len() }
     assert size > 0
 }
+test "the index is the line's number in its own file" {
+    var at: {str: int} = {}
+    for i, l in lines("/tmp/sangam-tree/**/*.txt") { at["{i}={l}"] += 1 }
+    assert at == {"0=1": 3, "1=2": 2, "2=3": 1}
+}
