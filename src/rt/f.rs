@@ -519,6 +519,121 @@ pub unsafe extern "C" fn rt_builtin(c: C, b: i64, ty: Ty, a: *const i64, o: *mut
                 sub(o, &h[(h.len() - n..=h.len()).find(|i| !part(*i)).unwrap_or(h.len())..]);
             }
         }
+        Bi::ReMatches => {
+            if let Some(r) = c.regex(str2()) {
+                *o = r.matches(str1()) as i64;
+            }
+        }
+        Bi::ReFindAll => {
+            let Some(r) = c.regex(str2()) else { return };
+            let h = str1();
+            let one = r.names.len() == 1;
+            if *a.add(4) < 2 {
+                let mut v: Vec<&[u8]> = vec![];
+                r.each(h, |r, s, e| {
+                    let (s, e) = if one { r.groups(h, s, e)[1].unwrap_or((s, s)) } else { (s, e) };
+                    v.push(&h[s..e])
+                });
+                *o = strs(c, &v);
+            } else {
+                let mut v = vec![];
+                r.each(h, |r, s, e| v.push(r.groups(h, s, e)));
+                let d = new_arr(&mut c.arena, v.len(), v.len(), 8);
+                for (i, g) in v.iter().enumerate() {
+                    let g: Vec<&[u8]> = g[1..].iter().map(|g| g.map_or(&b""[..], |(s, e)| &h[s..e])).collect();
+                    *((*d).data as *mut i64).add(i) = strs(c, &g);
+                }
+                *o = d as i64;
+            }
+        }
+        Bi::ReGroups => {
+            let Some(r) = c.regex(str2()) else { return };
+            let h = str1();
+            let v: Vec<&[u8]> = match r.find(h, 0) {
+                Some((s, e)) => r.groups(h, s, e).iter().map(|g| g.map_or(&b""[..], |(s, e)| &h[s..e])).collect(),
+                None => vec![],
+            };
+            *o = strs(c, &v);
+        }
+        Bi::ReSplit => {
+            let Some(r) = c.regex(str2()) else { return };
+            let h = str1();
+            let mut v: Vec<&[u8]> = vec![];
+            let mut at = 0;
+            r.each(h, |_, s, e| {
+                if s < e {
+                    v.push(&h[at..s]);
+                    at = e;
+                }
+            });
+            v.push(&h[at..]);
+            *o = strs(c, &v);
+        }
+        Bi::ReReplace => {
+            let Some(r) = c.regex(str2()) else { return };
+            let (h, t) = (str1(), str_of(a.add(4)));
+            // `$1` or `\\1`, `${name}`, and `$$` for a dollar.
+            let mut parts: Vec<Result<&[u8], usize>> = vec![];
+            let (mut i, mut from) = (0, 0);
+            while i < t.len() {
+                let slash = t[i] == b'\\' && t.get(i + 1).is_some_and(|b| b.is_ascii_digit());
+                if t[i] != b'$' && !slash || i + 1 == t.len() {
+                    i += 1;
+                    continue;
+                }
+                let brace = t[i + 1] == b'{';
+                let s = i + 1 + brace as usize;
+                let n = t[s..].iter().take_while(|b| if brace { **b != b'}' } else { b.is_ascii_digit() }).count();
+                let name = String::from_utf8_lossy(&t[s..s + n]);
+                if t[i + 1] == b'$' {
+                    parts.push(Ok(&t[from..=i]));
+                    i += 2;
+                } else if n == 0 {
+                    i += 1;
+                    continue;
+                } else {
+                    let g = match name.parse::<usize>() {
+                        Ok(g) if g <= r.names.len() => Some(g),
+                        Ok(_) => None,
+                        _ => r.names.iter().position(|x| x.as_deref() == Some(&name)).map(|g| g + 1),
+                    };
+                    let Some(g) = g else {
+                        let k = r.names.len();
+                        return c.trap(format!("the replacement uses group `{}`, and the pattern has {} group{}; write `$$` for a dollar", name, k, if k == 1 { "" } else { "s" }));
+                    };
+                    parts.push(Ok(&t[from..i]));
+                    parts.push(Err(g));
+                    i = s + n + brace as usize;
+                }
+                from = i;
+            }
+            parts.push(Ok(&t[from..]));
+            let groups = parts.iter().any(|p| p.is_err());
+            let mut v: Vec<u8> = vec![];
+            let mut at = 0;
+            let mut any = false;
+            r.each(h, |r, s, e| {
+                any = true;
+                v.extend_from_slice(&h[at..s]);
+                let g = if groups { r.groups(h, s, e) } else { vec![] };
+                for p in &parts {
+                    match p {
+                        Ok(t) => v.extend_from_slice(t),
+                        Err(k) => {
+                            if let Some((s, e)) = g[*k] {
+                                v.extend_from_slice(&h[s..e])
+                            }
+                        }
+                    }
+                }
+                at = e;
+            });
+            if !any {
+                return sub(o, h);
+            }
+            v.extend_from_slice(&h[at..]);
+            out_str!(v)
+        }
         Bi::StrSplit => {
             let (h, x) = (str1(), str2());
             let mut v = vec![];

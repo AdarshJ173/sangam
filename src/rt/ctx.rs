@@ -39,6 +39,7 @@ pub struct Ctx {
     pub pad: usize,
     /// One reader for each type that `from_json` makes.
     pub readers: Vec<(crate::hir::Ty, super::json::Kind, super::json::Parser<'static>)>,
+    pub regexes: Vec<(Vec<u8>, super::regex::Regex)>,
     pub scanners: Vec<Box<super::scan::Scanner>>,
 }
 
@@ -65,7 +66,7 @@ impl Ctx {
         Box::new(Ctx {
             arena: Arena::new(), acc: Arena::new(), entry_rsp: 0, unwind: shared.unwind, stack_limit: here.saturating_sub(shared.stack), trapped: 0, inner_site: 0, trap_site: 0, trap_a: 0, trap_b: 0,
             bailed: 0, flag: 0, ret: 0, tmp: 0, args: [0; 64], rets: [0; 64], shared, msg: None, notes: vec![], sinks: vec![], out: vec![], to_err: false,
-            tail: std::ptr::null_mut(), worker, readers: vec![], scanners: vec![], pad: 0,
+            tail: std::ptr::null_mut(), worker, readers: vec![], regexes: vec![], scanners: vec![], pad: 0,
         })
     }
     /// Forgets one run's memory and half-built text before the next.
@@ -84,6 +85,30 @@ impl Ctx {
             self.trapped = 2;
             self.msg = Some(m.into());
         }
+    }
+    /// The compiled form of a pattern. Each thread makes its own the first time.
+    pub fn regex(&mut self, p: &[u8]) -> Option<&'static mut super::regex::Regex> {
+        let i = match self.regexes.iter().position(|r| r.0 == p) {
+            Some(i) => i,
+            None => {
+                let s = String::from_utf8_lossy(p);
+                match super::regex::Regex::new(&s) {
+                    Ok(r) => {
+                        if self.regexes.len() >= 32 {
+                            self.regexes.remove(0);
+                        }
+                        self.regexes.push((p.to_vec(), r));
+                        self.regexes.len() - 1
+                    }
+                    Err(e) => {
+                        self.trap(format!("in the pattern `{}`, at byte {}: {}", s, e.at, e.what));
+                        return None;
+                    }
+                }
+            }
+        };
+        // Used and let go of within one call from compiled code.
+        Some(unsafe { &mut *(&mut self.regexes[i].1 as *mut _) })
     }
     pub fn sink(&mut self) -> &mut Vec<u8> {
         match self.sinks.last_mut() {

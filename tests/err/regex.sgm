@@ -1,0 +1,8 @@
+//! E022 5
+//! E022 6
+//! E023 7
+fn main() {
+    print("a".matches(r"(a"))
+    print("a".matches(r"a(?=b)"))
+    print("a".replace_all("a"))
+}

@@ -154,7 +154,7 @@ pub enum Bi {
     Abs, Min, Max, Sqrt, Floor, Ceil, Round, Exp, Ln, Log10, Log2, Sin, Cos, Tan, Atan2, Pow, Hash,
     ArrFirst, ArrLast, ArrContains, ArrIndexOf, ArrJoin, ArrSum, ArrMax, ArrMin,
     MapGetOr, MapHas, MapKeys, MapValues,
-    StrContains, StrStarts, StrEnds, StrFind, StrSplit, StrTrim, StrLower, StrUpper, StrReplace, StrByte, StrLines, StrWords, StrRepeat, StrFirst, StrLast,
+    StrContains, StrStarts, StrEnds, StrFind, StrSplit, StrTrim, StrLower, StrUpper, StrReplace, StrByte, StrLines, StrWords, StrRepeat, StrFirst, StrLast, ReMatches, ReReplace, ReFindAll, ReGroups, ReSplit,
     ToJson, FromJson, Read, Files, Print, Eprint, Write, Append, Fail,
 }
 

@@ -1,7 +1,0 @@
-// From round 2, task A2: replace every UUID and 32-digit hex id in a path with ID. All three agents wrote
-// 30 to 40 lines for it. In Python: re.sub(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}|[0-9a-f]{32}", "ID", p)
-// Wanted: `s.replace_all(r"...", "ID")`, `s.matches(r"...")`, and `s.find_all(r"...")` with groups.
-fn main() {
-    let path = "/v2/54fadb412c4e40cdbaed9335e4c35a9e/servers/detail"
-    print(path.replace_all(r"[0-9a-f]\{32\}", "ID"))
-}

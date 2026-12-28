@@ -6,6 +6,7 @@ pub mod f;
 pub mod file;
 pub mod flow;
 pub mod json;
+pub mod regex;
 pub mod scan;
 pub mod simd;
 pub mod value;

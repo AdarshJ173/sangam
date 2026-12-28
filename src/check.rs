@@ -938,6 +938,27 @@ impl<'a> Checker<'a> {
             }
         }
     }
+    /// A pattern, with its number of groups. One that is written out is checked now.
+    fn regex(&mut self, e: &Expr) -> R<(HExpr, usize)> {
+        if let ExprKind::Str(ps, _) = &e.k {
+            // `"\\d{4}"` without the `r`: the count isn't a value to put in.
+            let count = |t: &str| t.bytes().any(|b| b.is_ascii_digit()) && t.bytes().all(|b| b.is_ascii_digit() || b == b',');
+            let s: Option<String> = ps.iter().map(|p| match p {
+                StrPieceX::Text(t) => Some(t.clone()),
+                StrPieceX::Expr(x, _) => Some(self.text(x.span)).filter(|t| count(t)).map(|t| format!("{{{}}}", t)),
+            }).collect();
+            if let Some(s) = s {
+                return match crate::rt::regex::Regex::new(&s) {
+                    Ok(r) => Ok((HExpr { k: HK::Str(s), ty: STR, span: e.span }, r.names.len())),
+                    Err(x) => {
+                        let near: String = s[x.at.min(s.len())..].chars().take(20).collect();
+                        Err(Diag::new("E022", e.span, format!("in this pattern, at `{}`: {}", near, x.what)))
+                    }
+                };
+            }
+        }
+        Ok((self.expr_as(e, STR)?, 0))
+    }
     fn no_json(&self, t: Ty) -> Option<String> {
         match self.types.get(t) {
             T::Map(k, v) => if k == STR { self.no_json(v) } else { Some(format!("a JSON object's keys are strings, so use `{{str: {}}}`", self.types.name(v))) },
@@ -1731,6 +1752,30 @@ impl<'a> Checker<'a> {
                 let strs = self.types.array(STR);
                 return match m {
                     "len" => with(self, Bi::Len, &[], INT),
+                    "matches" | "replace_all" | "find_all" | "captures" | "split_all" => {
+                        if a.len() != if m == "replace_all" { 2 } else { 1 } {
+                            let u = if m == "replace_all" { "s.replace_all(r\"(\\d+)-(\\d+)\", \"$2-$1\")".to_string() } else { format!("s.{}(r\"\\d+\")", m) };
+                            return Err(Diag::new("E023", sp, format!("usage: `{}`", u)));
+                        }
+                        let (p, groups) = self.regex(&a[0].e)?;
+                        let mut v = vec![h, p];
+                        let all = self.types.array(strs);
+                        let (b, ty) = match m {
+                            "matches" => (Bi::ReMatches, BOOL),
+                            "captures" => (Bi::ReGroups, strs),
+                            "split_all" => (Bi::ReSplit, strs),
+                            "replace_all" => {
+                                v.push(self.expr_as(&a[1].e, STR)?);
+                                (Bi::ReReplace, STR)
+                            }
+                            // As in Python: the match, its one group, or all its groups.
+                            _ => {
+                                v.push(HExpr { k: HK::Int(groups.min(2) as i64), ty: INT, span: sp });
+                                (Bi::ReFindAll, if groups > 1 { all } else { strs })
+                            }
+                        };
+                        mk(b, v, ty)
+                    }
                     "first" => with(self, Bi::StrFirst, &[INT], STR),
                     "last" => with(self, Bi::StrLast, &[INT], STR),
                     "contains" => with(self, Bi::StrContains, &[STR], BOOL),
@@ -1817,6 +1862,10 @@ impl<'a> Checker<'a> {
             "indexOf" | "index" => Some(if matches!(self.types.get(t), T::Str) { "find" } else { "index_of" }),
             "includes" => Some("contains"),
             "take" => Some("first"),
+            "findall" | "finditer" | "match_all" | "matchAll" | "find_iter" | "scan" => Some("find_all"),
+            "sub" | "gsub" | "replaceAll" | "replace_re" => Some("replace_all"),
+            "is_match" | "test" | "search" => Some("matches"),
+            "match" | "groups" | "exec" => Some("captures"),
             _ => None,
         };
         let d = Diag::new("E024", n.span, format!("{} has no method `{}`", self.types.name(t), n.s));

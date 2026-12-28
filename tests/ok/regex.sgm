@@ -1,0 +1,26 @@
+test "patterns" {
+    let p = "/v2/54fadb412c4e40cdbaed9335e4c35a9e/servers/113d3a99-c3da-401f-bd62-cc2caa5b96d2"
+    let id = r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}|[0-9a-f]{32}"
+    assert p.replace_all(id, "ID") == "/v2/ID/servers/ID"
+    assert "a1b22".find_all(r"\d+") == ["1", "22"]
+    assert "k=v, x=y".find_all(r"(\w)=(\w)") == [["k", "v"], ["x", "y"]]
+    assert "k=v, x=y".find_all(r"(\w)=\w") == ["k", "x"]
+    assert "2026-12-28".replace_all(r"(\d+)-(\d+)-(?<d>\d+)", r"${d}/$2/$1") == "28/12/2026"
+    assert "a-b".replace_all(r"(a)-(b)", r"\2-\1") == "b-a"
+    assert "cost 5".replace_all("5", "$$5") == "cost $5"
+    let m = "GET /x HTTP/1.1".captures(r"^(\w+) (\S+)( HTTP/2)?")
+    assert m == ["GET /x", "GET", "/x", ""]
+    assert "none".captures(r"\d").len() == 0
+    assert "a, b;c".split_all(r"[,;]\s*") == ["a", "b", "c"]
+    assert "fn main".matches(r"\bmain\b") and !"domain".matches(r"\bmain\b")
+    assert "café ÉTÉ".find_all(r"(?i)é") == ["é", "É", "É"]
+    assert "2026".matches("^[0-9]{4}$") and "x12".matches("[0-9]{2,}")
+}
+test "in a flow" {
+    write("/tmp/sangam-r1.log", "a=1 b=22\nc=333\n".repeat(5000))
+    var n: {str: int} = {}
+    flow l in lines("/tmp/sangam-r1.log") {
+        for kv in l.find_all(r"(\w)=(\d+)") { n[kv[0]] += kv[1].int() }
+    }
+    assert n == {"a": 5000, "b": 110_000, "c": 1_665_000}
+}

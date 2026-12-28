@@ -211,6 +211,10 @@ fn lex_str(src: &str, start: usize, end: usize) -> Result<(Vec<StrPart>, usize),
                     b'r' => b'\r',
                     b'0' => 0,
                     b'\\' | b'"' | b'{' | b'}' | b'\'' => e,
+                    _ if b"dDwWsSbB.+*?()[]|^$-/123456789".contains(&e) => {
+                        // A pattern. Raw strings have no escapes, so this only needs an `r`.
+                        return Err(Diag::new("E002", Span::new(i, i + 2), "write a pattern as a raw string").fix("put `r` in front", Span::new(start, start), "r"));
+                    }
                     _ => {
                         return Err(Diag::new("E002", Span::new(i, i + 2), "unknown escape").note(None, "known escapes: \\u{e9} \\n \\t \\r \\0 \\\\ \\\" \\{ \\}")
                             .fix("escape the backslash", Span::new(i, i + 1), "\\\\"))
