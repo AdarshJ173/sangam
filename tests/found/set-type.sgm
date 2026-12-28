@@ -1,0 +1,7 @@
+// Expected: a set, or an error that says to use `{str: bool}`.
+// Got: "add `:`", which gives `{str: }` and then another error.
+fn main() {
+    var seen: {str} = {}
+    seen["a"] = true
+    print(seen.len())
+}
