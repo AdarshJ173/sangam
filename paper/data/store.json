@@ -1,6 +1,6 @@
 {
- "when": "2026-12-28T14:35:54Z",
- "compiler": "9b117fa",
+ "when": "2026-12-28T15:21:47Z",
+ "compiler": "5c2aec3",
  "cases": {
   "gzip": {
    "right": true,
@@ -20,7 +20,7 @@
   "build": {
    "right": true,
    "chunks": 43,
-   "taken": 14
+   "taken": 15
   },
   "pattern": {
    "right": true,

@@ -139,7 +139,7 @@ SHORT = {"crates": "Package index", "covid": "COVID table", "weblog": "Web log",
 
 
 def jobs():
-    fs = sorted((json.load(open(p)) for p in glob.glob(f"{ROOT}/bench/results/*.json")), key=lambda d: d["when"])
+    fs = sorted((json.load(open(p)) for p in glob.glob(f"{ROOT}/bench/results/*-real-*.json")), key=lambda d: d["when"])
     fs = [d for d in fs if "jobs" in d]
     at = {}
     for d in fs:
@@ -152,7 +152,6 @@ def jobs():
     put("bench.cores", first["cores"])
     put("bench.compilers", ", ".join(sorted({f"\\texttt{{{d['compiler']}}}" for d, _ in at.values()})))
     put("bench.reps", len(at["crates"][1]["rows"]["sangam"]["run"]))
-    put("bench.loops", len(at["crates"][1]["rows"]["sangam"]["loop"]))
     v = first["versions"]
     dk = v["duckdb, polars, numpy, pandas"].split()
     for k, x in {"duckdb": dk[0], "polars": dk[1], "pandas": dk[3], "rust": v["rust"].split()[1], "go": v["go"].split()[2][2:], "python": v["python"].split()[1], "blood": v["blood"].split()[1], "rg": v["ripgrep"].split()[1], "node": v["node"][1:], "bun": v["bun"], "jq": v["jq"][3:]}.items():
@@ -210,13 +209,17 @@ def jobs():
 
         tab += f"{SHORT[j]} & {V[f'job.{j}.sangam.ans']} & {cell('ans')} & {V[f'job.{j}.sangam.run']} & {cell('run')} \\\\\n"
     write("jobs-table.tex", tab)
+    # The JSON job with the file dropped from memory first.
+    disk = json.load(open(sorted(glob.glob(f"{ROOT}/bench/results/*-disk-*.json"))[-1]))["jobs"]["crates"]["rows"]
+    for t in ("sangam", "duckdb", "blood"):
+        put(f"disk.{t}", num(st.median(y["s"] for y in disk[t]["disk"] if "failed" not in y) * 1e3))
     words = [V[f"job.{j}.{k}.word"] for k in ("ans", "run") for j in JOBS]
     assert words == ["ahead"] * 3 + ["level", "ahead", "level", "behind", "level"], f"the text says otherwise: {words}"
 
 
 # ---------------------------------------------------------------- many processes at once
 def swarm():
-    fs = sorted((json.load(open(p)) for p in glob.glob(f"{ROOT}/bench/results/*.json")), key=lambda d: d["when"])
+    fs = sorted((json.load(open(p)) for p in glob.glob(f"{ROOT}/bench/results/*-swarm-*.json")), key=lambda d: d["when"])
     for job, who in (("table", {"sangam": "Sangam", "loaded": "DuckDB, loaded first", "polars": "Polars", "duck": "DuckDB"}), ("tree", {"sangam": "Sangam", "rg": "ripgrep", "grep": "GNU grep", "git": "git grep"})):
         d = [d for d in fs if any(r["job"] == job for r in d.get("rows", []))][-1]
         put(f"swarm.{job}.compiler", d["compiler"])
@@ -314,6 +317,11 @@ def agents():
     r2 = read("experiments/agents/round2/README.md")
     a, b = need(r"Program text per run, characters, mean \| ([\d,]+) \| ([\d,]+)", r2, "round 2's program length")
     put("ag2.sangam.chars", a.replace(",", "{,}")), put("ag2.python.chars", b.replace(",", "{,}"))
+    r6 = read("experiments/agents/round6/README.md")
+    a, b = need(r"M, small files, five separate jobs \| (\d+) s \| \d+ s \| \*\*(\d+) s\*\*", r6, "round 6 on small files")
+    put("ag6.sangam", a), put("ag6.python", b)
+    a, b, c, d = need(r"failed program runs \| no more \| \*\*(\d+) of (\d+)\*\* \| \*\*(\d+) of (\d+)\*\*", r6, "round 6's failed runs")
+    put("ag6.long", f"{a} of {b}"), put("ag6.short", f"{c} of {d}")
     t = read("experiments/shorter/README.md")
     a, b, c = need(r"\| Sum \| (\d+) \| (\d+) \| (\d+) \|", t, "the program lengths")
     for k, x in (("python", a), ("agents", b), ("now", c)):
@@ -399,7 +407,7 @@ def ledger():
 EVENTS = [("a93b5b7", "JSON reader tested before any language exists"), ("fe62152", "First programs run"), ("cb11c13", "First of the found faults is filed"), ("583be36", "Agents, round 1: usable from one page"),
           ("46372f3", "Round 2: Python is better on small files"), ("a2ac44d", "No-go: running agents' own Python"), ("96f0394", "New target: big raw files"), ("9b97d6d", "Round 3: level on big files"),
           ("822d41d", "Fields shared between programs"), ("d55b9c1", "No-go: big files in coding runs"), ("55d0d27", "35 questions against DuckDB"), ("2b0354a", "No-go: remembering repeated steps"), ("202c459", "Round 4: passes its mark"),
-          ("daf18a7", "Programs written as in Python"), ("1b9a336", "First wrong stored answers fixed"), ("b43676f", "Corrected: DuckDB in memory draws level"), ("9b117fa", "The last of five wrong stored answers fixed"), ("f0c4b64", "Round 5: level with DuckDB")]
+          ("daf18a7", "Programs written as in Python"), ("1b9a336", "First wrong stored answers fixed"), ("b43676f", "Corrected: DuckDB in memory draws level"), ("9b117fa", "The last of five wrong stored answers fixed"), ("f0c4b64", "Round 5: level with DuckDB"), ("f7e6963", "Round 6: the long guide stays")]
 
 
 def project():
