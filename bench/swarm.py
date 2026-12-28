@@ -53,7 +53,7 @@ for k, v in sorted(by.items(), key=lambda x: (-x[1], x[0]))[:10]:
     print(f"{v:.0f} {k}")
 """
 DUCKDB_TABLE = """duckdb -batch -noheader -list -separator ' ' -c "
-select round(v)::bigint, location from (select location, coalesce(sum(COL), 0) v from read_csv('$1', types={COL: 'DOUBLE'}) group by location order by v desc, location limit 10);"
+select round(v)::bigint, location from (select location, coalesce(sum(COL::double), 0) v from read_csv('$1', all_varchar=true, header=true, delim=',', quote='\\"', escape='\\"') group by location order by v desc, location limit 10);"
 """
 DUCKDB_LOADED = """duckdb -batch -readonly -noheader -list -separator ' ' "$1" -c "
 select round(v)::bigint, location from (select location, coalesce(sum(COL::double), 0) v from covid group by location order by v desc, location limit 10);"
