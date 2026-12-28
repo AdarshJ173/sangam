@@ -1,0 +1,65 @@
+// Maps with int keys pick their index by how close together the keys lie. The same steps on a map with
+// text keys, which never does that, must give the same result.
+fn next(mut s: int) -> int {
+    s = (s * 48271) % 2147483647
+    return s
+}
+fn check(seed: int, kind: int, steps: int) {
+    var s = seed
+    var a: {int: int} = {}
+    var b: {str: int} = {}
+    let base = [0, -40, 1700000000, 9223372036854775000, -9223372036854775807, 5, 0][kind]
+    for i in 0..steps {
+        let r = next(mut s)
+        let op = r % 100
+        // Keys that grow, keys in a small range, and now and then one far away.
+        var k = base + if kind == 5 { i } else { int(r / 100) % (10 + int(i / 2)) % 800 }
+        if kind == 6 { k = (int(r / 100) % 50) * 1000003 }
+        if op == 7 and kind != 3 and kind != 4 { k += 1 << (int(r / 100) % 40) }
+        if op < 50 {
+            a[k] += i
+            b["{k}"] += i
+        } else if op < 70 {
+            a[k] = r
+            b["{k}"] = r
+        } else if op < 90 {
+            a.remove(k)
+            b.remove("{k}")
+        } else if op == 99 and int(r / 100) % 40 == 0 {
+            a.clear()
+            b.clear()
+        }
+        assert a.get(k, -1) == b.get("{k}", -1)
+        assert a.has(k + 1) == b.has("{k + 1}")
+        assert len(a) == len(b)
+    }
+    var x: [str] = []
+    var y: [str] = []
+    for k, v in a { x.push("{k}={v}") }
+    for k, v in b { y.push("{k}={v}") }
+    assert x == y
+    let c = a
+    assert c == a
+    var n = 0
+    for k, v in b { n += if c[int(k)] == v { 1 } else { 0 } }
+    assert n == len(c)
+}
+test "int keys, near and far" {
+    for kind in 0..7 {
+        for seed in 1..40 { check(seed * 7919 + kind, kind, seed * 25) }
+    }
+}
+test "int keys in a flow" {
+    var a: {int: int} = {}
+    var b: {str: int} = {}
+    flow i in 0..200000 {
+        let k = if i % 7 == 0 { i } else { i * 48271 % 1009 - 500 }
+        a[k] += i
+        b["{k}"] += i
+    }
+    var x: [str] = []
+    var y: [str] = []
+    for k, v in a { x.push("{k}={v}") }
+    for k, v in b { y.push("{k}={v}") }
+    assert x == y
+}

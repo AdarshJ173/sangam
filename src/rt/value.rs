@@ -22,9 +22,12 @@ pub struct Map {
     pub used: usize,
     pub arena: *mut Arena,
     pub cap: usize,
-    /// Open addressing: high 32 bits of the hash, low 32 bits entry number + 1.
-    pub index: *mut u64,
-    pub mask: usize,
+    /// Open addressing: high 32 bits of the hash, low 32 bits entry number + 1. Or, when the keys are
+    /// ints that lie close together: 32-bit entry numbers + 1 for the `span` keys from `low` on.
+    index: *mut u64,
+    mask: usize,
+    low: i64,
+    span: usize,
     /// In a flow's private map: how entries merge, which decides what a new one starts as.
     pub merge: *const Merge,
 }
@@ -119,7 +122,7 @@ pub unsafe fn grow(h: *mut Arr, stride: usize, need: usize) {
 
 pub unsafe fn new_map(a: *mut Arena) -> *mut Map {
     let h = (*a).alloc(std::mem::size_of::<Map>()) as *mut Map;
-    *h = Map { entries: std::ptr::null_mut(), len: 0, used: 0, arena: a, cap: 0, index: std::ptr::null_mut(), mask: 0, merge: std::ptr::null() };
+    *h = Map { entries: std::ptr::null_mut(), len: 0, used: 0, arena: a, cap: 0, index: std::ptr::null_mut(), mask: 0, low: 0, span: 0, merge: std::ptr::null() };
     h
 }
 impl Map {
@@ -134,7 +137,15 @@ impl Map {
     }
     /// Entry number of a key, or None.
     #[inline(always)]
-    pub unsafe fn find(&self, is_str: bool, k0: i64, k1: i64, h: u64, ew: usize) -> Option<usize> {
+    pub unsafe fn find(&self, is_str: bool, k0: i64, k1: i64, ew: usize) -> Option<usize> {
+        if !is_str && self.span > 0 {
+            let i = k0.wrapping_sub(self.low) as usize;
+            return if i < self.span { (*(self.index as *const u32).add(i) as usize).checked_sub(1) } else { None };
+        }
+        self.search(is_str, k0, k1, Self::hash(is_str, k0, k1), ew)
+    }
+    #[inline(always)]
+    unsafe fn search(&self, is_str: bool, k0: i64, k1: i64, h: u64, ew: usize) -> Option<usize> {
         if self.cap == 0 {
             return None;
         }
@@ -154,34 +165,66 @@ impl Map {
             i = (i + 1) & self.mask;
         }
     }
+    /// Makes room for one more entry, or for a key outside the span, and builds the index anew.
     #[inline(never)]
-    unsafe fn rehash(&mut self, ew: usize) {
+    unsafe fn rehash(&mut self, is_str: bool, key: i64, ew: usize) {
         let a = &mut *self.arena;
-        // Drop removed entries, then make room.
-        let cap = (self.len * 2).max(8);
-        let e = a.alloc(cap * ew * 8) as *mut u64;
-        let mut n = 0;
+        if self.used == self.cap {
+            // Drop removed entries, then make room.
+            let cap = (self.len * 2).max(8);
+            let e = a.alloc(cap * ew * 8) as *mut u64;
+            let mut n = 0;
+            for i in 0..self.used {
+                let p = self.entry(i, ew);
+                if *p != 0 {
+                    std::ptr::copy_nonoverlapping(p, e.add(n * ew), ew);
+                    n += 1;
+                }
+            }
+            self.entries = e;
+            self.used = n;
+            self.cap = cap;
+        }
+        self.span = 0;
+        if !is_str {
+            let (mut lo, mut hi) = (key, key);
+            for i in 0..self.used {
+                let p = self.entry(i, ew);
+                if *p != 0 {
+                    lo = lo.min(*p.add(1) as i64);
+                    hi = hi.max(*p.add(1) as i64);
+                }
+            }
+            let n = hi.wrapping_sub(lo) as u64;
+            if n < self.cap as u64 * 4 {
+                // Some more keys on both sides, so that a map which grows key by key isn't built anew each time.
+                let more = n as i64 / 2 + 8;
+                self.low = if lo >= 0 && lo <= more { 0 } else { lo.saturating_sub(more / 2) };
+                self.span = hi.saturating_add(more).wrapping_sub(self.low) as usize + 1;
+            }
+        }
+        if self.span > 0 {
+            self.index = a.alloc(self.span * 4) as *mut u64;
+            std::ptr::write_bytes(self.index as *mut u32, 0, self.span);
+        } else {
+            let m = (self.cap * 2).next_power_of_two();
+            self.index = a.alloc(m * 8) as *mut u64;
+            std::ptr::write_bytes(self.index, 0, m);
+            self.mask = m - 1;
+        }
         for i in 0..self.used {
             let p = self.entry(i, ew);
             if *p != 0 {
-                std::ptr::copy_nonoverlapping(p, e.add(n * ew), ew);
-                n += 1;
+                self.link(*p, *p.add(1) as i64, i);
             }
-        }
-        self.entries = e;
-        self.used = n;
-        self.cap = cap;
-        let m = (cap * 2).next_power_of_two();
-        self.index = a.alloc(m * 8) as *mut u64;
-        std::ptr::write_bytes(self.index, 0, m);
-        self.mask = m - 1;
-        for i in 0..n {
-            let h = *self.entry(i, ew);
-            self.link(h, i);
         }
     }
     #[inline(always)]
-    unsafe fn link(&mut self, h: u64, e: usize) {
+    unsafe fn link(&mut self, h: u64, k: i64, e: usize) {
+        if self.span > 0 {
+            *(self.index as *mut u32).add(k.wrapping_sub(self.low) as usize) = e as u32 + 1;
+            return;
+        }
         let mut i = (h >> 7) as usize & self.mask;
         while *self.index.add(i) != 0 {
             i = (i + 1) & self.mask;
@@ -191,21 +234,39 @@ impl Map {
     /// Pointer to the entry of a key, made (with zero words) if missing.
     #[inline(always)]
     pub unsafe fn slot(&mut self, is_str: bool, k0: i64, k1: i64, ew: usize, copy_key: bool) -> (*mut u64, bool) {
-        let h = Self::hash(is_str, k0, k1);
-        if let Some(e) = self.find(is_str, k0, k1, h, ew) {
+        if let Some(e) = self.find(is_str, k0, k1, ew) {
             return (self.entry(e, ew), false);
         }
-        self.insert(is_str, k0, k1, h, ew, copy_key)
+        self.insert(is_str, k0, k1, Self::hash(is_str, k0, k1), ew, copy_key)
+    }
+    /// Takes out a key. Its entry stays, marked as gone, until there is no more room.
+    pub unsafe fn remove(&mut self, is_str: bool, k0: i64, k1: i64, ew: usize) {
+        if let Some(e) = self.find(is_str, k0, k1, ew) {
+            *self.entry(e, ew) = 0;
+            self.len -= 1;
+            if self.span > 0 {
+                *(self.index as *mut u32).add(k0.wrapping_sub(self.low) as usize) = 0;
+            }
+        }
+    }
+    pub unsafe fn clear(&mut self) {
+        self.len = 0;
+        self.used = 0;
+        if self.span > 0 {
+            std::ptr::write_bytes(self.index as *mut u32, 0, self.span);
+        } else if self.cap > 0 {
+            std::ptr::write_bytes(self.index, 0, self.mask + 1);
+        }
     }
     #[inline(never)]
     unsafe fn insert(&mut self, is_str: bool, k0: i64, k1: i64, h: u64, ew: usize, copy_key: bool) -> (*mut u64, bool) {
-        if self.used == self.cap {
-            self.rehash(ew);
+        if self.used == self.cap || self.span > 0 && k0.wrapping_sub(self.low) as usize >= self.span {
+            self.rehash(is_str, k0, ew);
         }
         let e = self.used;
         self.used += 1;
         self.len += 1;
-        self.link(h, e);
+        self.link(h, k0, e);
         let p = self.entry(e, ew);
         std::ptr::write_bytes(p, 0, ew);
         *p = h;
@@ -366,7 +427,7 @@ impl Ops<'_> {
                 let is = k == STR;
                 x.len == y.len && (0..x.used).all(|i| {
                     let p = x.entry(i, ew);
-                    *p == 0 || y.find(is, *p.add(1) as i64, if is { *p.add(2) as i64 } else { 0 }, *p, ew).is_some_and(|j| self.eq(v, p.add(1 + kw) as _, y.entry(j, ew).add(1 + kw) as _))
+                    *p == 0 || y.find(is, *p.add(1) as i64, if is { *p.add(2) as i64 } else { 0 }, ew).is_some_and(|j| self.eq(v, p.add(1 + kw) as _, y.entry(j, ew).add(1 + kw) as _))
                 })
             }
             _ => *a == *b,

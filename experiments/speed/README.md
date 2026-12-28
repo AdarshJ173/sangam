@@ -25,6 +25,7 @@ the ones `bench/run.py` uses. Rivals, where given, are optimised builds without 
 | 15c | Fetch memory 2 KB ahead | The processor's own fetching is late when a line takes only some 10 ns: finding line ends alone went from 48 to 27 ms | 93 ms | 80 ms | yes |
 | 15 | Machine code with one window for three fields | Three fields are found in bit masks of one 64-byte load, so only every third field waits for memory. Rivals leave such things to the compiler, which doesn't know the pattern | 93 ms | 59 ms (AVX2 61, Rust 61); IP totals 120 to 92 ms (Rust 221) | yes |
 | 16 | Fetch memory 2 KB ahead in the CSV and JSON readers too | As in 15c, one line of cache for each block of 64 bytes read | CSV 122, COVID 11.9, errors 101, crates 189 ms | 105, 10.9, 93, 185 ms | yes |
+| 17 | Maps with int keys (`memo`) | When the keys lie close together (their range is under four times the room for entries), the index is a plain table by key: no hash, no comparison, and half the memory. Checked each time the map grows, back to hashing when a key lies far away | 770 ms | 173 to 240 ms (Rust 500) | yes |
 
 Vector and scalar code must agree on every bit and every error message. `tests/fuzz_flows.py` checks
 that with random programs; 11,000 ran without a difference before 2 to 4 went in, and the vector version

@@ -271,7 +271,7 @@ pub unsafe extern "C" fn rt_slot_int(c: C, t: i64, m: *mut Map, k0: i64) -> *mut
 #[inline(always)]
 unsafe fn seek(t: i64, m: *const Map, k0: i64, k1: i64, is: bool) -> *mut u64 {
     let ew = (t >> 32) as usize;
-    match (*m).find(is, k0, k1, Map::hash(is, k0, k1), ew) {
+    match (*m).find(is, k0, k1, ew) {
         Some(e) => (*m).entry(e, ew).add(2 + is as usize),
         None => std::ptr::null_mut(),
     }
@@ -315,14 +315,7 @@ pub unsafe extern "C" fn rt_map_at(c: C, ty: Ty, m: *const Map, i: usize) -> *mu
 pub unsafe extern "C" fn rt_clear(c: C, ty: Ty, h: *mut u8) {
     match ops(c).t.get(ty) {
         T::Array(_) => (*(h as *mut Arr)).len = 0,
-        _ => {
-            let m = &mut *(h as *mut Map);
-            m.len = 0;
-            m.used = 0;
-            if m.cap > 0 {
-                std::ptr::write_bytes(m.index, 0, m.mask + 1);
-            }
-        }
+        _ => (*(h as *mut Map)).clear(),
     }
 }
 pub unsafe extern "C" fn rt_reverse(c: C, ty: Ty, h: *mut Arr) {
@@ -351,10 +344,7 @@ pub unsafe extern "C" fn rt_remove(c: C, ty: Ty, h: *mut u8, k0: i64, k1: i64) {
             let (k, _, _, ew) = map_shape(&o, ty);
             let m = &mut *(h as *mut Map);
             let is = k == STR;
-            if let Some(e) = m.find(is, k0, k1, Map::hash(is, k0, k1), ew) {
-                *m.entry(e, ew) = 0;
-                m.len -= 1;
-            }
+            m.remove(is, k0, k1, ew);
         }
     }
 }
